@@ -28,7 +28,8 @@
 | **Phase 15** | Comprehensive Testing and Quality Assurance | Completed & Tested | `dev` (`4800988`) | 111/111 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 16** | Full End-to-End Integration, Polishing & Release Verification | Completed & Tested | `dev` (`4283828`) | 111/111 unit & Robolectric tests passing; 0 warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 17** | Security Audit & OWASP MASVS Hardening | Completed & Tested | `dev` (`68f8758`) | 120/120 unit & Robolectric tests passing across 38 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` (`e1f6bd0`) | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 19** | Performance & Reliability | Completed & Tested | `dev` | 133/133 unit & Robolectric tests passing across 42 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -402,7 +403,7 @@
 
 ## Phase 18 — Financial Accuracy & Data Integrity
 
-**Status:** Completed & Tested (`dev`)
+**Status:** Completed & Tested (`dev` @ `e1f6bd0`)
 
 ### Audit Findings & Fixes
 1. **Un-comma'd Multi-Digit SMS Balance & Amount Regex Truncation (`SmsAmountAndDateExtractor`):**
@@ -424,10 +425,37 @@
 
 ---
 
+## Phase 19 — Performance & Reliability
+
+**Status:** Completed & Tested (`dev`)
+
+### Audit Findings & Fixes
+1. **Eliminated N+1 Catalog & Account DB Queries on Large SMS Imports (`SmsPipelineProcessor`, `HistoricalSmsImportWorker`):**
+   - Added `processBatch(...)` with an in-memory `BatchCatalogCache` (`enabledRules`, `aliasesByKey`, `merchantsById`, `accountsById`) to `SmsPipelineProcessor` / `DefaultSmsPipelineProcessor`, removing 4 full-table Room queries per SMS (~10,000+ redundant queries eliminated on a 2,500–3,000 SMS historical import) while keeping cached accounts synchronized on account creation and balance updates.
+   - Updated `HistoricalSmsImportWorker` to process inbox cursor rows in 200-message chunks (`IMPORT_BATCH_CHUNK_SIZE = 200`) via `processBatch(...)` with vault-lock/cancellation guards and incremental WorkManager progress updates.
+2. **Eliminated Full-Table Transaction Scans (`TransactionDaos`, `FinancialRepositories`, `RoomFinancialRepositories`, `SubscriptionViewModels`, `BackgroundWorkers`):**
+   - Added indexed `TransactionDao.getBySubscriptionId(subscriptionId)` (using `index_transactions_subscription_id`) and wired `SubscriptionDetailViewModel.load()` to query directly instead of scanning and filtering the entire ledger in Kotlin.
+   - Scoped `BudgetThresholdAlertEvaluator` (current calendar year) and `MonthlySummaryEvaluator` (6-month trend window) to `transactionRepository.observeByDateRange(...)` using `index_transactions_date_type_excluded`.
+3. **Offloaded Heavy Analytics, Reconciliation & Grouping Off `Dispatchers.Main`:**
+   - Added `.flowOn(Dispatchers.Default)` to all 6 compute-heavy ViewModel `combine` pipelines (`DashboardViewModel`, `InsightsViewModel`, `BudgetsAndGoalsViewModel`, `TransactionListViewModel`, `AccountManagementViewModel`, `SubscriptionDashboardViewModel`), and eliminated duplicate `accounts.associateBy { it.id }` map allocation in `TransactionListViewModel`.
+4. **Compose `LazyColumn` Slot Reuse (`contentType`) & Duplicate-Key Crash Protection:**
+   - Fixed potential Compose duplicate-key crashes in `DashboardFeature` and `InsightsFeature` (`itemsIndexed` with index-scoped keys) and added explicit `contentType` across heterogeneous `LazyColumn` screens (`DashboardFeature`, `InsightsFeature`, `BudgetsAndGoalsFeature`, `TransactionsFeature`, `AccountsFeature`, `SubscriptionsFeature`, `ClarificationFeature`, `SmsFeature`, `BackupFeature`, `SettingsFeature`, `SecuritySettingsFeature`).
+5. **Intake Drop-Box Concurrency Serialization, Plaintext Hygiene & Broadcast Hardening (`IntakeDropBoxDrainCoordinator`, `SmsBroadcastReceiver`):**
+   - Serialized `IntakeDropBoxDrainCoordinator.drainIfUnlocked()` with a `Mutex` (`drainMutex.withLock`) so concurrent vault-unlock observers and `SmsIngestionWorker` executions cannot race or double-drain `.enc` files; zeroed decrypted `item.value` payload bytes in `finally`.
+   - Guarded `SmsBroadcastReceiver.enqueueExpeditedIngestion()` with `runCatching` so edge-case WorkManager unavailability during direct boot cannot crash the broadcast receiver.
+6. **Stress-Test Discovered Real-World SMS Dedup & UPI Noun-Phrase Fixes (`DeduplicationEngine`, `SmsPreFilter`, `SmsParserRules`):**
+   - Fixed Layer 3 (±120s fuzzy) deduplication in `DeduplicationEngine` so two same-account/same-amount transactions carrying **distinct** UTR/RRN reference numbers (e.g., back-to-back identical purchases or date-only same-day SMS) are never collapsed into a single transaction.
+   - Added `(?:upi|imps|neft|rtgs)\s+(?:debit|credit)` phrase support to `SmsPreFilter` and `SmsParserRules` so cross-channel Indian bank/UPI alerts such as `"UPI debit of Rs.200.00..."` parse and merge cleanly on UTR.
+7. **Phase 19 Automated Stress & Reliability Suites Added:**
+   - `:core` `Phase19PerformanceStressTest` (2 tests): 3,000 mixed SMS parsing throughput & zero OTP/promo misclassification; 5,500-transaction ledger reconciliation, 4-period insights, subscription detection (rejecting irregular Swiggy spend), and budget evaluation.
+   - `:app` `Phase19ReliabilityAndScaleTest` (4 tests): 2,500 mixed SMS batch import + cross-channel UTR deduplication + distinct-UTR burst guard; 5,000-transaction Room ledger filtering, indexed `getBySubscriptionId`, duplicate detection, and encrypted `.cfbk` backup -> wipe -> restore round-trip; cold process restart + locked-vault EC P-256 sealed drop-box + 3-way concurrent unlock drain serialization; runtime permission revocation (`READ_SMS`, `RECEIVE_SMS`, `POST_NOTIFICATIONS`) + `BootCompletedReschedulerReceiver` + `WorkManager` unique-work idempotency.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 127/127 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 133/133 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -435,6 +463,7 @@ Result: **BUILD SUCCESSFUL — 127/127 tests passed, 0 failed, 0 errors, 0 skipp
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 4 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:app` | `com.cashflow.app.Phase18DataIntegrityIntegrationTest` | 3 | 0 |
+| `:app` | `com.cashflow.app.Phase19ReliabilityAndScaleTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
@@ -443,6 +472,7 @@ Result: **BUILD SUCCESSFUL — 127/127 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase18FinancialAccuracyTest` | 4 | 0 |
+| `:core` | `com.cashflow.core.finance.Phase19PerformanceStressTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
@@ -471,13 +501,13 @@ Result: **BUILD SUCCESSFUL — 127/127 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **40 test suites** | **127** | **0** |
+| **Total** | **42 test suites** | **133** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 127 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 133 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

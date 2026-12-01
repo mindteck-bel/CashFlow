@@ -349,7 +349,7 @@ fun TransactionListScreen(
             }
         } else {
             state.groupedTransactions.forEach { group ->
-                item(key = "header_${group.localDate}") {
+                item(key = "header_${group.localDate}", contentType = "date_header") {
                     Text(
                         text = group.localDate,
                         style = MaterialTheme.typography.titleSmall,
@@ -358,7 +358,11 @@ fun TransactionListScreen(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                items(group.transactions, key = { it.id }) { txn ->
+                items(
+                    items = group.transactions,
+                    key = { it.id },
+                    contentType = { "transaction_row" },
+                ) { txn ->
                     TransactionRowCard(
                         txn = txn,
                         accountName = state.accountsById[txn.accountId]?.name ?: "Account",
@@ -863,7 +867,7 @@ fun CategoryManagementScreen(
             }
         }
 
-        items(state.categories, key = { it.id }) { cat ->
+        items(state.categories, key = { it.id }, contentType = { "category_row" }) { cat ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -968,7 +972,7 @@ fun MerchantManagementScreen(
         item {
             Text("Learned & Custom Rules (${state.rules.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
-        items(state.rules, key = { it.id }) { rule ->
+        items(state.rules, key = { it.id }, contentType = { "merchant_rule_row" }) { rule ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.medium,
@@ -1001,7 +1005,7 @@ fun MerchantManagementScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Text("Merchants (${state.merchants.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
-        items(state.merchants, key = { it.id }) { merch ->
+        items(state.merchants, key = { it.id }, contentType = { "merchant_row" }) { merch ->
             val aliases = state.aliasesByMerchantId[merch.id].orEmpty().joinToString(", ") { it.normalizedAlias }
             Card(
                 modifier = Modifier.fillMaxWidth(),

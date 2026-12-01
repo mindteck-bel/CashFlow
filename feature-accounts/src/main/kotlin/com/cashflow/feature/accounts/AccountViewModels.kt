@@ -20,12 +20,14 @@ import com.cashflow.feature.accounts.domain.AccountManagementUseCase
 import com.cashflow.feature.accounts.domain.AccountPortfolioSummary
 import com.cashflow.feature.accounts.domain.ManualAdjustmentMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -75,7 +77,7 @@ class AccountManagementViewModel @Inject constructor(
             portfolioSummary = summary,
             statusMessage = msg,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AccountManagementUiState(),

@@ -211,7 +211,7 @@ fun SettingsHomeScreen(
             CashFlowSectionHeader(title = "Financial Workspace")
         }
 
-        items(financialWorkspaceLinks.size, key = { "fin_${financialWorkspaceLinks[it].title}" }) { index ->
+        items(financialWorkspaceLinks.size, key = { "fin_${financialWorkspaceLinks[it].title}" }, contentType = { "settings_link_row" }) { index ->
             val item = financialWorkspaceLinks[index]
             SettingsRowCard(item = item, onClick = { onNavigate(item.route) })
         }
@@ -220,7 +220,7 @@ fun SettingsHomeScreen(
             CashFlowSectionHeader(title = "Security, Notifications & Privacy")
         }
 
-        items(securityAndPrivacyLinks.size, key = { "sec_${securityAndPrivacyLinks[it].title}" }) { index ->
+        items(securityAndPrivacyLinks.size, key = { "sec_${securityAndPrivacyLinks[it].title}" }, contentType = { "settings_link_row" }) { index ->
             val item = securityAndPrivacyLinks[index]
             SettingsRowCard(item = item, onClick = { onNavigate(item.route) })
         }

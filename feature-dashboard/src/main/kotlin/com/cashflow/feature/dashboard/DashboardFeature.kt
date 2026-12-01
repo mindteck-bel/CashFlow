@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Card
@@ -52,9 +53,11 @@ import com.cashflow.core.ui.components.MoneySentiment
 import com.cashflow.core.ui.components.MoneyText
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import javax.inject.Inject
@@ -95,7 +98,7 @@ class DashboardViewModel @Inject constructor(
             recentTransactions = txns.take(5),
             activeAccountCount = accounts.count { !it.isArchived },
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardSummaryUiState(),
@@ -244,10 +247,14 @@ private fun DashboardScreen(
         }
 
         if (snap.insights.isNotEmpty()) {
-            item(key = "insights_header") {
+            item(key = "insights_header", contentType = "section_header") {
                 CashFlowSectionHeader(title = "Local Financial Insights")
             }
-            items(snap.insights.take(3), key = { "${it.kind}_${it.title}" }) { insight ->
+            itemsIndexed(
+                items = snap.insights.take(3),
+                key = { idx, insight -> "dash_insight_${idx}_${insight.kind}_${insight.title}" },
+                contentType = { _, _ -> "insight_card" },
+            ) { _, insight ->
                 CashFlowCard {
                     Text(insight.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(insight.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -256,10 +263,14 @@ private fun DashboardScreen(
         }
 
         if (snap.upcomingRecurringPayments.isNotEmpty()) {
-            item(key = "upcoming_header") {
+            item(key = "upcoming_header", contentType = "section_header") {
                 CashFlowSectionHeader(title = "Upcoming Recurring Payments")
             }
-            items(snap.upcomingRecurringPayments.take(3), key = { "dash_sub_${it.id}" }) { sub ->
+            items(
+                items = snap.upcomingRecurringPayments.take(3),
+                key = { "dash_sub_${it.id}" },
+                contentType = { "subscription_row" },
+            ) { sub ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -322,10 +333,14 @@ private fun DashboardScreen(
         }
 
         if (state.recentTransactions.isNotEmpty()) {
-            item(key = "recent_header") {
+            item(key = "recent_header", contentType = "section_header") {
                 CashFlowSectionHeader(title = "Recent Activity")
             }
-            items(state.recentTransactions, key = { "recent_${it.id}" }) { txn ->
+            items(
+                items = state.recentTransactions,
+                key = { "recent_${it.id}" },
+                contentType = { "recent_transaction_row" },
+            ) { txn ->
                 val sign = if (txn.direction == TransactionDirection.CREDIT) "+" else "-"
                 Card(
                     modifier = Modifier

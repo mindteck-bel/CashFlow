@@ -269,7 +269,11 @@ fun AccountManagementScreen(
                 )
             }
         } else {
-            items(state.activeAccounts, key = { it.id }) { account ->
+            items(
+                items = state.activeAccounts,
+                key = { it.id },
+                contentType = { "account_card" },
+            ) { account ->
                 AccountCard(
                     account = account,
                     reconciliation = state.reconciliationsByAccountId[account.id],
@@ -280,10 +284,14 @@ fun AccountManagementScreen(
         }
 
         if (state.archivedAccounts.isNotEmpty()) {
-            item {
+            item(key = "archived_accounts_header", contentType = "section_header") {
                 Text("Archived Accounts (${state.archivedAccounts.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            items(state.archivedAccounts, key = { it.id }) { account ->
+            items(
+                items = state.archivedAccounts,
+                key = { it.id },
+                contentType = { "account_card" },
+            ) { account ->
                 AccountCard(
                     account = account,
                     reconciliation = state.reconciliationsByAccountId[account.id],
@@ -596,7 +604,7 @@ fun AccountDetailScreen(
                 }
             }
 
-            items(state.transactions, key = { it.id }) { txn ->
+            items(state.transactions, key = { it.id }, contentType = { "account_transaction_row" }) { txn ->
                 val sign = if (txn.direction == TransactionDirection.CREDIT) "+" else "-"
                 Card(
                     modifier = Modifier

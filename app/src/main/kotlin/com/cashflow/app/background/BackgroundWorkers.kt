@@ -161,7 +161,8 @@ class BudgetThresholdAlertEvaluator @Inject constructor(
         if (budgets.isEmpty()) return 0
 
         val accounts = accountRepository.getAll()
-        val transactions = transactionRepository.observeTransactions().first()
+        val windowStart = LocalDate.of(today.year, 1, 1).toString()
+        val transactions = transactionRepository.observeByDateRange(windowStart, today.toString()).first()
         val categories = categoryRepository.getAll()
         val evaluations = BudgetAndGoalCalculator.evaluate(
             budgets = budgets,
@@ -237,7 +238,9 @@ class MonthlySummaryEvaluator @Inject constructor(
         if (deduplicationStore.hasNotified(dedupKey)) return 0
 
         val accounts = accountRepository.getAll()
-        val transactions = transactionRepository.observeTransactions().first()
+        val trendWindowStart = previousMonth.minusMonths(6).atDay(1).toString()
+        val trendWindowEnd = previousMonth.atEndOfMonth().toString()
+        val transactions = transactionRepository.observeByDateRange(trendWindowStart, trendWindowEnd).first()
         val categories = categoryRepository.getAll()
         val subscriptions = subscriptionRepository.observeSubscriptions().first()
         val openClarifications = clarificationRepository.observeOpenCount().first()

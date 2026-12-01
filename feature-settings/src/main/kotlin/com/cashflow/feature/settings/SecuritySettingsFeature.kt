@@ -869,7 +869,7 @@ fun SecuritySettingsScreen(
                 }
             }
         } else {
-            items(state.recentAuditEvents.size, key = { "audit_${state.recentAuditEvents[it].seqId}" }) { idx ->
+            items(state.recentAuditEvents.size, key = { "audit_${state.recentAuditEvents[it].seqId}" }, contentType = { "security_audit_row" }) { idx ->
                 val event = state.recentAuditEvents[idx]
                 AuditEventRowCard(event = event)
             }

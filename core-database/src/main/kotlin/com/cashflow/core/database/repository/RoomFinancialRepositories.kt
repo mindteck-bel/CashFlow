@@ -296,6 +296,9 @@ class RoomTransactionRepository constructor(
     override suspend fun getByAccountId(accountId: String): List<FinancialTransaction> =
         dbProvider().transactionDao().getByAccountId(accountId).map { it.toDomain() }
 
+    override suspend fun getBySubscriptionId(subscriptionId: String): List<FinancialTransaction> =
+        dbProvider().transactionDao().getBySubscriptionId(subscriptionId).map { it.toDomain() }
+
     override suspend fun getInTimeWindow(fromEpochMs: Long, toEpochMs: Long): List<FinancialTransaction> =
         dbProvider().transactionDao().getInTimeWindow(fromEpochMs, toEpochMs).map { it.toDomain() }
 

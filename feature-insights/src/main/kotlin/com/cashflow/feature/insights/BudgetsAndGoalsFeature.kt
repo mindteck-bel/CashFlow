@@ -58,10 +58,12 @@ import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.time.WallClock
 import com.cashflow.core.ui.components.FeatureShellScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -289,7 +291,7 @@ class BudgetsAndGoalsViewModel @Inject constructor(
             categories = categories.filter { !it.isSystemDefault || !it.id.contains("transfer") },
             statusMessage = message,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = BudgetsAndGoalsUiState(),
@@ -503,7 +505,7 @@ fun BudgetsAndGoalsScreen(
                 }
             }
         } else {
-            items(summary.allBudgets, key = { it.budget.id }) { item ->
+            items(summary.allBudgets, key = { it.budget.id }, contentType = { "budget_card" }) { item ->
                 BudgetProgressCard(item = item, onDelete = { viewModel.deleteBudget(item.budget.id) })
             }
         }
@@ -586,7 +588,7 @@ fun BudgetsAndGoalsScreen(
                 }
             }
         } else {
-            items(summary.goals, key = { it.goal.id }) { goalSnap ->
+            items(summary.goals, key = { it.goal.id }, contentType = { "goal_card" }) { goalSnap ->
                 SavingsGoalCard(
                     snapshot = goalSnap,
                     onContribute = { amount -> viewModel.addContribution(goalSnap.goal.id, amount) },

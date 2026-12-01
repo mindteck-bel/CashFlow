@@ -28,11 +28,11 @@ interface SmsParserRule {
 internal object SmsRuleExtractors {
 
     private val CREDIT_VERB_REGEX = Regex(
-        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|cashback\s+credited|payment\s+received|upi/cr)\b""",
+        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|cashback\s+credited|payment\s+received|upi/cr|(?:upi|imps|neft|rtgs)\s+credit)\b""",
     )
 
     private val DEBIT_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|purchased|sent|transferred|auto[- ]?debited|upi/dr|emi\s+of|bill\s+payment)\b""",
+        """(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|purchased|sent|transferred|auto[- ]?debited|upi/dr|(?:upi|imps|neft|rtgs)\s+debit|emi\s+of|bill\s+payment)\b""",
     )
 
     private val REFUND_REGEX = Regex("""(?i)\b(?:refund(?:ed)?|chargeback|returned)\b""")

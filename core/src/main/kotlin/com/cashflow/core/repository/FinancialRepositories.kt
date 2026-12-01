@@ -107,6 +107,7 @@ interface TransactionRepository {
     suspend fun findByReferenceNumber(referenceNumber: String): List<FinancialTransaction>
     suspend fun findByDedupFingerprint(dedupFingerprint: String): List<FinancialTransaction>
     suspend fun getByAccountId(accountId: String): List<FinancialTransaction>
+    suspend fun getBySubscriptionId(subscriptionId: String): List<FinancialTransaction>
     suspend fun getInTimeWindow(fromEpochMs: Long, toEpochMs: Long): List<FinancialTransaction>
     suspend fun upsert(transaction: FinancialTransaction)
     suspend fun linkTransactions(

@@ -32,6 +32,7 @@ import com.cashflow.feature.transactions.domain.DateGroupedTransactions
 import com.cashflow.feature.transactions.domain.ManualTransactionInput
 import com.cashflow.feature.transactions.domain.TransactionManagementUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -104,6 +106,9 @@ class TransactionListViewModel @Inject constructor(
         val pendingCount = values[4] as Int
         val expanded = values[5] as Boolean
 
+        val accountsById = accounts.associateBy { it.id }
+        val categoriesById = categories.associateBy { it.id }
+
         TransactionListUiState(
             filter = filter,
             groupedTransactions = TransactionManagementUseCase.groupByDate(txns),
@@ -111,15 +116,15 @@ class TransactionListViewModel @Inject constructor(
             pendingClarificationCount = pendingCount,
             accounts = accounts,
             categories = categories,
-            accountsById = accounts.associateBy { it.id },
-            categoriesById = categories.associateBy { it.id },
+            accountsById = accountsById,
+            categoriesById = categoriesById,
             summary = FinancialSummaryCalculator.summarize(
                 transactions = txns,
-                accountsById = accounts.associateBy { it.id },
+                accountsById = accountsById,
             ),
             filtersExpanded = expanded,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TransactionListUiState(),

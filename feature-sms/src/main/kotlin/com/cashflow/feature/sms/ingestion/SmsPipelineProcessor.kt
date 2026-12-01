@@ -61,6 +61,21 @@ interface SmsPipelineProcessor {
         triggerSource: SmsProcessingTriggerSource,
         processingRunId: String = UUID.randomUUID().toString(),
     ): SmsIngestionResult
+
+    suspend fun processBatch(
+        inputs: List<RawSmsInput>,
+        triggerSource: SmsProcessingTriggerSource,
+        processingRunId: String = UUID.randomUUID().toString(),
+        onEachProcessed: suspend (index: Int, result: SmsIngestionResult) -> Boolean = { _, _ -> true },
+    ): List<SmsIngestionResult> {
+        val results = ArrayList<SmsIngestionResult>(inputs.size)
+        for ((index, input) in inputs.withIndex()) {
+            val res = processSms(input, triggerSource, processingRunId)
+            results += res
+            if (!onEachProcessed(index, res)) break
+        }
+        return results
+    }
 }
 
 /**
@@ -85,10 +100,58 @@ class DefaultSmsPipelineProcessor @Inject constructor(
     private val wallClock: WallClock,
 ) : SmsPipelineProcessor {
 
+    private class BatchCatalogCache(
+        val enabledRules: List<com.cashflow.core.model.MerchantRule>,
+        val aliasesByKey: Map<String, com.cashflow.core.model.MerchantAlias>,
+        val merchantsById: Map<String, com.cashflow.core.model.Merchant>,
+        val accountsById: MutableMap<String, Account>,
+    ) {
+        fun findAccount(institutionName: String, maskedNumber: String, accountType: AccountType): Account? =
+            accountsById.values.firstOrNull {
+                !it.isArchived &&
+                    it.institutionName.equals(institutionName, ignoreCase = true) &&
+                    it.maskedNumber == maskedNumber &&
+                    it.accountType == accountType
+            }
+
+        fun putAccount(account: Account) {
+            accountsById[account.id] = account
+        }
+    }
+
+    override suspend fun processBatch(
+        inputs: List<RawSmsInput>,
+        triggerSource: SmsProcessingTriggerSource,
+        processingRunId: String,
+        onEachProcessed: suspend (index: Int, result: SmsIngestionResult) -> Boolean,
+    ): List<SmsIngestionResult> {
+        if (inputs.isEmpty()) return emptyList()
+        val cache = BatchCatalogCache(
+            enabledRules = merchantRepository.getEnabledRulesOrderedByPriority(),
+            aliasesByKey = merchantRepository.getAllAliases().associateBy { it.normalizedAlias },
+            merchantsById = merchantRepository.getAllMerchants().associateBy { it.id },
+            accountsById = accountRepository.getAll().associateByTo(LinkedHashMap()) { it.id },
+        )
+        val results = ArrayList<SmsIngestionResult>(inputs.size)
+        for ((index, input) in inputs.withIndex()) {
+            val res = processSmsInternal(input, triggerSource, processingRunId, cache)
+            results += res
+            if (!onEachProcessed(index, res)) break
+        }
+        return results
+    }
+
     override suspend fun processSms(
         input: RawSmsInput,
         triggerSource: SmsProcessingTriggerSource,
         processingRunId: String,
+    ): SmsIngestionResult = processSmsInternal(input, triggerSource, processingRunId, batchCache = null)
+
+    private suspend fun processSmsInternal(
+        input: RawSmsInput,
+        triggerSource: SmsProcessingTriggerSource,
+        processingRunId: String,
+        batchCache: BatchCatalogCache?,
     ): SmsIngestionResult {
         val now = wallClock.nowEpochMs()
         val outcome = parsingEngine.parse(input)
@@ -163,6 +226,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     accountType = outcome.accountTypeHint,
                     currency = outcome.currency,
                     now = now,
+                    batchCache = batchCache,
                 )
                 recordBalanceSnapshot(
                     account = account,
@@ -170,6 +234,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     sourceSmsId = smsId,
                     recordedAtEpochMs = input.receivedAtEpochMs,
                     now = now,
+                    batchCache = batchCache,
                 )
                 smsAuditRepository.insertProcessingHistory(
                     SmsProcessingHistoryRecord(
@@ -204,9 +269,9 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     ),
                 )
 
-                val enabledRules = merchantRepository.getEnabledRulesOrderedByPriority()
-                val aliasesByKey = merchantRepository.getAllAliases().associateBy { it.normalizedAlias }
-                val merchantsById = merchantRepository.getAllMerchants().associateBy { it.id }
+                val enabledRules = batchCache?.enabledRules ?: merchantRepository.getEnabledRulesOrderedByPriority()
+                val aliasesByKey = batchCache?.aliasesByKey ?: merchantRepository.getAllAliases().associateBy { it.normalizedAlias }
+                val merchantsById = batchCache?.merchantsById ?: merchantRepository.getAllMerchants().associateBy { it.id }
 
                 val createdIds = mutableListOf<String>()
                 val mergedIds = mutableListOf<String>()
@@ -228,6 +293,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         accountType = candidate.accountTypeHint,
                         currency = candidate.currency,
                         now = now,
+                        batchCache = batchCache,
                     )
 
                     // Stage 6: Layer 2 (UTR/RRN) & Layer 3 (fuzzy window) deduplication
@@ -271,6 +337,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                                     sourceSmsId = smsId,
                                     recordedAtEpochMs = candidate.occurredAtEpochMs,
                                     now = now,
+                                    batchCache = batchCache,
                                 )
                                 updatedBalance = true
                             }
@@ -290,7 +357,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     val possibleDuplicate = dedupVerdict is DeduplicationVerdict.PossibleDuplicateNeedsReview
 
                     // Stage 7: Transfer, Credit Card Settlement & Refund/Reversal matching
-                    val allAccountsById = accountRepository.getAll().associateBy { it.id }
+                    val allAccountsById = batchCache?.accountsById ?: accountRepository.getAll().associateBy { it.id }
                     val lookbackMs = if (candidate.transactionType == TransactionType.REFUND ||
                         candidate.transactionType == TransactionType.REVERSAL ||
                         SmsSignalFlag.REFUND_REVERSAL in candidate.signalFlags
@@ -389,7 +456,11 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         calculatedBalanceMinor = updatedCalcBalance,
                         updatedAtEpochMs = now,
                     )
-                    val updatedAccount = account.copy(calculatedBalanceMinor = updatedCalcBalance)
+                    val updatedAccount = account.copy(
+                        calculatedBalanceMinor = updatedCalcBalance,
+                        updatedAtEpochMs = now,
+                    )
+                    batchCache?.putAccount(updatedAccount)
 
                     // Create PendingClarification for Medium/Low confidence or Possible Duplicate
                     if (decision.needsClarification) {
@@ -428,6 +499,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                             sourceSmsId = smsId,
                             recordedAtEpochMs = candidate.occurredAtEpochMs,
                             now = now,
+                            batchCache = batchCache,
                         )
                         updatedBalance = true
                     }
@@ -566,26 +638,37 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         accountType: AccountType,
         currency: CurrencyCode,
         now: Long,
+        batchCache: BatchCatalogCache? = null,
     ): Account {
         val normalizedInstitution = institutionName?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown Bank"
         val normalizedMask = maskedSuffix?.trim()?.take(4)?.takeIf { it.isNotEmpty() }
 
         if (normalizedMask != null) {
+            val cached = batchCache?.findAccount(normalizedInstitution, normalizedMask, accountType)
+            if (cached != null) return cached
             val exact = accountRepository.findByInstitutionAndMask(
                 institutionName = normalizedInstitution,
                 maskedNumber = normalizedMask,
                 accountType = accountType,
             )
-            if (exact != null) return exact
+            if (exact != null) {
+                batchCache?.putAccount(exact)
+                return exact
+            }
         }
 
         val fallbackMask = normalizedMask ?: "0000"
+        val cachedFallback = batchCache?.findAccount(normalizedInstitution, fallbackMask, accountType)
+        if (cachedFallback != null) return cachedFallback
         val fallbackExisting = accountRepository.findByInstitutionAndMask(
             institutionName = normalizedInstitution,
             maskedNumber = fallbackMask,
             accountType = accountType,
         )
-        if (fallbackExisting != null) return fallbackExisting
+        if (fallbackExisting != null) {
+            batchCache?.putAccount(fallbackExisting)
+            return fallbackExisting
+        }
 
         val displayName = if (normalizedMask != null) {
             "$normalizedInstitution ••••$normalizedMask"
@@ -603,6 +686,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
             updatedAtEpochMs = now,
         )
         accountRepository.upsert(created)
+        batchCache?.putAccount(created)
         return created
     }
 
@@ -612,6 +696,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         sourceSmsId: String,
         recordedAtEpochMs: Long,
         now: Long,
+        batchCache: BatchCatalogCache? = null,
     ) {
         balanceSnapshotRepository.insert(
             BalanceSnapshot(
@@ -632,6 +717,13 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 reportedBalanceMinor = reportedBalanceMinor,
                 reportedAtEpochMs = recordedAtEpochMs,
                 updatedAtEpochMs = now,
+            )
+            batchCache?.putAccount(
+                account.copy(
+                    lastReportedBalanceMinor = reportedBalanceMinor,
+                    lastReportedBalanceAtEpochMs = recordedAtEpochMs,
+                    updatedAtEpochMs = now,
+                ),
             )
         }
     }

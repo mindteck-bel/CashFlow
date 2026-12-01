@@ -6,6 +6,9 @@ import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.security.VaultSessionState
 import com.cashflow.core.security.vault.VaultManager
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Arrays
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,11 +31,13 @@ class IntakeDropBoxDrainCoordinator @Inject constructor(
     private val pipelineProcessor: SmsPipelineProcessor,
     private val safeLogger: SafeLogger,
 ) {
+    private val drainMutex = Mutex()
+
     suspend fun drainIfUnlocked(
         triggerSource: SmsProcessingTriggerSource = SmsProcessingTriggerSource.INTAKE_DRAIN,
-    ): DropBoxDrainSummary {
+    ): DropBoxDrainSummary = drainMutex.withLock {
         if (vaultSessionManager.sessionState.value !is VaultSessionState.Unlocked) {
-            return DropBoxDrainSummary(0, 0, emptyList(), 0)
+            return@withLock DropBoxDrainSummary(0, 0, emptyList(), 0)
         }
         val drained = when (
             val res = vaultManager.drainSealedIntakeDropBox(expectedContextTag = SealedSmsPayload.CONTEXT_TAG)
@@ -40,11 +45,11 @@ class IntakeDropBoxDrainCoordinator @Inject constructor(
             is AppResult.Success -> res.value
             is AppResult.Failure -> {
                 safeLogger.warn("IntakeDropBoxDrain", "Unable to drain sealed intake drop-box")
-                return DropBoxDrainSummary(0, 0, emptyList(), 1)
+                return@withLock DropBoxDrainSummary(0, 0, emptyList(), 1)
             }
         }
         if (drained.isEmpty()) {
-            return DropBoxDrainSummary(0, 0, emptyList(), 0)
+            return@withLock DropBoxDrainSummary(0, 0, emptyList(), 0)
         }
 
         val runId = UUID.randomUUID().toString()
@@ -57,7 +62,11 @@ class IntakeDropBoxDrainCoordinator @Inject constructor(
             when (item) {
                 is AppResult.Failure -> failures++
                 is AppResult.Success -> {
-                    val payload = runCatching { SealedSmsPayload.decode(item.value) }.getOrNull()
+                    val payload = try {
+                        runCatching { SealedSmsPayload.decode(item.value) }.getOrNull()
+                    } finally {
+                        Arrays.fill(item.value, 0.toByte())
+                    }
                     if (payload == null) {
                         failures++
                         continue
@@ -84,7 +93,7 @@ class IntakeDropBoxDrainCoordinator @Inject constructor(
             "IntakeDropBoxDrain",
             "Drained intake drop-box: unsealed=$unsealedCount txns=$txnsCreated clarifications=${clarificationIds.size} failures=$failures",
         )
-        return DropBoxDrainSummary(
+        DropBoxDrainSummary(
             unsealedCount = unsealedCount,
             transactionsCreated = txnsCreated,
             pendingClarificationIds = clarificationIds,

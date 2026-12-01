@@ -134,14 +134,16 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
     }
 
     private fun enqueueExpeditedIngestion(context: Context) {
-        val request = OneTimeWorkRequestBuilder<SmsIngestionWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            SmsIngestionWorker.UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
-            request,
-        )
+        runCatching {
+            val request = OneTimeWorkRequestBuilder<SmsIngestionWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                SmsIngestionWorker.UNIQUE_WORK_NAME,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                request,
+            )
+        }
     }
 
     companion object {

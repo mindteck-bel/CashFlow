@@ -11,19 +11,19 @@ import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.RecurringPaymentPattern
 import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
-import com.cashflow.core.model.TransactionQueryFilter
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.feature.subscriptions.domain.ManualSubscriptionInput
 import com.cashflow.feature.subscriptions.domain.SubscriptionManagementUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,7 +64,7 @@ class SubscriptionDashboardViewModel @Inject constructor(
             upcomingPayments = active.take(5),
             statusMessage = msg,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = SubscriptionDashboardUiState(),
@@ -145,8 +145,7 @@ class SubscriptionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val sub = subscriptionRepository.getById(subscriptionId)
-            val allTxns = transactionRepository.observeTransactions(TransactionQueryFilter()).first()
-            val linked = allTxns.filter { it.subscriptionId == subscriptionId }
+            val linked = transactionRepository.getBySubscriptionId(subscriptionId)
             _uiState.value = SubscriptionDetailUiState(
                 isLoading = false,
                 subscription = sub,

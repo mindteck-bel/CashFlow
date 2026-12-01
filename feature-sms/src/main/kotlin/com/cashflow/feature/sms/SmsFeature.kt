@@ -408,7 +408,11 @@ fun SmsProcessingHistoryScreen(
                     )
                 }
             } else {
-                items(state.recentMessages, key = { it.id }) { msg ->
+                items(
+                    items = state.recentMessages,
+                    key = { it.id },
+                    contentType = { "sms_audit_row" },
+                ) { msg ->
                     val hist = historyBySmsId[msg.id]
                     SmsAuditRow(message = msg, history = hist)
                 }

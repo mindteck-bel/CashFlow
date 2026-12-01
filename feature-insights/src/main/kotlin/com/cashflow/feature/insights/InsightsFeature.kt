@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -48,10 +48,12 @@ import com.cashflow.core.ui.charts.SubscriptionBreakdownChart
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import javax.inject.Inject
@@ -103,7 +105,7 @@ class InsightsViewModel @Inject constructor(
                 anchorDate = LocalDate.now(),
             ),
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = InsightsUiState(),
@@ -187,10 +189,14 @@ fun FinancialInsightsScreen(
         }
 
         if (snap.insights.isNotEmpty()) {
-            item(key = "deterministic_insights_header") {
+            item(key = "deterministic_insights_header", contentType = "section_header") {
                 CashFlowSectionHeader(title = "Deterministic Insights")
             }
-            items(snap.insights, key = { "${it.kind}_${it.title}" }) { insight ->
+            itemsIndexed(
+                items = snap.insights,
+                key = { idx, insight -> "insight_${idx}_${insight.kind}_${insight.title}" },
+                contentType = { _, _ -> "insight_card" },
+            ) { _, insight ->
                 val containerColor = when (insight.severity) {
                     InsightSeverity.WARNING -> MaterialTheme.colorScheme.errorContainer
                     InsightSeverity.POSITIVE -> MaterialTheme.colorScheme.primaryContainer

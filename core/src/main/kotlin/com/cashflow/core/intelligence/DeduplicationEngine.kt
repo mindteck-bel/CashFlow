@@ -67,9 +67,14 @@ object DeduplicationEngine {
             }
         }
 
-        // Layer 3: Same account + exact amount + direction within ±120 seconds
+        // Layer 3: Same account + exact amount + direction within ±120 seconds.
+        // Never collapse two transactions that carry distinct UTR/RRN reference numbers.
         val fuzzyMatch = recentWindowTransactions.firstOrNull { existing ->
-            existing.accountId == resolvedAccountId &&
+            val existingRef = existing.referenceNumber?.trim()?.takeIf { it.length >= 6 }
+            val hasConflictingReference =
+                ref != null && existingRef != null && !existingRef.equals(ref, ignoreCase = true)
+            !hasConflictingReference &&
+                existing.accountId == resolvedAccountId &&
                 existing.currency == candidate.currency &&
                 existing.amountMinor == candidate.amountMinor &&
                 existing.direction == candidate.direction &&

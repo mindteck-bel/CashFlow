@@ -648,7 +648,7 @@ fun BackupAndRestoreScreen(
             item(key = "history_header") {
                 CashFlowSectionHeader(title = "Backup & Export History")
             }
-            items(state.history, key = { it.id }) { item ->
+            items(state.history, key = { it.id }, contentType = { "backup_history_row" }) { item ->
                 CashFlowCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

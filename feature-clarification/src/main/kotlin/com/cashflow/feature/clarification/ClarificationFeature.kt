@@ -139,7 +139,7 @@ fun PendingClarificationsScreen(
                 )
             }
         } else {
-            items(state.items, key = { it.clarificationId }) { item ->
+            items(state.items, key = { it.clarificationId }, contentType = { "clarification_card" }) { item ->
                 PendingClarificationCard(
                     item = item,
                     onOpenDetails = { onOpenSheet(item.clarificationId) },

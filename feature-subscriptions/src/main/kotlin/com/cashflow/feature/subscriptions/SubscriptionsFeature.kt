@@ -247,7 +247,11 @@ fun SubscriptionDashboardScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            items(state.pendingCandidates, key = { it.id }) { pattern ->
+            items(
+                items = state.pendingCandidates,
+                key = { it.id },
+                contentType = { "candidate_pattern_card" },
+            ) { pattern ->
                 CandidatePatternCard(
                     pattern = pattern,
                     onApprove = { viewModel.approveCandidate(pattern) },
@@ -257,10 +261,14 @@ fun SubscriptionDashboardScreen(
         }
 
         if (state.upcomingPayments.isNotEmpty()) {
-            item {
+            item(key = "upcoming_subs_header", contentType = "section_header") {
                 Text("Upcoming Payments", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            items(state.upcomingPayments, key = { "upcoming_${it.id}" }) { sub ->
+            items(
+                items = state.upcomingPayments,
+                key = { "upcoming_${it.id}" },
+                contentType = { "subscription_row" },
+            ) { sub ->
                 SubscriptionRowCard(sub = sub, onClick = { onOpenDetail(sub.id) })
             }
         }
@@ -268,7 +276,7 @@ fun SubscriptionDashboardScreen(
         if (state.activeSubscriptions.isEmpty() && state.pausedSubscriptions.isEmpty() &&
             state.cancelledSubscriptions.isEmpty() && state.pendingCandidates.isEmpty()
         ) {
-            item {
+            item(key = "subs_empty_view", contentType = "empty_view") {
                 CashFlowEmptyView(
                     title = "No tracked subscriptions yet",
                     subtitle = "Scan your local transactions to detect recurring payments or add one manually.",
@@ -279,19 +287,27 @@ fun SubscriptionDashboardScreen(
         }
 
         if (state.pausedSubscriptions.isNotEmpty()) {
-            item {
+            item(key = "paused_subs_header", contentType = "section_header") {
                 Text("Paused (${state.pausedSubscriptions.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            items(state.pausedSubscriptions, key = { it.id }) { sub ->
+            items(
+                items = state.pausedSubscriptions,
+                key = { it.id },
+                contentType = { "subscription_row" },
+            ) { sub ->
                 SubscriptionRowCard(sub = sub, onClick = { onOpenDetail(sub.id) })
             }
         }
 
         if (state.cancelledSubscriptions.isNotEmpty()) {
-            item {
+            item(key = "cancelled_subs_header", contentType = "section_header") {
                 Text("Cancelled (${state.cancelledSubscriptions.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             }
-            items(state.cancelledSubscriptions, key = { it.id }) { sub ->
+            items(
+                items = state.cancelledSubscriptions,
+                key = { it.id },
+                contentType = { "subscription_row" },
+            ) { sub ->
                 SubscriptionRowCard(sub = sub, onClick = { onOpenDetail(sub.id) })
             }
         }
@@ -580,7 +596,7 @@ fun SubscriptionDetailScreen(
                     )
                 }
             } else {
-                items(state.linkedPayments, key = { it.id }) { txn ->
+                items(state.linkedPayments, key = { it.id }, contentType = { "linked_payment_row" }) { txn ->
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()

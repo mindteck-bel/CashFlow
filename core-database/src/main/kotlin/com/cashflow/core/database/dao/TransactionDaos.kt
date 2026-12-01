@@ -41,6 +41,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE account_id = :accountId ORDER BY occurred_at_epoch_ms DESC")
     suspend fun getByAccountId(accountId: String): List<TransactionEntity>
 
+    @Query("SELECT * FROM transactions WHERE subscription_id = :subscriptionId ORDER BY occurred_at_epoch_ms DESC")
+    suspend fun getBySubscriptionId(subscriptionId: String): List<TransactionEntity>
+
     @Query(
         """
         SELECT * FROM transactions

@@ -62,15 +62,8 @@ class HistoricalSmsImportWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        if (vaultSessionManager.sessionState.value !is VaultSessionState.Unlocked) {
-            return Result.failure(workDataOf(KEY_ERROR to "Vault must be unlocked to import historical SMS."))
-        }
-        val hasReadSms = ContextCompat.checkSelfPermission(
-            applicationContext,
-            Manifest.permission.READ_SMS,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasReadSms) {
-            return Result.failure(workDataOf(KEY_ERROR to "READ_SMS permission is required for historical import."))
+        checkImportPrecondition(applicationContext, vaultSessionManager)?.let { error ->
+            return Result.failure(workDataOf(KEY_ERROR to error))
         }
 
         val rangeName = inputData.getString(KEY_RANGE) ?: HistoricalImportRange.LAST_90_DAYS.name
@@ -119,30 +112,17 @@ class HistoricalSmsImportWorker @AssistedInject constructor(
             val bodyIdx = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
             val dateIdx = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
 
-            while (c.moveToNext()) {
-                if (isStopped || vaultSessionManager.sessionState.value !is VaultSessionState.Unlocked) {
-                    break
-                }
-                val smsId = c.getLong(idIdx)
-                val address = c.getString(addrIdx).orEmpty()
-                val body = c.getString(bodyIdx).orEmpty()
-                val dateMs = c.getLong(dateIdx)
-                scanned++
+            val chunk = ArrayList<RawSmsInput>(IMPORT_BATCH_CHUNK_SIZE)
+            var aborted = false
 
-                val res = runCatching {
-                    pipelineProcessor.processSms(
-                        input = RawSmsInput(
-                            senderAddress = address,
-                            body = body,
-                            receivedAtEpochMs = dateMs,
-                            androidSmsId = smsId,
-                        ),
-                        triggerSource = SmsProcessingTriggerSource.HISTORICAL_IMPORT,
-                        processingRunId = runId,
-                    )
-                }.getOrNull()
-
-                if (res != null) {
+            suspend fun flushChunk() {
+                if (chunk.isEmpty()) return
+                pipelineProcessor.processBatch(
+                    inputs = chunk,
+                    triggerSource = SmsProcessingTriggerSource.HISTORICAL_IMPORT,
+                    processingRunId = runId,
+                ) { _, res ->
+                    scanned++
                     when {
                         res.duplicateSkipped -> duplicatesSkipped++
                         res.status == SmsProcessingStatus.PARSED -> {
@@ -152,23 +132,43 @@ class HistoricalSmsImportWorker @AssistedInject constructor(
                         }
                         else -> ignored++
                     }
-                } else {
-                    ignored++
+                    if (scanned % 25 == 0 || scanned == totalEstimate) {
+                        setProgress(
+                            buildOutputData(
+                                scanned = scanned,
+                                total = totalEstimate,
+                                financialFound = financialFound,
+                                imported = imported,
+                                duplicatesSkipped = duplicatesSkipped,
+                                ignored = ignored,
+                                pendingClarifications = pendingClarifications,
+                            ),
+                        )
+                    }
+                    val keepGoing = !isStopped && vaultSessionManager.sessionState.value is VaultSessionState.Unlocked
+                    if (!keepGoing) aborted = true
+                    keepGoing
                 }
+                chunk.clear()
+            }
 
-                if (scanned % 25 == 0 || scanned == totalEstimate) {
-                    setProgress(
-                        buildOutputData(
-                            scanned = scanned,
-                            total = totalEstimate,
-                            financialFound = financialFound,
-                            imported = imported,
-                            duplicatesSkipped = duplicatesSkipped,
-                            ignored = ignored,
-                            pendingClarifications = pendingClarifications,
-                        ),
-                    )
+            while (!aborted && c.moveToNext()) {
+                if (isStopped || vaultSessionManager.sessionState.value !is VaultSessionState.Unlocked) {
+                    aborted = true
+                    break
                 }
+                chunk += RawSmsInput(
+                    senderAddress = c.getString(addrIdx).orEmpty(),
+                    body = c.getString(bodyIdx).orEmpty(),
+                    receivedAtEpochMs = c.getLong(dateIdx),
+                    androidSmsId = c.getLong(idIdx),
+                )
+                if (chunk.size >= IMPORT_BATCH_CHUNK_SIZE) {
+                    flushChunk()
+                }
+            }
+            if (!aborted) {
+                flushChunk()
             }
         }
 
@@ -190,6 +190,7 @@ class HistoricalSmsImportWorker @AssistedInject constructor(
     }
 
     companion object {
+        private const val IMPORT_BATCH_CHUNK_SIZE: Int = 200
         const val UNIQUE_WORK_NAME: String = "cashflow_historical_sms_import"
         const val KEY_RANGE: String = "import_range"
         const val KEY_SCANNED: String = "scanned"
@@ -202,6 +203,23 @@ class HistoricalSmsImportWorker @AssistedInject constructor(
         const val KEY_ERROR: String = "error_message"
 
         fun inputData(range: HistoricalImportRange): Data = workDataOf(KEY_RANGE to range.name)
+
+        fun checkImportPrecondition(
+            context: Context,
+            vaultSessionManager: VaultSessionManager,
+        ): String? {
+            if (vaultSessionManager.sessionState.value !is VaultSessionState.Unlocked) {
+                return "Vault must be unlocked to import historical SMS."
+            }
+            val hasReadSms = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_SMS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasReadSms) {
+                return "READ_SMS permission is required for historical import."
+            }
+            return null
+        }
 
         fun buildOutputData(
             scanned: Int,
