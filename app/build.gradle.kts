@@ -7,7 +7,7 @@ plugins {
 }
 
 fun resolveConfigValue(name: String): String =
-    (providers.gradleProperty(name).orNull ?: System.getenv(name)).orEmpty().trim()
+    (providers.gradleProperty(name).orNull ?: providers.environmentVariable(name).orNull).orEmpty().trim()
 
 val releaseKeystorePath = resolveConfigValue("CASHFLOW_KEYSTORE_PATH")
 val releaseKeystorePassword = resolveConfigValue("CASHFLOW_KEYSTORE_PASSWORD")
