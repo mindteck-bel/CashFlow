@@ -261,4 +261,38 @@ interface AccountMaintenanceDao {
         targetAccountId: String,
         updatedAtEpochMs: Long,
     ): Int
+
+    @Query(
+        """
+        UPDATE transactions
+        SET linked_transaction_id = NULL,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE linked_transaction_id IN (
+            SELECT id FROM transactions WHERE source_type IN ('SMS_AUTO', 'SMS_IMPORT')
+        )
+        """,
+    )
+    suspend fun unlinkManualReferencesToSmsTransactions(updatedAtEpochMs: Long): Int
+
+    @Query(
+        """
+        DELETE FROM pending_clarifications
+        WHERE transaction_id IN (
+            SELECT id FROM transactions WHERE source_type IN ('SMS_AUTO', 'SMS_IMPORT')
+        )
+        """,
+    )
+    suspend fun deleteClarificationsForSmsTransactions(): Int
+
+    @Query("DELETE FROM transactions WHERE source_type IN ('SMS_AUTO', 'SMS_IMPORT')")
+    suspend fun deleteSmsImportedTransactions(): Int
+
+    @Query("DELETE FROM balance_snapshots WHERE source = 'SMS_REPORTED' OR source_sms_id IS NOT NULL")
+    suspend fun deleteSmsBalanceSnapshots(): Int
+
+    @Query("DELETE FROM sms_processing_history")
+    suspend fun deleteAllSmsProcessingHistory(): Int
+
+    @Query("DELETE FROM sms_messages")
+    suspend fun deleteAllSmsMessages(): Int
 }

@@ -636,10 +636,12 @@ class Phase21OfflineAndBackupVerificationTest {
             val privacyVm = PrivacyAndDataViewModel(
                 backupSnapshotStore = snapshotStore,
                 smsAuditRepository = smsAuditRepo,
+                smsDataPurgeStore = com.cashflow.core.database.repository.RoomSmsDataPurgeStore { db },
                 vaultSessionManager = sessionManager,
                 securityEventLogger = eventLogger,
                 dispatchers = testDispatchers,
                 appPreferencesStore = com.cashflow.core.security.preferences.SharedPrefsAppPreferencesStore(context),
+                wallClock = wallClock,
             )
 
             try {

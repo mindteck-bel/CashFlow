@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +39,7 @@ import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.SmsDataPurgeStore
 import com.cashflow.core.security.SecurityEventLogger
 import com.cashflow.core.security.SecurityEventSeverity
 import com.cashflow.core.security.SecurityEventType
@@ -47,6 +50,7 @@ import com.cashflow.core.settings.SmartAssistantMode
 import com.cashflow.core.sms.NotificationCapturePreferences
 import com.cashflow.core.sms.NotificationSourceCategory
 import com.cashflow.core.time.DispatcherProvider
+import com.cashflow.core.time.WallClock
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.permissions.NotificationAccessRestrictedSettingsCard
 import com.cashflow.core.ui.permissions.NotificationAccessStatusRow
@@ -358,10 +362,12 @@ data class PrivacyDataUiState(
 class PrivacyAndDataViewModel @Inject constructor(
     private val backupSnapshotStore: BackupSnapshotStore,
     private val smsAuditRepository: SmsAuditRepository,
+    private val smsDataPurgeStore: SmsDataPurgeStore,
     private val vaultSessionManager: VaultSessionManager,
     private val securityEventLogger: SecurityEventLogger,
     private val dispatchers: DispatcherProvider,
     private val appPreferencesStore: AppPreferencesStore,
+    private val wallClock: WallClock,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PrivacyDataUiState())
@@ -408,6 +414,10 @@ class PrivacyAndDataViewModel @Inject constructor(
         vaultSessionManager.requestReauth("Confirm your identity before wiping local financial data")
     }
 
+    fun requestReauthForSmsPurge() {
+        vaultSessionManager.requestReauth("Confirm your identity before clearing imported SMS data")
+    }
+
     fun purgeRedactedSmsSnippets() {
         viewModelScope.launch {
             val cleared = withContext(dispatchers.io) {
@@ -420,6 +430,50 @@ class PrivacyAndDataViewModel @Inject constructor(
                 )
             }
             refresh()
+        }
+    }
+
+    fun purgeSmsImportedData() {
+        if (!vaultSessionManager.isReauthFresh()) {
+            vaultSessionManager.requestReauth("Confirm your identity before clearing imported SMS data.")
+            _uiState.update {
+                it.copy(errorMessage = "Verify your identity first before clearing imported SMS data.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+            val result = withContext(dispatchers.io) {
+                runCatching {
+                    val summary = smsDataPurgeStore.purgeSmsImportedDataAtomic(wallClock.nowEpochMs())
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.DATA_WIPED,
+                        severity = SecurityEventSeverity.WARNING,
+                        detailCode = "USER_CONFIRMED_SMS_DATA_PURGE",
+                    )
+                    summary
+                }
+            }
+            if (result.isSuccess) {
+                val summary = result.getOrThrow()
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = "Cleared ${summary.deletedTransactionCount} imported transaction(s) and " +
+                            "${summary.deletedSmsMessageCount} alert record(s). " +
+                            "Your manual entries, accounts, budgets, goals, and rules were kept.",
+                        errorMessage = null,
+                    )
+                }
+                refresh()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = result.exceptionOrNull()?.message ?: "Could not clear imported SMS data.",
+                    )
+                }
+            }
         }
     }
 
@@ -501,6 +555,39 @@ fun PrivacyAndDataManagementScreen(
         viewModel.setContactMatchingEnabled(granted)
     }
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
+    var showSmsPurgeDialog by rememberSaveable { mutableStateOf(false) }
+
+    if (showSmsPurgeDialog) {
+        AlertDialog(
+            onDismissRequest = { showSmsPurgeDialog = false },
+            title = { Text("Clear imported SMS & alert data?") },
+            text = {
+                Text(
+                    "This deletes all transactions, balance snapshots, and pending reviews created from SMS or notifications, " +
+                        "and recomputes your account balances. Your manual transactions, accounts, categories, budgets, goals, subscriptions, and custom rules stay untouched.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSmsPurgeDialog = false
+                        viewModel.purgeSmsImportedData()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) {
+                    Text("Clear Imported Data")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSmsPurgeDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
@@ -718,6 +805,38 @@ fun PrivacyAndDataManagementScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Clear Redacted SMS Snippets")
+                    }
+                }
+            }
+        }
+
+        item(key = "sms_imported_data_purge") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "Clear Imported SMS & Alert Data",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Removes transactions, balance snapshots, and alert logs imported from SMS or notifications and recalculates account balances. " +
+                            "Manual transactions, accounts, budgets, goals, subscriptions, and rules are kept.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!state.isReauthFresh) {
+                        OutlinedButton(
+                            onClick = viewModel::requestReauthForSmsPurge,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Verify Identity to Clear Imported Data")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showSmsPurgeDialog = true },
+                        enabled = state.isReauthFresh && !state.isLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Clear Imported SMS Data")
                     }
                 }
             }

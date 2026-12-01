@@ -215,3 +215,23 @@ interface AccountMaintenanceStore {
         nowEpochMs: Long,
     ): Int
 }
+
+data class SmsDataPurgeResult(
+    val deletedTransactionCount: Int,
+    val deletedSmsMessageCount: Int,
+    val deletedProcessingHistoryCount: Int,
+    val deletedSmsBalanceSnapshotCount: Int,
+    val deletedClarificationCount: Int,
+    val reconciledAccountCount: Int,
+)
+
+/**
+ * Atomic, selective purge of SMS- and notification-imported records (`SMS_AUTO`, `SMS_IMPORT`,
+ * `sms_messages`, `sms_processing_history`, `SMS_REPORTED` balance snapshots, and clarifications
+ * tied to deleted SMS transactions) while preserving 100% of manual entries, confirmed accounts,
+ * categories, budgets, goals, subscriptions, and custom merchant rules, and authoritatively
+ * recomputing every account's balance afterward.
+ */
+interface SmsDataPurgeStore {
+    suspend fun purgeSmsImportedDataAtomic(nowEpochMs: Long): SmsDataPurgeResult
+}

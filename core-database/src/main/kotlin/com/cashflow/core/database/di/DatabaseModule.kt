@@ -16,6 +16,7 @@ import com.cashflow.core.database.repository.RoomClarificationRepository
 import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
+import com.cashflow.core.database.repository.RoomSmsDataPurgeStore
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.repository.RoomUserSecurityRepository
@@ -31,6 +32,7 @@ import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.SmsDataPurgeStore
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.repository.UserSecurityRepository
@@ -189,4 +191,10 @@ abstract class DatabaseRepositoryBindingsModule {
     abstract fun bindAccountMaintenanceStore(
         impl: RoomAccountMaintenanceStore,
     ): AccountMaintenanceStore
+
+    @Binds
+    @Singleton
+    abstract fun bindSmsDataPurgeStore(
+        impl: RoomSmsDataPurgeStore,
+    ): SmsDataPurgeStore
 }

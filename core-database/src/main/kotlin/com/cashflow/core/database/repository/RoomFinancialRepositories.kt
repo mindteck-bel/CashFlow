@@ -44,6 +44,8 @@ import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.SmsDataPurgeResult
+import com.cashflow.core.repository.SmsDataPurgeStore
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.repository.UserSecurityRepository
@@ -723,6 +725,76 @@ class RoomAccountMaintenanceStore constructor(
             )
             accountDao.upsert(reconciled.toEntity())
             moved
+        }
+    }
+}
+
+@Singleton
+class RoomSmsDataPurgeStore constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : SmsDataPurgeStore {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override suspend fun purgeSmsImportedDataAtomic(nowEpochMs: Long): SmsDataPurgeResult {
+        val db = dbProvider()
+        return db.withTransaction {
+            val maintenanceDao = db.accountMaintenanceDao()
+            val accountDao = db.accountDao()
+            val txnDao = db.transactionDao()
+            val snapshotDao = db.balanceSnapshotDao()
+
+            maintenanceDao.unlinkManualReferencesToSmsTransactions(nowEpochMs)
+            val deletedClarifications = maintenanceDao.deleteClarificationsForSmsTransactions()
+            val deletedTxns = maintenanceDao.deleteSmsImportedTransactions()
+            val deletedSnapshots = maintenanceDao.deleteSmsBalanceSnapshots()
+            val deletedHistory = maintenanceDao.deleteAllSmsProcessingHistory()
+            val deletedSmsMessages = maintenanceDao.deleteAllSmsMessages()
+
+            val remainingAccounts = accountDao.getAll().map { it.toDomain() }
+            var reconciledCount = 0
+            for (account in remainingAccounts) {
+                val remainingTxns = txnDao.getByAccountId(account.id).map { it.toDomain() }
+                val latestRemainingSnapshot = snapshotDao.getLatestForAccount(account.id)?.toDomain()
+                val clearedStaleSnapshotAccount = account.copy(
+                    lastReportedBalanceMinor = latestRemainingSnapshot?.reportedBalanceMinor,
+                    lastReportedBalanceAtEpochMs = latestRemainingSnapshot?.recordedAtEpochMs,
+                )
+                val rec = AccountBalanceReconciler.reconcile(
+                    account = clearedStaleSnapshotAccount,
+                    transactions = remainingTxns,
+                    latestSnapshot = latestRemainingSnapshot,
+                )
+                val updated = clearedStaleSnapshotAccount.copy(
+                    calculatedBalanceMinor = rec.calculatedBalance.amountMinor,
+                    creditCardOutstandingMinor = if (account.accountType == AccountType.CREDIT_CARD) {
+                        rec.outstandingLiability?.amountMinor
+                    } else {
+                        account.creditCardOutstandingMinor
+                    },
+                    availableCreditLimitMinor = if (account.accountType == AccountType.CREDIT_CARD) {
+                        if (account.creditLimitMinor != null) {
+                            rec.availableCreditLimit?.amountMinor
+                        } else {
+                            null
+                        }
+                    } else {
+                        account.availableCreditLimitMinor
+                    },
+                    updatedAtEpochMs = nowEpochMs,
+                )
+                accountDao.upsert(updated.toEntity())
+                reconciledCount++
+            }
+
+            SmsDataPurgeResult(
+                deletedTransactionCount = deletedTxns,
+                deletedSmsMessageCount = deletedSmsMessages,
+                deletedProcessingHistoryCount = deletedHistory,
+                deletedSmsBalanceSnapshotCount = deletedSnapshots,
+                deletedClarificationCount = deletedClarifications,
+                reconciledAccountCount = reconciledCount,
+            )
         }
     }
 }

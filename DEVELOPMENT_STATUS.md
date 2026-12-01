@@ -41,7 +41,11 @@
 | **Overhaul Phase 1** | Schema v3, Non-Destructive `MIGRATION_2_3`, Domain Extensions & v2/v3 `.cfbk` Backup Compatibility | Completed & Tested | `dev` (`63480dd`) | 178/178 tests passing across 51 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Overhaul Phase 2** | Unified Indian Financial Classifier & Extraction Engine | Completed & Tested | `dev` (`b5f69f2`) | 191/191 tests passing across 52 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Overhaul Phase 3** | Ledger Accounting Accuracy, Credit Card & Loan Modeling, Transfers & Cross-Channel Dedup | Completed & Tested | `dev` (`081dc2b`) | 197/197 tests passing across 54 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Overhaul Phase 4** | Account Identity Resolution, Pending Ownership Confirmation & Atomic Account Merge | Completed & Tested | `dev` | 211/211 tests passing across 56 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 4** | Account Identity Resolution, Pending Ownership Confirmation & Atomic Account Merge | Completed & Tested | `dev` (`5e2d34a`) | 211/211 tests passing across 56 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Live Capture Hotfix** | Real-Device Notification Listener, DropBox Drain Stability, Default SMS Resolution & Incoming P2P/SBI Parsing | Completed & Tested | `dev` (`5f07a18`) | 213/213 tests passing across 56 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Overhaul Phase 5** | Optional Local Contact Matching, Counterparty Display & UPI Narration / User Notes | Completed & Tested | `dev` (`1a48fba`) | 220/220 tests passing across 58 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Overhaul Phase 6** | Dashboard & Insights Portfolio Net Worth, Liabilities, Pending Confirmations & Counterparty UX | Completed & Tested | `dev` (`f32a1be`) | 223/223 tests passing across 58 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Overhaul Phase 7** | Selective Atomic SMS-Imported Data Purge & End-to-End Release Verification | Completed & Tested | `dev` | 225/225 tests passing across 59 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -758,6 +762,55 @@
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
 Result: **BUILD SUCCESSFUL — 211/211 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
+---
+
+## Live Capture Hotfix — Real-Device Notification Listener, DropBox Drain Stability & P2P/SBI Parsing
+
+**Status:** Completed & Tested (`5f07a18` on `dev`)
+
+### Implemented & Verified
+- **Fixed `collectLatest` Drain Cancellation on Every Tap (`CashFlowApplication.kt`):** Mapped `vaultSessionManager.sessionState` to coarse lifecycle phases with `.distinctUntilChanged()` so `MainActivity.onUserInteraction()` -> `recordUserActivity()` never cancels `seedIfNeeded` or `intakeDropBoxDrainCoordinator.drainIfUnlocked()`; added `ProcessLifecycleOwner` foreground-resume drain when unlocked.
+- **Richer Notification Extraction & Immediate Drain (`CashFlowNotificationListenerService.kt`, `NotificationAlertNormalizer.kt`, `FinancialNotificationSources.kt`):** Added `MessagingStyle` (`EXTRA_MESSAGES`) and `InboxStyle` (`EXTRA_TEXT_LINES`) text extraction, `onListenerConnected`/`onListenerDisconnected` + `requestRebind` + `isListenerConnected: StateFlow<Boolean>`, immediate in-process `drainIfUnlocked` after sealing while unlocked, dynamic default SMS app package resolution (`Settings.Secure` / `PackageManager.resolveActivity`, zero `Telephony.Sms` usage), expanded OEM SMS & Indian bank/UPI allowlists, and preservation of action-summary titles (`Payment Successful`, `Money Received`).
+- **Real-Device Bank/UPI Parser Improvements (`SmsAmountAndDateExtractor.kt`, `FinancialMessageClassifier.kt`, `FinancialMessageExtractor.kt`):** Added bare bank-verb amount fallback (`credited by 10.0`), incoming P2P credit direction (`paid you`, `sent you`, `transferred to you`), `refno` merchant terminator, and multi-match merchant scanning.
+
+---
+
+## Overhaul Phase 5 — Optional Local Contact Matching, Counterparty Display & UPI Narration / User Notes
+
+**Status:** Completed & Tested (`1a48fba` on `dev`)
+
+### Implemented & Verified
+- **Pure-Kotlin Contact Matcher (`ContactMatcher.kt`):** Indian 10-digit phone normalization (`+91`/`0` stripping), phone extraction from UPI VPAs (`9876543210@ybl`), exact normalized name matching, unambiguous multi-token name matching, and commercial brand/aggregator exclusion.
+- **Strictly Opt-In Local Android Lookup (`AndroidLocalContactsLookup.kt`, `AppPreferences.kt`, `SharedPrefsAppPreferencesStore.kt`, `NotificationAndPrivacyFeature.kt`):** Read-only `ContactsContract` lookup gated by BOTH user opt-in toggle (`contactMatchingEnabled`, default `false`) AND runtime `READ_CONTACTS` permission (never requested on launch).
+- **Pipeline, Transaction & Clarification Display (`SmsPipelineProcessor.kt`, `TransactionViewModels.kt`, `TransactionsFeature.kt`, `ClarificationViewModels.kt`, `ClarificationFeature.kt`):** Populates `matchedContactName` and preserves `upiNarration` across new and cross-channel merged entries; surfaces `matchedContactName ?: counterpartyName ?: recipientName ?: rawMerchantText`, editable `userNote`, read-only `upiNarration`, paired 2-legged transfer/CC/EMI/loan counterparty account picker (excluding `UNASSIGNED_SYSTEM`), and loan principal/interest split inputs.
+- **Automated Tests:** `ContactMatcherTest` (5 unit tests) + `Phase5CounterpartyAndContactsTest` (2 Room + Robolectric integration tests).
+
+---
+
+## Overhaul Phase 6 — Dashboard & Insights Portfolio Net Worth, Liabilities & Counterparty UX
+
+**Status:** Completed & Tested (`f32a1be` on `dev`)
+
+### Implemented & Verified
+- **Shared Portfolio Net Worth Aggregation (`AccountBalanceReconciler.summarizePortfolio`, `FinancialInsightsEngine.kt`):** Added `PortfolioNetWorthSummary` (`totalAssets`, `totalLiabilities`, `netWorth`, `totalAvailableCreditLimit`, `ownedAccountCount`) excluding archived and hidden `UNASSIGNED_SYSTEM` staging accounts and never adding credit limits to cash assets or net worth; added `pendingAccountConfirmationsCount`.
+- **Dashboard & Insights UX (`DashboardFeature.kt`, `InsightsFeature.kt`, `AccountsFeature.kt`):** Added Portfolio Net Worth / Assets / Liabilities / Available Credit Limit cards to Dashboard and Insights, fixed `activeAccountCount` to exclude `UNASSIGNED_SYSTEM`, filtered `IGNORED` entries from Recent Transactions, surfaced pending account confirmations in the Dashboard review banner, added Refunds Netted / Loan Principal Repaid / Investments / Uncategorized Spend rows in Insights, and updated Recent & Account Detail transaction rows to prefer `matchedContactName ?: counterpartyName ?: recipientName` with note/UPI remark preview.
+- **Automated Tests:** Extended `FinancialInsightsEngineTest`, `DashboardFeatureTest`, and `InsightsFeatureTest` (+3 integration/domain tests).
+
+---
+
+## Overhaul Phase 7 — Selective Atomic SMS-Imported Data Purge & End-to-End Release Verification
+
+**Status:** Completed & Tested (`dev`)
+
+### Implemented & Verified
+- **Atomic Selective SMS Data Purge (`SmsDataPurgeStore`, `RoomSmsDataPurgeStore`, `AccountMaintenanceDao`, `DatabaseModule`):** Runs inside a single Room `withTransaction` to unlink manual references to deleted SMS transactions, delete SMS-linked `pending_clarifications`, delete `SMS_AUTO`/`SMS_IMPORT` transactions, delete `SMS_REPORTED` balance snapshots, delete `sms_processing_history` and `sms_messages`, and authoritatively recompute every remaining account's `calculatedBalanceMinor`, credit card outstanding/available limit, and `lastReportedBalanceMinor` from remaining manual records/snapshots — while preserving 100% of manual transactions, accounts, categories, budgets, financial goals, subscriptions, and custom merchant rules.
+- **Re-Auth Gated Privacy & Data UI (`NotificationAndPrivacyFeature.kt`):** Added **"Clear Imported SMS & Alert Data"** card in `PrivacyAndDataManagementScreen` gated behind `vaultSessionManager.isReauthFresh()` + explicit confirmation dialog + security audit logging (`USER_CONFIRMED_SMS_DATA_PURGE`).
+- **End-to-End Release Verification (`Phase7SmsPurgeAndReleaseVerificationTest`):** Verified atomic purge preservation/reconciliation + stale re-auth refusal, and executed full `--rerun-tasks` build + test run across all 16 modules with 0 failures and 0 Kotlin warnings.
+
+---
+
+## Latest Full Verification Summary (`./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks`)
+
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.AccountIdentityAndMergeTest` | 7 | 0 |
@@ -768,24 +821,26 @@ Result: **BUILD SUCCESSFUL — 211/211 tests passed, 0 failed, 0 errors, 0 skipp
 | `:app` | `com.cashflow.app.Phase19ReliabilityAndScaleTest` | 4 | 0 |
 | `:app` | `com.cashflow.app.Phase21OfflineAndBackupVerificationTest` | 6 | 0 |
 | `:app` | `com.cashflow.app.Phase3LedgerIntegrationTest` | 1 | 0 |
+| `:app` | `com.cashflow.app.Phase7SmsPurgeAndReleaseVerificationTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.BudgetAndGoalCalculatorTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialEdgeCasesTest` | 3 | 0 |
-| `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
+| `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.finance.LedgerAccuracyAndLiabilityTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase18FinancialAccuracyTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase19PerformanceStressTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.intelligence.AccountIdentityResolverTest` | 7 | 0 |
+| `:core` | `com.cashflow.core.intelligence.ContactMatcherTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.sms.FinancialMessageClassifierCorpusTest` | 13 | 0 |
-| `:core` | `com.cashflow.core.sms.NotificationAccessAndFilterTest` | 10 | 0 |
+| `:core` | `com.cashflow.core.sms.NotificationAccessAndFilterTest` | 11 | 0 |
 | `:core` | `com.cashflow.core.sms.ReadSmsAndHistoricalRangeTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.time.CashFlowDateFormatterTest` | 5 | 0 |
@@ -806,23 +861,24 @@ Result: **BUILD SUCCESSFUL — 211/211 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-authentication` | `com.cashflow.feature.authentication.AuthenticationViewModelsTest` | 3 | 0 |
 | `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 6 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
-| `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
+| `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 2 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 3 | 0 |
-| `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
+| `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 2 | 0 |
 | `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 5 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.HistoricalSmsInboxImportTest` | 3 | 0 |
-| `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 3 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 4 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.Phase5CounterpartyAndContactsTest` | 2 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **56 test suites** | **211** | **0** |
+| **Total** | **59 test suites** | **225** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 211 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 225 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

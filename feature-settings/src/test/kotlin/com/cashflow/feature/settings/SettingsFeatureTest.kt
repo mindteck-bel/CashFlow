@@ -320,10 +320,12 @@ class SettingsFeatureTest {
             val vm = PrivacyAndDataViewModel(
                 backupSnapshotStore = snapshotStore,
                 smsAuditRepository = smsAuditRepo,
+                smsDataPurgeStore = com.cashflow.core.database.repository.RoomSmsDataPurgeStore { db },
                 vaultSessionManager = sessionManager,
                 securityEventLogger = eventLogger,
                 dispatchers = testDispatchers,
                 appPreferencesStore = prefsStore,
+                wallClock = wallClock,
             )
             try {
                 waitUntil { (vm.uiState.value.recordCounts["transactions"] ?: 0) == 1 }
