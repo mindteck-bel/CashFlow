@@ -25,7 +25,10 @@
 | **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` (`9a26b11`) | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 13** | Settings, Security/Privacy Screens & Complete 25-Screen Parity | Completed & Tested | `dev` (`81da816`) | 97/97 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 14** | Notifications and Battery-Optimized Background Processing | Completed & Tested | `dev` (`90ffbef`) | 103/103 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 15** | Comprehensive Testing and Quality Assurance | Completed & Tested | `dev` | 111/111 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 15** | Comprehensive Testing and Quality Assurance | Completed & Tested | `dev` (`4800988`) | 111/111 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 16** | Full End-to-End Integration, Polishing & Release Verification | Completed & Tested | `dev` (`4283828`) | 111/111 unit & Robolectric tests passing; 0 warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 17** | Security Audit & OWASP MASVS Hardening | Completed & Tested | `dev` (`68f8758`) | 120/120 unit & Robolectric tests passing across 38 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -397,16 +400,41 @@
 
 ---
 
+## Phase 18 — Financial Accuracy & Data Integrity
+
+**Status:** Completed & Tested (`dev`)
+
+### Audit Findings & Fixes
+1. **Un-comma'd Multi-Digit SMS Balance & Amount Regex Truncation (`SmsAmountAndDateExtractor`):**
+   - Fixed a critical regex alternation bug in `BALANCE_CLAUSE_REGEX` and `CURRENCY_AMOUNT_REGEX` where `\d{1,3}(?:,\d{2,3})*` allowed zero commas and matched only the first 3 digits of un-comma'd balances `>= 1000` (e.g., `Avl Bal Rs.48000.00` parsed as `₹480.00` and `Avl Bal Rs.122807.78` parsed as `₹122.00`). Changed to `\d{1,3}(?:,\d{2,3})+` before the `\d+` fallback with a `(?!\d)` boundary guard.
+2. **Aggregate-Bill Credit Card Settlement Math Parity (`FinancialInsightsEngine`):**
+   - Fixed `isExcludedMovement()` where a `SAVINGS` account's default `trackCardPurchasesIndividually = true` caused `CREDIT_CARD_PAYMENT` debits toward an aggregate-bill credit card (`trackCardPurchasesIndividually = false`) to be excluded from `totalDebits`. Now checks `accountType == AccountType.CREDIT_CARD` first, matching `FinancialSummaryCalculator`.
+3. **Partial Refund Linking & `IGNORED` Record Isolation (`TransferAndSettlementMatcher`, `SmsPipelineProcessor`):**
+   - Enabled partial refund matching (`candidate.amountMinor in 1L until txn.amountMinor` with matching UTR or same-account compatible merchant) while ranking exact-amount matches higher (`+30`), so partial refunds link to the original debit, inherit its category, and reduce net category expense without inflating income.
+   - Excluded `VerificationStatus.IGNORED` transactions from refund, credit-card settlement, and internal-transfer pairing.
+   - Extended Stage 7 lookback window in `DefaultSmsPipelineProcessor` to 30 days (`REFUND_LOOKBACK_MS`) whenever `SmsSignalFlag.REFUND_REVERSAL` is present.
+4. **Out-of-Order Historical Balance Protection & Cross-Currency Dedup Isolation (`SmsPipelineProcessor`, `DeduplicationEngine`):**
+   - Updated `recordBalanceSnapshot()` so importing an older historical SMS still persists the `BalanceSnapshot` row without overwriting a newer `account.lastReportedBalanceMinor`.
+   - Added currency matching (`existing.currency == candidate.currency`) to Layer 2 (UTR/RRN) and Layer 3 (±120s fuzzy) deduplication in `DeduplicationEngine`.
+5. **Transaction Edit / Ignore Balance & Timestamp Integrity (`TransactionManagementUseCase`, `ClarificationResolutionUseCase`):**
+   - Fixed `ClarificationResolutionUseCase.ignoreTransaction()` to reverse the transaction's signed delta on `account.calculatedBalanceMinor` when marking a transaction `IGNORED`, keeping stored account balances in sync with `AccountBalanceReconciler`.
+   - Fixed `TransactionManagementUseCase.updateTransaction()` so editing a previously `IGNORED` transaction clears `isExcludedFromTotals` when promoted to `USER_VERIFIED` (unless `INTERNAL_TRANSFER` / `CREDIT_CARD_PAYMENT`), and preserves the exact intra-day `occurredAtEpochMs` timestamp when `localDate` is unchanged.
+6. **Phase 18 Regression Suites Added:**
+   - `:core` `Phase18FinancialAccuracyTest` (4 tests) and `:app` `Phase18DataIntegrityIntegrationTest` (3 tests) covering all accounting types, partial refunds, balance reconciliation, edit/delete/ignore flows, out-of-order historical imports, and full `.cfbk` backup/restore entity fidelity.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 120/120 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 127/127 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.CashFlowEndToEndLifecycleTest` | 2 | 0 |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 4 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
+| `:app` | `com.cashflow.app.Phase18DataIntegrityIntegrationTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
@@ -414,6 +442,7 @@ Result: **BUILD SUCCESSFUL — 120/120 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.finance.FinancialEdgeCasesTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.finance.Phase18FinancialAccuracyTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
@@ -442,13 +471,13 @@ Result: **BUILD SUCCESSFUL — 120/120 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **38 test suites** | **120** | **0** |
+| **Total** | **40 test suites** | **127** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 120 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 127 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

@@ -97,6 +97,7 @@ class SmartTransactionAssistantTest {
         useCase = ClarificationResolutionUseCase(
             clarificationRepository = clarificationRepo,
             transactionRepository = txnRepo,
+            accountRepository = accountRepo,
             merchantRepository = merchantRepo,
             merchantLearningEngine = learningEngine,
             wallClock = wallClock,

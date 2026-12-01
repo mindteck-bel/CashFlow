@@ -5,6 +5,7 @@ import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.sms.ParsedTransactionCandidate
 import com.cashflow.core.sms.SmsSignalFlag
 import kotlin.math.abs
@@ -79,7 +80,8 @@ object TransferAndSettlementMatcher {
         if (resolvedAccount.accountType != AccountType.CREDIT_CARD && candidate.direction == TransactionDirection.DEBIT) {
             val pairedCardCredit = recentTransactions.firstOrNull { other ->
                 val otherAcc = allAccountsById[other.accountId]
-                otherAcc?.accountType == AccountType.CREDIT_CARD &&
+                other.verificationStatus != VerificationStatus.IGNORED &&
+                    otherAcc?.accountType == AccountType.CREDIT_CARD &&
                     other.direction == TransactionDirection.CREDIT &&
                     other.amountMinor == candidate.amountMinor &&
                     other.linkedTransactionId == null &&
@@ -109,7 +111,8 @@ object TransferAndSettlementMatcher {
         if (resolvedAccount.accountType == AccountType.CREDIT_CARD && candidate.direction == TransactionDirection.CREDIT) {
             val pairedBankDebit = recentTransactions.firstOrNull { other ->
                 val otherAcc = allAccountsById[other.accountId]
-                otherAcc != null &&
+                other.verificationStatus != VerificationStatus.IGNORED &&
+                    otherAcc != null &&
                     otherAcc.accountType != AccountType.CREDIT_CARD &&
                     other.direction == TransactionDirection.DEBIT &&
                     other.amountMinor == candidate.amountMinor &&
@@ -132,7 +135,8 @@ object TransferAndSettlementMatcher {
             TransactionDirection.DEBIT
         }
         val pairedTransfer = recentTransactions.firstOrNull { other ->
-            other.accountId != resolvedAccount.id &&
+            other.verificationStatus != VerificationStatus.IGNORED &&
+                other.accountId != resolvedAccount.id &&
                 other.direction == oppositeDirection &&
                 other.amountMinor == candidate.amountMinor &&
                 other.linkedTransactionId == null &&
@@ -167,20 +171,38 @@ object TransferAndSettlementMatcher {
         return recentTransactions
             .asSequence()
             .filter { txn ->
-                txn.direction == TransactionDirection.DEBIT &&
-                    txn.occurredAtEpochMs <= candidate.occurredAtEpochMs &&
-                    (candidate.occurredAtEpochMs - txn.occurredAtEpochMs) <= REFUND_LOOKBACK_MS &&
-                    txn.amountMinor == candidate.amountMinor
+                if (txn.verificationStatus == VerificationStatus.IGNORED) return@filter false
+                if (txn.direction != TransactionDirection.DEBIT) return@filter false
+                if (txn.currency != candidate.currency) return@filter false
+                if (txn.occurredAtEpochMs > candidate.occurredAtEpochMs) return@filter false
+                if ((candidate.occurredAtEpochMs - txn.occurredAtEpochMs) > REFUND_LOOKBACK_MS) return@filter false
+
+                val isExactAmount = txn.amountMinor == candidate.amountMinor
+                val isPartialAmount = candidate.amountMinor in 1L until txn.amountMinor
+                if (!isExactAmount && !isPartialAmount) return@filter false
+
+                if (isExactAmount) return@filter true
+
+                // Partial refunds require either matching UTR/reference or same account + compatible merchant
+                val refMatch = !candidate.referenceNumber.isNullOrBlank() &&
+                    txn.referenceNumber.equals(candidate.referenceNumber, ignoreCase = true)
+                val txnMerchNorm = MerchantNormalizer.normalizeDescriptor(txn.rawMerchantText ?: txn.recipientName)
+                val merchantMatch = candidateMerchantNorm.isNotEmpty() && txnMerchNorm.isNotEmpty() &&
+                    (txnMerchNorm == candidateMerchantNorm ||
+                        txnMerchNorm.contains(candidateMerchantNorm) ||
+                        candidateMerchantNorm.contains(txnMerchNorm))
+                refMatch || (txn.accountId == accountId && merchantMatch)
             }
             .sortedByDescending { txn ->
                 var rank = 0
+                if (txn.amountMinor == candidate.amountMinor) rank += 30
                 if (!candidate.referenceNumber.isNullOrBlank() &&
                     txn.referenceNumber.equals(candidate.referenceNumber, ignoreCase = true)
                 ) {
                     rank += 100
                 }
                 if (txn.accountId == accountId) rank += 20
-                val txnMerchNorm = MerchantNormalizer.normalizeDescriptor(txn.rawMerchantText)
+                val txnMerchNorm = MerchantNormalizer.normalizeDescriptor(txn.rawMerchantText ?: txn.recipientName)
                 if (candidateMerchantNorm.isNotEmpty() && txnMerchNorm == candidateMerchantNorm) rank += 40
                 rank
             }

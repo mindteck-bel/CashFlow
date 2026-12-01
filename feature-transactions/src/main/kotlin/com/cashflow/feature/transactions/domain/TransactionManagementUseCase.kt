@@ -144,8 +144,13 @@ class TransactionManagementUseCase @Inject constructor(
             return AppResult.Failure(AppError.ValidationError("NON_POSITIVE_AMOUNT", "Amount must be greater than zero"))
         }
 
-        val occurredAtEpochMs = parseLocalDateToEpochMs(input.localDate)
-            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Date must use YYYY-MM-DD format"))
+        val normalizedDate = input.localDate.trim()
+        val occurredAtEpochMs = if (normalizedDate == existing.localDate) {
+            existing.occurredAtEpochMs
+        } else {
+            parseLocalDateToEpochMs(normalizedDate)
+                ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Date must use YYYY-MM-DD format"))
+        }
 
         val now = wallClock.nowEpochMs()
         val cleanMerchant = input.merchantOrRecipient?.trim()?.takeIf { it.isNotEmpty() }
@@ -166,9 +171,9 @@ class TransactionManagementUseCase @Inject constructor(
             null
         }
 
+        // Editing a previously IGNORED transaction promotes it to USER_VERIFIED and restores total inclusion
         val isExcluded = input.transactionType == TransactionType.INTERNAL_TRANSFER ||
-            input.transactionType == TransactionType.CREDIT_CARD_PAYMENT ||
-            existing.verificationStatus == VerificationStatus.IGNORED
+            input.transactionType == TransactionType.CREDIT_CARD_PAYMENT
 
         val updated = existing.copy(
             amountMinor = parsedMoney.amountMinor,
@@ -176,7 +181,7 @@ class TransactionManagementUseCase @Inject constructor(
             transactionType = input.transactionType,
             direction = input.direction,
             occurredAtEpochMs = occurredAtEpochMs,
-            localDate = input.localDate,
+            localDate = normalizedDate,
             accountId = newAccount.id,
             merchantId = learning?.merchant?.id ?: existing.merchantId,
             recipientName = cleanMerchant,

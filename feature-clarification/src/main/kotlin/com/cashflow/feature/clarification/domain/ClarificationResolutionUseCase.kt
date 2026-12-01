@@ -6,7 +6,9 @@ import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.TransactionRepository
@@ -28,6 +30,7 @@ data class ClarificationResolutionOutcome(
 class ClarificationResolutionUseCase @Inject constructor(
     private val clarificationRepository: ClarificationRepository,
     private val transactionRepository: TransactionRepository,
+    private val accountRepository: AccountRepository,
     private val merchantRepository: MerchantRepository,
     private val merchantLearningEngine: MerchantLearningEngine,
     private val wallClock: WallClock,
@@ -115,12 +118,29 @@ class ClarificationResolutionUseCase @Inject constructor(
     }
 
     /**
-     * Marks a transaction as `IGNORED` and excludes it from financial totals, closing its clarification.
+     * Marks a transaction as `IGNORED`, excludes it from financial totals, reverses its balance
+     * impact on the owning account so `calculatedBalanceMinor` stays reconciled with the ledger,
+     * and closes its clarification.
      */
     suspend fun ignoreTransaction(clarificationId: String): Boolean {
         val clarification = clarificationRepository.getById(clarificationId) ?: return false
         val txn = transactionRepository.getById(clarification.transactionId) ?: return false
         val now = wallClock.nowEpochMs()
+
+        if (txn.verificationStatus != VerificationStatus.IGNORED) {
+            val signedImpact = if (txn.direction == TransactionDirection.CREDIT) {
+                txn.amountMinor
+            } else {
+                -txn.amountMinor
+            }
+            accountRepository.getById(txn.accountId)?.let { account ->
+                accountRepository.updateCalculatedBalance(
+                    accountId = account.id,
+                    calculatedBalanceMinor = Math.subtractExact(account.calculatedBalanceMinor, signedImpact),
+                    updatedAtEpochMs = now,
+                )
+            }
+        }
 
         transactionRepository.upsert(
             txn.copy(

@@ -37,6 +37,7 @@ import com.cashflow.core.sms.RawSmsInput
 import com.cashflow.core.sms.SmsAmountAndDateExtractor
 import com.cashflow.core.sms.SmsParseOutcome
 import com.cashflow.core.sms.SmsParsingEngine
+import com.cashflow.core.sms.SmsSignalFlag
 import com.cashflow.core.time.WallClock
 import java.util.UUID
 import javax.inject.Inject
@@ -291,7 +292,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     // Stage 7: Transfer, Credit Card Settlement & Refund/Reversal matching
                     val allAccountsById = accountRepository.getAll().associateBy { it.id }
                     val lookbackMs = if (candidate.transactionType == TransactionType.REFUND ||
-                        candidate.transactionType == TransactionType.REVERSAL
+                        candidate.transactionType == TransactionType.REVERSAL ||
+                        SmsSignalFlag.REFUND_REVERSAL in candidate.signalFlags
                     ) {
                         TransferAndSettlementMatcher.REFUND_LOOKBACK_MS
                     } else {
@@ -622,11 +624,15 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 recordedAtEpochMs = recordedAtEpochMs,
             ),
         )
-        accountRepository.updateReportedBalance(
-            accountId = account.id,
-            reportedBalanceMinor = reportedBalanceMinor,
-            reportedAtEpochMs = recordedAtEpochMs,
-            updatedAtEpochMs = now,
-        )
+        // Only update the account's latest reported balance if this snapshot is at least as recent
+        val existingReportedAt = account.lastReportedBalanceAtEpochMs
+        if (existingReportedAt == null || recordedAtEpochMs >= existingReportedAt) {
+            accountRepository.updateReportedBalance(
+                accountId = account.id,
+                reportedBalanceMinor = reportedBalanceMinor,
+                reportedAtEpochMs = recordedAtEpochMs,
+                updatedAtEpochMs = now,
+            )
+        }
     }
 }

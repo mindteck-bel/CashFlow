@@ -56,6 +56,7 @@ object DeduplicationEngine {
         if (ref != null) {
             val refMatch = existingByReference.firstOrNull { existing ->
                 existing.referenceNumber.equals(ref, ignoreCase = true) &&
+                    existing.currency == candidate.currency &&
                     existing.amountMinor == candidate.amountMinor &&
                     existing.direction == candidate.direction &&
                     abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs) <= REFERENCE_WINDOW_MS
@@ -69,6 +70,7 @@ object DeduplicationEngine {
         // Layer 3: Same account + exact amount + direction within ±120 seconds
         val fuzzyMatch = recentWindowTransactions.firstOrNull { existing ->
             existing.accountId == resolvedAccountId &&
+                existing.currency == candidate.currency &&
                 existing.amountMinor == candidate.amountMinor &&
                 existing.direction == candidate.direction &&
                 abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs) <= FUZZY_WINDOW_MS

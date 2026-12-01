@@ -3,6 +3,7 @@ package com.cashflow.core.finance
 import com.cashflow.core.intelligence.SubscriptionDetectionEngine
 import com.cashflow.core.intelligence.SubscriptionPortfolioSummary
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
@@ -462,9 +463,12 @@ object FinancialInsightsEngine {
         if (txn.transactionType == TransactionType.CREDIT_CARD_PAYMENT) {
             val counterparty = txn.counterpartyAccountId?.let(accountsById::get)
             val primary = accountsById[txn.accountId]
-            if (counterparty?.trackCardPurchasesIndividually == true || primary?.trackCardPurchasesIndividually == true) {
-                return true
+            val cardTracksIndividually = when {
+                counterparty?.accountType == AccountType.CREDIT_CARD -> counterparty.trackCardPurchasesIndividually
+                primary?.accountType == AccountType.CREDIT_CARD -> primary.trackCardPurchasesIndividually
+                else -> false
             }
+            if (cardTracksIndividually) return true
         }
         return false
     }

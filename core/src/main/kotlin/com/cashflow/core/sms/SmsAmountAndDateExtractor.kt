@@ -27,11 +27,11 @@ data class ExtractedAmount(
 object SmsAmountAndDateExtractor {
 
     private val CURRENCY_AMOUNT_REGEX = Regex(
-        """(?i)(?:(?<curr>INR|RS\.?|₹|USD|\$|EUR|€)\s*(?<amt1>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(?<amt2>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?<curr2>INR|RS\.?|USD|EUR))\b""",
+        """(?i)(?:(?<curr>INR|RS\.?|₹|USD|\$|EUR|€)\s*(?<amt1>\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(?<amt2>\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?<curr2>INR|RS\.?|USD|EUR))\b""",
     )
 
     private val BALANCE_CLAUSE_REGEX = Regex(
-        """(?i)(?:avl\.?\s*(?:bal(?:ance)?|lmt|limit)|available\s+(?:bal(?:ance)?|limit)|clear\s+bal(?:ance)?|closing\s+bal(?:ance)?|updated\s+bal(?:ance)?|account\s+bal(?:ance)?|a/c\s+bal(?:ance)?|bal(?:ance)?\s*(?:is|:|now))\s*(?:(?:[^.\n]{0,60}?\b(?:is|:)\s*)(?:INR|RS\.?|₹|USD|\$|EUR|€)\s*|(?:is|:)?\s*(?:INR|RS\.?|₹|USD|\$|EUR|€)?\s*)(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""",
+        """(?i)(?:avl\.?\s*(?:bal(?:ance)?|lmt|limit)|available\s+(?:bal(?:ance)?|limit)|clear\s+bal(?:ance)?|closing\s+bal(?:ance)?|updated\s+bal(?:ance)?|account\s+bal(?:ance)?|a/c\s+bal(?:ance)?|bal(?:ance)?\s*(?:is|:|now))\s*(?:(?:[^.\n]{0,60}?\b(?:is|:)\s*)(?:INR|RS\.?|₹|USD|\$|EUR|€)\s*|(?:is|:)?\s*(?:INR|RS\.?|₹|USD|\$|EUR|€)?\s*)(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)""",
     )
 
     private val ACCOUNT_MASK_REGEXES = listOf(
