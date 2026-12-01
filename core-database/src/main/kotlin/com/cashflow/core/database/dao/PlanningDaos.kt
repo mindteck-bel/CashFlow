@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
 import com.cashflow.core.database.entity.RecurringPaymentPatternEntity
@@ -24,7 +25,7 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions WHERE id = :subscriptionId LIMIT 1")
     suspend fun getById(subscriptionId: String): SubscriptionEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: SubscriptionEntity)
 
     @Query("DELETE FROM subscriptions WHERE id = :subscriptionId")
@@ -45,7 +46,7 @@ interface RecurringPaymentPatternDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: RecurringPaymentPatternEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: RecurringPaymentPatternEntity)
 }
 

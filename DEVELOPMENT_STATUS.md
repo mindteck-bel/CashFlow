@@ -17,8 +17,9 @@
 | **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` (`4707d41`) | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` (`422ea49`) | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` (`a63b933`) | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 8** | Subscription and Recurring Payment Intelligence | In Progress | `dev` | Pending |
+| **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` (`d1888aa`) | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 9** | Account Management | In Progress | `dev` | Pending |
 
 ---
 
@@ -206,10 +207,28 @@
 
 ---
 
+## Phase 8 — Subscription and Recurring Payment Intelligence
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Deterministic Pure-Kotlin Detection Engine (`:core`):**
+  - `SubscriptionDetectionEngine`: detects Monthly, Quarterly, Half-Yearly, Annual, and Custom recurring schedules with day-window and amount-variance tolerances (`±5%` standard, `±15%` utility when jitter ≤ 4d).
+  - Strict false-positive guards reject frequent irregular everyday spending (Swiggy, Zomato, groceries, coffee, ride-hailing) and personal P2P transfers; never auto-activates subscriptions, always outputting `RecurringPaymentPattern` candidates (`DETECTED_PENDING_REVIEW`) requiring explicit user approval.
+  - Computes next expected payment date (`computeNextExpectedDate`), exact monthly normalized total, and exact yearly normalized total (`summarizePortfolio`) exclusively across `ACTIVE` subscriptions (strictly excluding `PAUSED` and `CANCELLED`).
+  - Verified by `SubscriptionDetectionEngineTest` (3 pure-JVM tests covering all 5 cadences + minor drift, Swiggy/grocery/coffee false-positive rejection, and portfolio monthly/yearly totals).
+- **Subscription Dashboard, Detail & Approval Flow (`:feature-subscriptions`, `:core-database`):**
+  - Upgraded `SubscriptionDao` and `RecurringPaymentPatternDao` to `@Upsert` to protect `transactions.subscription_id` foreign-key references on edits.
+  - `SubscriptionManagementUseCase`: on-demand transaction scanning, explicit pattern approval (promotes to `ACTIVE` `Subscription` and links historical transactions), dismissal (`REJECTED_NOT_SUBSCRIPTION` prevents repeat nagging), decimal-safe manual subscription creation, Active/Paused/Cancelled state transitions, reminder lead-time configuration, and deletion.
+  - `SubscriptionDashboardScreen` (Screen 14) & `SubscriptionDetailScreen` (Screen 15) with Material 3 Expressive cards, portfolio totals, upcoming payments, Approve/Dismiss candidate cards, grouped Active/Paused/Cancelled sections, manual entry form, reminder controls, and linked payment history.
+  - Verified by `SubscriptionFeatureTest` (3 Robolectric + seeded Room integration tests covering scan/approval/transaction linking, dismissal persistence, and manual CRUD + status transitions + reminder edits).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 71/71 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 77/77 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -217,6 +236,7 @@ Result: **BUILD SUCCESSFUL — 71/71 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
@@ -234,8 +254,9 @@ Result: **BUILD SUCCESSFUL — 71/71 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
+| `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **22 test suites** | **71** | **0** |
+| **Total** | **24 test suites** | **77** | **0** |
 
 ---
 
