@@ -62,6 +62,7 @@ data class PendingClarificationItemUi(
     val detectedAccountHint: String?,
     val merchantOrRawText: String,
     val upiVpa: String?,
+    val upiNarration: String? = null,
     val confidenceLevel: ConfidenceLevel,
     val confidenceScore: Int,
     val status: ClarificationStatus,
@@ -178,8 +179,13 @@ class PendingClarificationsViewModel @Inject constructor(
             directionLabel = if (txn.direction == TransactionDirection.DEBIT) "spent" else "received",
             accountLabel = accountLabel,
             detectedAccountHint = txn.detectedAccountHint,
-            merchantOrRawText = txn.recipientName ?: txn.rawMerchantText ?: "Unknown Merchant",
+            merchantOrRawText = txn.matchedContactName
+                ?: txn.counterpartyName
+                ?: txn.recipientName
+                ?: txn.rawMerchantText
+                ?: "Unknown Payee",
             upiVpa = txn.recipientUpiVpa,
+            upiNarration = txn.upiNarration,
             confidenceLevel = txn.confidenceLevel,
             confidenceScore = txn.confidenceScore,
             status = clarification.status,

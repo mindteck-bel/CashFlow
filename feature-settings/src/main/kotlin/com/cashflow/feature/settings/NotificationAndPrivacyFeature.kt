@@ -3,6 +3,8 @@ package com.cashflow.feature.settings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -359,13 +361,29 @@ class PrivacyAndDataViewModel @Inject constructor(
     private val vaultSessionManager: VaultSessionManager,
     private val securityEventLogger: SecurityEventLogger,
     private val dispatchers: DispatcherProvider,
+    private val appPreferencesStore: AppPreferencesStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PrivacyDataUiState())
     val uiState: StateFlow<PrivacyDataUiState> = _uiState.asStateFlow()
+    val contactMatchingEnabled: StateFlow<Boolean> = appPreferencesStore.contactMatchingEnabled
 
     init {
         refresh()
+    }
+
+    fun setContactMatchingEnabled(enabled: Boolean) {
+        appPreferencesStore.setContactMatchingEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                statusMessage = if (enabled) {
+                    "Local contact matching turned on for incoming UPI payments."
+                } else {
+                    "Local contact matching turned off."
+                },
+                errorMessage = null,
+            )
+        }
     }
 
     fun refresh() {
@@ -463,15 +481,35 @@ fun PrivacyAndDataManagementScreen(
     viewModel: PrivacyAndDataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val contactMatchingEnabled by viewModel.contactMatchingEnabled.collectAsStateWithLifecycle()
     val notificationAccessController = rememberNotificationAccessController()
     val readSmsController = com.cashflow.core.ui.permissions.rememberReadSmsPermissionController()
     val accessState = notificationAccessController.state
+    val context = LocalContext.current
+    var hasContactsPermission by rememberSaveable {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CONTACTS,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasContactsPermission = granted
+        viewModel.setContactMatchingEnabled(granted)
+    }
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
         notificationAccessController.refresh()
         readSmsController.refresh()
+        hasContactsPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     FeatureShellScreen(
@@ -582,6 +620,27 @@ fun PrivacyAndDataManagementScreen(
                     ) {
                         Text("Import past SMS")
                     }
+                }
+            }
+        }
+
+        item(key = "contact_matching_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    NotificationToggleRow(
+                        title = "Match contacts for UPI names",
+                        subtitle = "Optional and off by default. Uses phone numbers and names from your contacts on this phone to show friendly names for UPI payments. Never uploaded.",
+                        checked = contactMatchingEnabled && hasContactsPermission,
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                viewModel.setContactMatchingEnabled(false)
+                            } else if (hasContactsPermission) {
+                                viewModel.setContactMatchingEnabled(true)
+                            } else {
+                                contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        },
+                    )
                 }
             }
         }

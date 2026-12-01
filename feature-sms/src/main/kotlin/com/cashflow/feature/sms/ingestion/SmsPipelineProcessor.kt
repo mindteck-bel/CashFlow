@@ -4,8 +4,11 @@ import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.intelligence.AccountResolutionResult
 import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
+import com.cashflow.core.intelligence.ContactMatcher
 import com.cashflow.core.intelligence.DeduplicationEngine
 import com.cashflow.core.intelligence.DeduplicationVerdict
+import com.cashflow.core.intelligence.LocalContactEntry
+import com.cashflow.core.intelligence.LocalContactsLookup
 import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.intelligence.TransactionClassificationEngine
 import com.cashflow.core.intelligence.TransferAndSettlementMatcher
@@ -104,6 +107,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
     private val clarificationDispatcher: ClarificationNotificationDispatcher,
     private val wallClock: WallClock,
     private val ignoredAccountReferenceRepository: IgnoredAccountReferenceRepository,
+    private val localContactsLookup: LocalContactsLookup = LocalContactsLookup.NoOp,
 ) : SmsPipelineProcessor {
 
     private class BatchCatalogCache(
@@ -112,6 +116,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         val merchantsById: Map<String, com.cashflow.core.model.Merchant>,
         val accountsById: MutableMap<String, Account>,
         val ignoredReferences: List<IgnoredAccountReference>,
+        val contacts: List<LocalContactEntry>,
     ) {
         fun putAccount(account: Account) {
             accountsById[account.id] = account
@@ -131,6 +136,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
             merchantsById = merchantRepository.getAllMerchants().associateBy { it.id },
             accountsById = accountRepository.getAll().associateByTo(LinkedHashMap()) { it.id },
             ignoredReferences = ignoredAccountReferenceRepository.getAll(),
+            contacts = localContactsLookup.getContactsIfPermitted(),
         )
         val results = ArrayList<SmsIngestionResult>(inputs.size)
         for ((index, input) in inputs.withIndex()) {
@@ -301,6 +307,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 val enabledRules = batchCache?.enabledRules ?: merchantRepository.getEnabledRulesOrderedByPriority()
                 val aliasesByKey = batchCache?.aliasesByKey ?: merchantRepository.getAllAliases().associateBy { it.normalizedAlias }
                 val merchantsById = batchCache?.merchantsById ?: merchantRepository.getAllMerchants().associateBy { it.id }
+                val contacts = batchCache?.contacts ?: localContactsLookup.getContactsIfPermitted()
 
                 val createdIds = mutableListOf<String>()
                 val mergedIds = mutableListOf<String>()
@@ -377,6 +384,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                                 enabledRules = enabledRules,
                                 aliasesByKey = aliasesByKey,
                                 merchantsById = merchantsById,
+                                contacts = contacts,
                             )
                             transactionRepository.upsert(merged)
                             mergedIds += merged.id
@@ -473,6 +481,19 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         decision.clarificationReason ?: ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY
                     }
 
+                    val matchedContact = if (decision.merchantId == null) {
+                        ContactMatcher.match(
+                            rawCounterpartyName = candidate.counterpartyName ?: candidate.rawMerchantText,
+                            upiVpa = candidate.upiVpa,
+                            contacts = contacts,
+                        )?.matchedDisplayName
+                    } else {
+                        null
+                    }
+                    val resolvedCounterparty = candidate.counterpartyName
+                        ?: decision.merchantDisplayName
+                        ?: matchedContact
+
                     val transaction = FinancialTransaction(
                         id = txnId,
                         amountMinor = candidate.amountMinor,
@@ -485,7 +506,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         counterpartyAccountId = counterpartyAccountId,
                         merchantId = decision.merchantId,
                         rawMerchantText = candidate.rawMerchantText,
-                        recipientName = decision.merchantDisplayName,
+                        recipientName = decision.merchantDisplayName ?: matchedContact,
                         recipientUpiVpa = candidate.upiVpa,
                         categoryId = decision.categoryId,
                         description = candidate.description,
@@ -498,7 +519,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         linkedTransactionId = linkedTxnId,
                         dedupFingerprint = fingerprint,
                         isExcludedFromTotals = decision.isExcludedFromTotals,
-                        counterpartyName = candidate.counterpartyName ?: decision.merchantDisplayName,
+                        counterpartyName = resolvedCounterparty,
+                        matchedContactName = matchedContact,
                         upiNarration = candidate.upiNarration,
                         principalMinor = candidate.principalMinor,
                         interestMinor = candidate.interestMinor,
@@ -714,28 +736,44 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         enabledRules: List<com.cashflow.core.model.MerchantRule>,
         aliasesByKey: Map<String, com.cashflow.core.model.MerchantAlias>,
         merchantsById: Map<String, com.cashflow.core.model.Merchant>,
+        contacts: List<LocalContactEntry>,
     ): FinancialTransaction {
-        if (merged.categoryId != null && merged.merchantId != null) return merged
+        val matchedContact = merged.matchedContactName ?: if (merged.merchantId == null) {
+            ContactMatcher.match(
+                rawCounterpartyName = merged.counterpartyName ?: merged.rawMerchantText ?: candidate.counterpartyName,
+                upiVpa = merged.recipientUpiVpa ?: candidate.upiVpa,
+                contacts = contacts,
+            )?.matchedDisplayName
+        } else {
+            null
+        }
+        val enrichedBase = merged.copy(
+            matchedContactName = matchedContact,
+            upiNarration = merged.upiNarration ?: candidate.upiNarration,
+            counterpartyName = merged.counterpartyName ?: candidate.counterpartyName ?: matchedContact,
+            recipientName = merged.recipientName ?: matchedContact,
+        )
+        if (enrichedBase.categoryId != null && enrichedBase.merchantId != null) return enrichedBase
         val reDecision = TransactionClassificationEngine.classify(
             candidate = candidate.copy(
-                rawMerchantText = merged.rawMerchantText,
-                upiVpa = merged.recipientUpiVpa,
-                description = merged.description,
+                rawMerchantText = enrichedBase.rawMerchantText,
+                upiVpa = enrichedBase.recipientUpiVpa,
+                description = enrichedBase.description,
             ),
             senderCode = senderCode,
             enabledRulesOrdered = enabledRules,
             aliasesByNormalizedKey = aliasesByKey,
             merchantsById = merchantsById,
         )
-        return merged.copy(
-            merchantId = merged.merchantId ?: reDecision.merchantId,
-            recipientName = merged.recipientName ?: reDecision.merchantDisplayName,
-            categoryId = merged.categoryId ?: reDecision.categoryId,
-            confidenceScore = maxOf(merged.confidenceScore, reDecision.confidenceScore),
-            confidenceLevel = if (reDecision.confidenceScore > merged.confidenceScore) {
+        return enrichedBase.copy(
+            merchantId = enrichedBase.merchantId ?: reDecision.merchantId,
+            recipientName = enrichedBase.recipientName ?: reDecision.merchantDisplayName ?: matchedContact,
+            categoryId = enrichedBase.categoryId ?: reDecision.categoryId,
+            confidenceScore = maxOf(enrichedBase.confidenceScore, reDecision.confidenceScore),
+            confidenceLevel = if (reDecision.confidenceScore > enrichedBase.confidenceScore) {
                 reDecision.confidenceLevel
             } else {
-                merged.confidenceLevel
+                enrichedBase.confidenceLevel
             },
         )
     }

@@ -35,6 +35,9 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
     private val _notificationCapture = MutableStateFlow(readNotificationCapture())
     override val notificationCapture: StateFlow<NotificationCapturePreferences> = _notificationCapture.asStateFlow()
 
+    private val _contactMatchingEnabled = MutableStateFlow(prefs.getBoolean(KEY_CONTACT_MATCHING_ENABLED, false))
+    override val contactMatchingEnabled: StateFlow<Boolean> = _contactMatchingEnabled.asStateFlow()
+
     override fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _appearance.value = _appearance.value.copy(themeMode = mode)
@@ -105,6 +108,11 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         _notificationCapture.value = defaults
     }
 
+    override fun setContactMatchingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONTACT_MATCHING_ENABLED, enabled).apply()
+        _contactMatchingEnabled.value = enabled
+    }
+
     private fun persistNotificationCapture(state: NotificationCapturePreferences) {
         prefs.edit()
             .putStringSet(
@@ -168,5 +176,6 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         private const val KEY_MONTHLY_SUMMARY = "notif_monthly_summary"
         private const val KEY_CAPTURE_DISABLED_CATEGORIES = "notif_capture_disabled_categories"
         private const val KEY_CAPTURE_DISABLED_PACKAGES = "notif_capture_disabled_packages"
+        private const val KEY_CONTACT_MATCHING_ENABLED = "privacy_contact_matching_enabled"
     }
 }

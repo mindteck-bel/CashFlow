@@ -468,7 +468,13 @@ private fun TransactionRowCard(
     val formatted = Money(signedMinor, txn.currency).formatDisplay(
         showPositiveSign = txn.direction == TransactionDirection.CREDIT,
     )
-    val title = txn.recipientName ?: txn.rawMerchantText ?: categoryName
+    val title = txn.matchedContactName
+        ?: txn.counterpartyName
+        ?: txn.recipientName
+        ?: txn.rawMerchantText
+        ?: categoryName
+    val notePreview = txn.userNote?.takeIf { it.isNotBlank() }
+        ?: txn.upiNarration?.takeIf { it.isNotBlank() }
     val amountColor = when {
         txn.isExcludedFromTotals || txn.verificationStatus == VerificationStatus.IGNORED ->
             MaterialTheme.colorScheme.onSurfaceVariant
@@ -515,6 +521,15 @@ private fun TransactionRowCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    notePreview?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     text = formatted,
@@ -678,11 +693,32 @@ fun TransactionDetailScreen(
                         DetailLine("Category", state.category?.name ?: "Uncategorized")
                         DetailLine(
                             if (txn.direction == TransactionDirection.CREDIT) "From" else "Paid to",
-                            state.merchant?.canonicalName ?: txn.recipientName ?: txn.rawMerchantText ?: "—",
+                            txn.matchedContactName
+                                ?: state.merchant?.canonicalName
+                                ?: txn.counterpartyName
+                                ?: txn.recipientName
+                                ?: txn.rawMerchantText
+                                ?: "—",
                         )
+                        if (!txn.matchedContactName.isNullOrBlank() &&
+                            !txn.rawMerchantText.isNullOrBlank() &&
+                            !txn.matchedContactName.equals(txn.rawMerchantText, ignoreCase = true)
+                        ) {
+                            DetailLine("Bank / UPI name", txn.rawMerchantText!!)
+                        }
                         txn.recipientUpiVpa?.let { DetailLine("UPI ID", it) }
+                        txn.upiNarration?.takeIf { it.isNotBlank() }?.let { DetailLine("UPI remark", it) }
+                        txn.userNote?.takeIf { it.isNotBlank() }?.let { DetailLine("Your note", it) }
+                        txn.principalMinor?.let { p ->
+                            DetailLine("Principal", Money(p, txn.currency).formatDisplay())
+                        }
+                        txn.interestMinor?.let { i ->
+                            DetailLine("Interest", Money(i, txn.currency).formatDisplay())
+                        }
                         txn.referenceNumber?.let { DetailLine("Reference", it) }
-                        txn.description?.let { DetailLine("Note", it) }
+                        if (txn.userNote.isNullOrBlank() && !txn.description.isNullOrBlank()) {
+                            DetailLine("Details", txn.description!!)
+                        }
                         DetailLine("Added via", txn.sourceType.displayLabel())
                         if (txn.isExcludedFromTotals) {
                             DetailLine("Counted in totals", "No")
@@ -783,6 +819,8 @@ fun AddEditTransactionScreen(
         listOf(
             TransactionType.CREDIT_CARD_PAYMENT,
             TransactionType.EMI,
+            TransactionType.LOAN_REPAYMENT,
+            TransactionType.LOAN_DISBURSEMENT,
             TransactionType.INVESTMENT,
             TransactionType.REFUND,
         )
@@ -989,12 +1027,98 @@ fun AddEditTransactionScreen(
             }
         }
 
+        val supportsCounterpartyAccount = state.transactionType in setOf(
+            TransactionType.INTERNAL_TRANSFER,
+            TransactionType.CREDIT_CARD_PAYMENT,
+            TransactionType.EMI,
+            TransactionType.LOAN_REPAYMENT,
+            TransactionType.LOAN_DISBURSEMENT,
+        )
+        val counterpartyCandidates = state.accounts.filter { it.id != state.selectedAccountId }
+        if (supportsCounterpartyAccount && counterpartyCandidates.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val cpHeading = when (state.transactionType) {
+                        TransactionType.CREDIT_CARD_PAYMENT -> "Credit card account (optional)"
+                        TransactionType.EMI, TransactionType.LOAN_REPAYMENT -> "Loan account (optional)"
+                        TransactionType.LOAN_DISBURSEMENT -> "Loan source account (optional)"
+                        else -> "To account (optional)"
+                    }
+                    Text(cpHeading, style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = state.selectedCounterpartyAccountId == null,
+                            onClick = { viewModel.selectCounterpartyAccount(null) },
+                            label = { Text("None") },
+                        )
+                        counterpartyCandidates.forEach { acc ->
+                            FilterChip(
+                                selected = state.selectedCounterpartyAccountId == acc.id,
+                                onClick = { viewModel.selectCounterpartyAccount(acc.id) },
+                                label = { Text(acc.name) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.transactionType == TransactionType.EMI || state.transactionType == TransactionType.LOAN_REPAYMENT) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = state.principalInput,
+                        onValueChange = viewModel::updatePrincipal,
+                        label = { Text("Principal (optional)") },
+                        prefix = { Text("₹") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = state.interestInput,
+                        onValueChange = viewModel::updateInterest,
+                        label = { Text("Interest (optional)") },
+                        prefix = { Text("₹") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        state.upiNarration?.takeIf { it.isNotBlank() }?.let { narration ->
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "UPI remark from bank alert",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = narration,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             OutlinedTextField(
-                value = state.description,
-                onValueChange = viewModel::updateDescription,
-                label = { Text("Note (optional)") },
-                placeholder = { Text("Add a short note") },
+                value = state.userNote,
+                onValueChange = viewModel::updateUserNote,
+                label = { Text("Your note (optional)") },
+                placeholder = { Text("Add a short personal note") },
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -1,9 +1,11 @@
 package com.cashflow.feature.sms.di
 
+import com.cashflow.core.intelligence.LocalContactsLookup
 import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.sms.SmsParsingEngine
 import com.cashflow.core.time.WallClock
+import com.cashflow.feature.sms.contacts.AndroidLocalContactsLookup
 import com.cashflow.feature.sms.ingestion.DefaultSmsPipelineProcessor
 import com.cashflow.feature.sms.ingestion.SmsPipelineProcessor
 import dagger.Binds
@@ -34,4 +36,8 @@ abstract class SmsBindingsModule {
     @Binds
     @Singleton
     abstract fun bindSmsPipelineProcessor(impl: DefaultSmsPipelineProcessor): SmsPipelineProcessor
+
+    @Binds
+    @Singleton
+    abstract fun bindLocalContactsLookup(impl: AndroidLocalContactsLookup): LocalContactsLookup
 }

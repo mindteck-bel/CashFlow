@@ -232,6 +232,15 @@ private fun PendingClarificationCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            item.upiNarration?.takeIf { it.isNotBlank() }?.let { narration ->
+                Text(
+                    text = "UPI remark: $narration",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             if (isAccountOwnership) {
                 Text(

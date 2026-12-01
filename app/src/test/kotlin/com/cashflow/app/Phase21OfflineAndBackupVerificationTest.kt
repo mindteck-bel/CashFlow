@@ -639,6 +639,7 @@ class Phase21OfflineAndBackupVerificationTest {
                 vaultSessionManager = sessionManager,
                 securityEventLogger = eventLogger,
                 dispatchers = testDispatchers,
+                appPreferencesStore = com.cashflow.core.security.preferences.SharedPrefsAppPreferencesStore(context),
             )
 
             try {

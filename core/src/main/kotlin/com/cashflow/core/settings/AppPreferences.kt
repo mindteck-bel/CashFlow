@@ -51,6 +51,7 @@ interface AppPreferencesStore {
     val appearance: StateFlow<AppearancePreferences>
     val notifications: StateFlow<NotificationPreferencesState>
     val notificationCapture: StateFlow<NotificationCapturePreferences>
+    val contactMatchingEnabled: StateFlow<Boolean>
 
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColorEnabled(enabled: Boolean)
@@ -59,4 +60,5 @@ interface AppPreferencesStore {
     fun setNotificationCategoryEnabled(category: NotificationSourceCategory, enabled: Boolean)
     fun setNotificationPackageEnabled(packageName: String, enabled: Boolean)
     fun resetNotificationCaptureDefaults()
+    fun setContactMatchingEnabled(enabled: Boolean)
 }

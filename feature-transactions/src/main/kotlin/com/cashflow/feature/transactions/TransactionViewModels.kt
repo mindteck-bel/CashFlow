@@ -261,12 +261,17 @@ data class AddEditTransactionUiState(
     val editingTransactionId: String? = null,
     val amountInput: String = "",
     val selectedAccountId: String? = null,
+    val selectedCounterpartyAccountId: String? = null,
     val transactionType: TransactionType = TransactionType.EXPENSE,
     val direction: TransactionDirection = TransactionDirection.DEBIT,
     val localDate: String = LocalDate.now().toString(),
     val selectedCategoryId: String? = null,
     val merchantOrRecipient: String = "",
     val description: String = "",
+    val userNote: String = "",
+    val upiNarration: String? = null,
+    val principalInput: String = "",
+    val interestInput: String = "",
     val referenceNumber: String = "",
     val rememberMerchantRule: Boolean = false,
     val learningEligibility: LearningEligibility? = null,
@@ -290,7 +295,8 @@ class AddEditTransactionViewModel @Inject constructor(
 
     fun initForAdd(prefillAccountId: String?) {
         viewModelScope.launch {
-            val accounts = accountRepository.getAll().filterNot { it.isArchived }
+            val accounts = accountRepository.getAll()
+                .filterNot { it.isArchived || it.ownershipStatus == com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM }
             val categories = categoryRepository.getAll().filterNot { it.isArchived }
             _uiState.value = AddEditTransactionUiState(
                 isEditMode = false,
@@ -305,6 +311,7 @@ class AddEditTransactionViewModel @Inject constructor(
     fun initForEdit(transactionId: String) {
         viewModelScope.launch {
             val accounts = accountRepository.getAll()
+                .filterNot { it.ownershipStatus == com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM }
             val categories = categoryRepository.getAll().filterNot { it.isArchived }
             val txn = transactionRepository.getById(transactionId)
             if (txn == null) {
@@ -317,12 +324,17 @@ class AddEditTransactionViewModel @Inject constructor(
                 editingTransactionId = txn.id,
                 amountInput = Money(txn.amountMinor, txn.currency).toBigDecimal().toPlainString(),
                 selectedAccountId = txn.accountId,
+                selectedCounterpartyAccountId = txn.counterpartyAccountId,
                 transactionType = txn.transactionType,
                 direction = txn.direction,
                 localDate = txn.localDate,
                 selectedCategoryId = txn.categoryId,
-                merchantOrRecipient = txn.recipientName ?: txn.rawMerchantText.orEmpty(),
+                merchantOrRecipient = txn.matchedContactName ?: txn.counterpartyName ?: txn.recipientName ?: txn.rawMerchantText.orEmpty(),
                 description = txn.description.orEmpty(),
+                userNote = txn.userNote.orEmpty(),
+                upiNarration = txn.upiNarration,
+                principalInput = txn.principalMinor?.let { Money(it, txn.currency).toBigDecimal().toPlainString() }.orEmpty(),
+                interestInput = txn.interestMinor?.let { Money(it, txn.currency).toBigDecimal().toPlainString() }.orEmpty(),
                 referenceNumber = txn.referenceNumber.orEmpty(),
                 rememberMerchantRule = false,
                 learningEligibility = eligibility,
@@ -333,11 +345,22 @@ class AddEditTransactionViewModel @Inject constructor(
     }
 
     fun updateAmount(value: String) = _uiState.update { it.copy(amountInput = value, errorMessage = null) }
-    fun selectAccount(accountId: String) = _uiState.update { it.copy(selectedAccountId = accountId, errorMessage = null) }
+    fun selectAccount(accountId: String) = _uiState.update { current ->
+        current.copy(
+            selectedAccountId = accountId,
+            selectedCounterpartyAccountId = current.selectedCounterpartyAccountId?.takeIf { it != accountId },
+            errorMessage = null,
+        )
+    }
+    fun selectCounterpartyAccount(accountId: String?) =
+        _uiState.update { it.copy(selectedCounterpartyAccountId = accountId, errorMessage = null) }
     fun selectCategory(categoryId: String) = _uiState.update { it.copy(selectedCategoryId = categoryId) }
     fun updateDate(value: String) = _uiState.update { it.copy(localDate = value, errorMessage = null) }
     fun updateMerchant(value: String) = _uiState.update { it.copy(merchantOrRecipient = value) }
     fun updateDescription(value: String) = _uiState.update { it.copy(description = value) }
+    fun updateUserNote(value: String) = _uiState.update { it.copy(userNote = value) }
+    fun updatePrincipal(value: String) = _uiState.update { it.copy(principalInput = value, errorMessage = null) }
+    fun updateInterest(value: String) = _uiState.update { it.copy(interestInput = value, errorMessage = null) }
     fun updateReference(value: String) = _uiState.update { it.copy(referenceNumber = value) }
     fun setRememberRule(enabled: Boolean) = _uiState.update { it.copy(rememberMerchantRule = enabled) }
 
@@ -411,9 +434,13 @@ class AddEditTransactionViewModel @Inject constructor(
             localDate = current.localDate,
             categoryId = current.selectedCategoryId,
             merchantOrRecipient = current.merchantOrRecipient,
-            description = current.description,
+            description = current.description.ifBlank { current.userNote },
             referenceNumber = current.referenceNumber,
             rememberMerchantRule = current.rememberMerchantRule,
+            counterpartyAccountId = current.selectedCounterpartyAccountId,
+            principalInput = current.principalInput.takeIf { it.isNotBlank() },
+            interestInput = current.interestInput.takeIf { it.isNotBlank() },
+            userNote = current.userNote.takeIf { it.isNotBlank() },
         )
         viewModelScope.launch {
             val result = if (current.isEditMode && current.editingTransactionId != null) {

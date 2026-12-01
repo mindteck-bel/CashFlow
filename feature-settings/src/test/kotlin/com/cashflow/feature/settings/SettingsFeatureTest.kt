@@ -323,6 +323,7 @@ class SettingsFeatureTest {
                 vaultSessionManager = sessionManager,
                 securityEventLogger = eventLogger,
                 dispatchers = testDispatchers,
+                appPreferencesStore = prefsStore,
             )
             try {
                 waitUntil { (vm.uiState.value.recordCounts["transactions"] ?: 0) == 1 }
