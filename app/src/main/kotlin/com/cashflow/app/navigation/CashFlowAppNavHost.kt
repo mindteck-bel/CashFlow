@@ -40,6 +40,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionState
+import com.cashflow.core.security.hardening.ValidatedAppIntent
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.core.ui.navigation.TopLevelTab
 import com.cashflow.feature.accounts.accountsNavGraph
@@ -59,6 +60,8 @@ import com.cashflow.feature.transactions.transactionsNavGraph
 @Composable
 fun CashFlowRootApp(
     sessionState: VaultSessionState,
+    pendingDeepLink: ValidatedAppIntent.SafeInternalRoute? = null,
+    onConsumeDeepLink: () -> Unit = {},
     onLockVault: () -> Unit,
     onCancelReauth: () -> Unit = onLockVault,
 ) {
@@ -93,7 +96,11 @@ fun CashFlowRootApp(
             )
         }
         sessionState is VaultSessionState.Unlocked -> {
-            AuthenticatedAppShell(onLockVault = onLockVault)
+            AuthenticatedAppShell(
+                pendingDeepLink = pendingDeepLink,
+                onConsumeDeepLink = onConsumeDeepLink,
+                onLockVault = onLockVault,
+            )
         }
     }
 }
@@ -133,11 +140,31 @@ fun PrivacyCurtainOverlay(
 
 @Composable
 private fun AuthenticatedAppShell(
+    pendingDeepLink: ValidatedAppIntent.SafeInternalRoute?,
+    onConsumeDeepLink: () -> Unit,
     onLockVault: () -> Unit,
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
+
+    LaunchedEffect(pendingDeepLink) {
+        val route = pendingDeepLink ?: return@LaunchedEffect
+        when (route.host) {
+            "clarification" -> {
+                if (route.itemId != null) {
+                    navController.navigate(CashFlowRoute.SmartClarificationSheet(route.itemId!!))
+                } else {
+                    navController.navigate(CashFlowRoute.PendingClarifications)
+                }
+            }
+            "transactions" -> navController.navigate(CashFlowRoute.TransactionList())
+            "subscriptions" -> navController.navigate(CashFlowRoute.SubscriptionDashboard)
+            "settings" -> navController.navigate(CashFlowRoute.SettingsHub)
+            else -> Unit
+        }
+        onConsumeDeepLink()
+    }
 
     val showBottomBar = TopLevelTab.entries.any { tab ->
         currentDestination?.hasRoute(tab.route::class) == true

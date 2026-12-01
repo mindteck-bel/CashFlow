@@ -66,8 +66,10 @@ class ManifestSecurityVerificationTest {
         }
 
         // Verify SmsBroadcastReceiver is strictly protected by BROADCAST_SMS permission
+        // and ClarificationActionReceiver is strictly non-exported
         val receiverNodes = doc.getElementsByTagName("receiver")
         var foundSmsReceiver = false
+        var foundClarificationReceiver = false
         for (i in 0 until receiverNodes.length) {
             val attrs = receiverNodes.item(i).attributes
             val name = attrs.getNamedItem("android:name")?.nodeValue.orEmpty()
@@ -76,8 +78,14 @@ class ManifestSecurityVerificationTest {
                 assertThat(attrs.getNamedItem("android:permission")?.nodeValue)
                     .isEqualTo("android.permission.BROADCAST_SMS")
             }
+            if (name.endsWith("ClarificationActionReceiver")) {
+                foundClarificationReceiver = true
+                assertThat(attrs.getNamedItem("android:exported")?.nodeValue)
+                    .isEqualTo("false")
+            }
         }
         assertThat(foundSmsReceiver).isTrue()
+        assertThat(foundClarificationReceiver).isTrue()
     }
 
     @Test

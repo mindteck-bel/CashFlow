@@ -1,6 +1,5 @@
 package com.cashflow.feature.sms.di
 
-import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
 import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.sms.SmsParsingEngine
@@ -27,11 +26,6 @@ object SmsEngineModule {
         merchantRepository: MerchantRepository,
         wallClock: WallClock,
     ): MerchantLearningEngine = MerchantLearningEngine(merchantRepository, wallClock)
-
-    @Provides
-    @Singleton
-    fun provideClarificationNotificationDispatcher(): ClarificationNotificationDispatcher =
-        ClarificationNotificationDispatcher.NoOp
 }
 
 @Module

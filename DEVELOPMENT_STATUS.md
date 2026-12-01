@@ -15,8 +15,9 @@
 | **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` (`641bfdb`) | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` (`56d1727`) | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` (`4707d41`) | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Not Started | `dev` | Pending |
+| **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` (`422ea49`) | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 7** | Next Phase (Subscriptions, Recurring Detection, Budgets & Financial Goals) | Not Started | `dev` | Pending |
 
 ---
 
@@ -162,10 +163,35 @@
 
 ---
 
+## Phase 6 — Smart Transaction Assistant (Actionable Notifications & Clarification Sheet)
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Zero-Overlay Security Architecture (`:feature-clarification`, `:app`):**
+  - Strictly ZERO `SYSTEM_ALERT_WINDOW` permission anywhere in manifest or code (`ManifestSecurityVerificationTest` enforces this on both merged manifest XML and runtime `PackageManager`).
+  - Uses actionable heads-up notifications + in-app Material 3 Clarification Sheet exclusively.
+
+- **Interaction Modes, Anti-Interruption Rate Limiting & Lock-Screen Privacy (`:feature-clarification`):**
+  - `ClarificationInteractionMode` & `SharedPrefsClarificationSettingsStore`: supports `SMART_NOTIFICATION` (actionable heads-up alerts with quick actions), `NOTIFICATION_ONLY` (silent standard alert opening in-app sheet), and `SILENT_REVIEW` (badge/queue only, zero notifications).
+  - `ClarificationRateLimiter`: monotonic-clock cooldown (default 30s) and burst cap (max 3 alerts per 10 minutes); throttled items remain safely queued in `PendingClarifications`.
+  - `SmartClarificationNotifier` (bound to `ClarificationNotificationDispatcher` via Hilt for live SMS pipeline dispatch): enforces `VISIBILITY_SECRET` on all channels and notifications, checks `NotificationPrivacyHelper.isDeviceKeyguardLocked()`, redacts all amounts/bank names/masked accounts/merchants and omits quick action buttons while locked, and uses `FLAG_IMMUTABLE` on every `PendingIntent`.
+  - `ClarificationActionReceiver` (`android:exported="false"` in `AndroidManifest.xml`, verified in `ManifestSecurityVerificationTest`): validates every intent via `ClarificationActionIntentValidator` (strict action allowlist, safe ID regex, safe category ID regex) and refuses DB mutation while the vault is locked.
+  - `ClarificationResolutionUseCase`: resolves clarifications (`USER_VERIFIED`, `RESOLVED`), integrates `MerchantLearningEngine` (enforcing aggregator/P2P anti-over-generalization guards), supports `remindLater` (`SNOOZED`, stays visible in queue), `ignoreTransaction` (`IGNORED` + `isExcludedFromTotals = true`), and `preserveOnDismiss` (dismissed prompts stay `OPEN` in queue).
+  - Upgraded Room DAO `upsert` methods (`TransactionDao`, `PendingClarificationDao`, `AccountDao`, `MerchantDao`, `MerchantAliasDao`, `MerchantRuleDao`) to true `@Upsert` (`INSERT` then `UPDATE`) so updating existing rows never triggers SQLite `ON DELETE CASCADE` on child `pending_clarifications`.
+
+- **Material 3 Expressive UI & Deep-Link Routing (`:feature-clarification`, `:app`):**
+  - `PendingClarificationsScreen` & `PendingClarificationsViewModel` (Screen 11): interaction mode selector, confidence badges (`Medium`/`Low`/`Snoozed`), exact minor-unit `Money.formatDisplay()` amounts, bank + `••••1234`, inline quick category chips, Remind Later, and Ignore actions.
+  - `SmartClarificationSheetScreen` & `SmartClarificationSheetViewModel` (Screen 12): `NEW TRANSACTION` header, formatted amount, bank + `••••1234`, `"What was this payment for?"`, the 8 required quick category options (`Food & Dining`, `Shopping`, `Transportation`, `Bills & Utilities`, `Entertainment`, `Healthcare`, `Personal Transfer`, `Other`), `"Choose another category"` picker, Merchant/Recipient & Description editors, opt-in local learning switch with aggregator/P2P safety explanations, `"Remind me later"`, and `"Ignore transaction"`.
+  - `MainActivity` & `CashFlowAppNavHost`: routes validated `cashflow://clarification/<id>` deep links directly to `SmartClarificationSheet` after `VaultSessionState.Unlocked`.
+  - Verified by `SmartTransactionAssistantTest` (6 Robolectric + seeded Room tests) and `ManifestSecurityVerificationTest` (3 tests verifying zero `SYSTEM_ALERT_WINDOW`, `BROADCAST_SMS`, and non-exported `ClarificationActionReceiver`).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 61/61 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 67/67 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -187,9 +213,10 @@ Result: **BUILD SUCCESSFUL — 61/61 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
+| `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
-| **Total** | **20 test suites** | **61** | **0** |
+| **Total** | **21 test suites** | **67** | **0** |
 
 ---
 

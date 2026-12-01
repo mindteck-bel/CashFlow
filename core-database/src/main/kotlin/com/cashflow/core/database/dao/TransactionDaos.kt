@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RawQuery
+import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.cashflow.core.database.entity.PendingClarificationEntity
 import com.cashflow.core.database.entity.TransactionEntity
@@ -52,7 +53,7 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: TransactionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: TransactionEntity)
 
     @Query(
@@ -95,7 +96,7 @@ interface PendingClarificationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PendingClarificationEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: PendingClarificationEntity)
 
     @Query(

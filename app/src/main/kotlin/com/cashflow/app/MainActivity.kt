@@ -34,6 +34,7 @@ class MainActivity : FragmentActivity() {
     lateinit var safeLogger: SafeLogger
 
     private var showPrivacyCurtain by mutableStateOf(false)
+    private var pendingDeepLinkRoute by mutableStateOf<ValidatedAppIntent.SafeInternalRoute?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ActivitySecurityHardening.applyWindowSecurity(this)
@@ -46,6 +47,8 @@ class MainActivity : FragmentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     CashFlowRootApp(
                         sessionState = sessionState,
+                        pendingDeepLink = pendingDeepLinkRoute,
+                        onConsumeDeepLink = { pendingDeepLinkRoute = null },
                         onLockVault = { vaultSessionManager.lock("MANUAL") },
                         onCancelReauth = { vaultSessionManager.lock("REAUTH_CANCELLED") },
                     )
@@ -92,9 +95,10 @@ class MainActivity : FragmentActivity() {
                 }
                 setIntent(Intent(Intent.ACTION_MAIN))
             }
-            ValidatedAppIntent.LauncherHome,
-            is ValidatedAppIntent.SafeInternalRoute,
-            -> Unit
+            ValidatedAppIntent.LauncherHome -> Unit
+            is ValidatedAppIntent.SafeInternalRoute -> {
+                pendingDeepLinkRoute = validated
+            }
         }
     }
 }

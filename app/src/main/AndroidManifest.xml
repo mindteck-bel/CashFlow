@@ -43,6 +43,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="cashflow" android:host="clarification" />
+            </intent-filter>
         </activity>
 
         <!-- Event-driven SMS receiver strictly guarded by BROADCAST_SMS permission (zero persistent services) -->
@@ -54,6 +59,11 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <!-- Hardened internal receiver for Smart Transaction Assistant notification quick actions -->
+        <receiver
+            android:name="com.cashflow.feature.clarification.notification.ClarificationActionReceiver"
+            android:exported="false" />
 
         <!-- Disable default WorkManager initializer so HiltWorkerFactory provides configuration -->
         <provider

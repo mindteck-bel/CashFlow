@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
@@ -61,7 +62,7 @@ interface MerchantDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entities: List<MerchantEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: MerchantEntity)
 
     @Query("SELECT COUNT(*) FROM merchants")
@@ -85,7 +86,7 @@ interface MerchantAliasDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(entities: List<MerchantAliasEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: MerchantAliasEntity)
 
     @Query("SELECT COUNT(*) FROM merchant_aliases")
@@ -106,7 +107,7 @@ interface MerchantRuleDao {
     @Query("SELECT * FROM merchant_rules WHERE is_enabled = 1 ORDER BY priority DESC, created_at_epoch_ms ASC")
     suspend fun getEnabledOrderedByPriority(): List<MerchantRuleEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: MerchantRuleEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)

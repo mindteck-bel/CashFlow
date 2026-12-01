@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.cashflow.core.database.entity.AccountEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.model.AccountType
@@ -41,7 +42,7 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AccountEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: AccountEntity)
 
     @Query(

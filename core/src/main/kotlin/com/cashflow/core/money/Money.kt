@@ -44,6 +44,15 @@ data class Money(
         BigDecimal.valueOf(amountMinor, currency.fractionDigits)
 
     /**
+     * Exact decimal-safe display string (e.g. `₹350.00`, `$12.50`) without floating-point math.
+     */
+    fun formatDisplay(): String {
+        val negative = amountMinor < 0L
+        val plain = BigDecimal.valueOf(Math.abs(amountMinor), currency.fractionDigits).toPlainString()
+        return if (negative) "-${currency.symbol}$plain" else "${currency.symbol}$plain"
+    }
+
+    /**
      * Computes `(this / denominator) * 100` using banker's rounding (HALF_EVEN)
      * with 2 decimal places. Returns BigDecimal.ZERO if denominator is zero.
      */
