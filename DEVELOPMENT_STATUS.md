@@ -18,8 +18,9 @@
 | **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` (`422ea49`) | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` (`a63b933`) | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` (`d1888aa`) | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 9** | Account Management | In Progress | `dev` | Pending |
+| **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` (`57ed275`) | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 9** | Account Management | Completed & Tested | `dev` | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 10** | Next Phase (Home Dashboard, Insights, Budgets & Financial Goals) | Not Started | `dev` | Pending |
 
 ---
 
@@ -225,10 +226,27 @@
 
 ---
 
+## Phase 9 — Account Management
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Account Management, Balance Reconciliation & SMS Suffix Matching (`:feature-accounts`):**
+  - `AccountManagementUseCase`: full CRUD + archive/restore across `SAVINGS`, `SALARY`, `CREDIT_CARD`, `CASH`, `UPI_LINKED`, `WALLET`, and `CUSTOM` accounts with decimal-safe minor-unit opening balances & optional credit limits.
+  - Explicitly separates **Bank-Reported Balance** (with UTC snapshot timestamp) from **Calculated Balance** via `AccountBalanceReconciler` without overwriting the ledger; supports two explicit manual adjustment modes (`RECORD_REPORTED_SNAPSHOT` preserving transparent discrepancy delta, and `ALIGN_OPENING_BALANCE` reconciling cleanly without distorting income/expense totals).
+  - Computes net balance portfolio summary (`summarizePortfolio`) across active accounts without double-counting internal transfers or credit card bill settlements (`trackCardPurchasesIndividually`), displaying excluded transfer & CC settlement volumes alongside net calculated vs reported totals.
+  - Deterministic SMS masked account suffix matching (`matchAccountBySmsHints` / `matchAccountInList`) resolving institution + 4-digit suffix or unique suffix across active accounts.
+- **Material 3 Expressive UI (`:feature-accounts`):**
+  - `AccountManagementScreen` & `AccountManagementViewModel` (Screen 16): net balance summary hero card, Add Account form supporting all 6+ account types, account cards displaying Bank-Reported Balance (with timestamp) vs Calculated Balance & reconciliation delta pill, Archive/Restore controls.
+  - `AccountDetailScreen` & `AccountDetailViewModel` (Screen 17): opening balance, calculated vs bank-reported reconciliation delta, manual balance adjustment controls, SMS suffix & account settings editor, and account-wise transaction history with quick `+ Add Entry`.
+  - Verified by `AccountManagementTest` (4 Robolectric + seeded Room integration tests covering CRUD across all account types & archiving, reported vs calculated reconciliation & both manual adjustment modes, credit card settlement & internal transfer anti-double-counting, and SMS masked account suffix matching).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 77/77 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
+Result: **BUILD SUCCESSFUL — 81/81 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -251,12 +269,13 @@ Result: **BUILD SUCCESSFUL — 77/77 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
+| `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **24 test suites** | **77** | **0** |
+| **Total** | **25 test suites** | **81** | **0** |
 
 ---
 
