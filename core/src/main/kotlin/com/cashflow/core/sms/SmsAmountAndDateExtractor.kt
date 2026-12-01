@@ -51,6 +51,14 @@ object SmsAmountAndDateExtractor {
         """(?i)(?:(?<curr>INR|RS\.?|₹|USD|\$|EUR|€)\s*(?<amt1>\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)|(?<amt2>\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(?<curr2>INR|RS\.?|USD|EUR))\b""",
     )
 
+    // Indian bank SMS fallback for real-world formats that omit Rs./INR/₹ after an explicit
+    // bank debit/credit verb (e.g., SBI UPI: "A/C X1234 credited by 10.0 on date 01Dec26" or
+    // "debited by 500.00"). Strictly anchored to bank settlement verbs so dates, masks, OTPs,
+    // and reference numbers are never mistaken for amounts.
+    private val BARE_BANK_VERB_AMOUNT_REGEX = Regex(
+        """(?i)\b(?:credited\s+(?:by|with|for)|debited\s+(?:by|with|for)|auto[- ]?debited\s+(?:by|for)|deposited\s+(?:with|by))\s+(?<amt>\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d{1,7}(?:\.\d{1,2})?)(?![\d/-])""",
+    )
+
     // Bank / wallet available balance ONLY (strictly excludes credit card `Avl Lmt` / credit limit)
     private val BANK_BALANCE_CLAUSE_REGEX = Regex(
         """(?i)(?:avl\.?\s*bal(?:ance)?|available\s+bal(?:ance)?|clear\s+bal(?:ance)?|closing\s+bal(?:ance)?|updated\s+bal(?:ance)?|account\s+bal(?:ance)?|a/c\s+bal(?:ance)?|wallet\s+bal(?:ance)?|bal(?:ance)?\s*(?:is|:|now))\s*(?:(?:[^.\n]{0,60}?\b(?:is|:)\s*)$CURRENCY_PATTERN\s*|(?:is|:)?\s*$CURRENCY_PATTERN?\s*)$AMOUNT_PATTERN(?!\d)""",
@@ -244,6 +252,20 @@ object SmsAmountAndDateExtractor {
                     matchStart = match.range.first,
                     matchEnd = match.range.last + 1,
                 )
+            }
+        }
+        if (results.isEmpty()) {
+            for (match in BARE_BANK_VERB_AMOUNT_REGEX.findAll(text)) {
+                val amtGroup = match.groups["amt"] ?: continue
+                val minor = parseMinorUnits(amtGroup.value) ?: continue
+                if (minor > 0L) {
+                    results += ExtractedAmount(
+                        amountMinor = minor,
+                        currency = CurrencyCode.INR,
+                        matchStart = amtGroup.range.first,
+                        matchEnd = amtGroup.range.last + 1,
+                    )
+                }
             }
         }
         return results

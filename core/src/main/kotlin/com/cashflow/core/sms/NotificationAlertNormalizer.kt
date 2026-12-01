@@ -40,10 +40,7 @@ sealed interface NotificationFilterDecision {
  */
 object NotificationAlertNormalizer {
 
-    private val GENERIC_PUSH_TITLES = setOf(
-        "payment successful",
-        "payment complete",
-        "payment completed",
+    private val APP_BRAND_TITLES = setOf(
         "transaction alert",
         "transaction successful",
         "upi transaction",
@@ -67,10 +64,20 @@ object NotificationAlertNormalizer {
         "indusind bank",
     )
 
+    private val ACTION_SUMMARY_TITLES = setOf(
+        "payment successful",
+        "payment complete",
+        "payment completed",
+        "transfer successful",
+        "money received",
+        "payment received",
+    )
+
     fun evaluate(
         event: IncomingNotificationEvent,
         selfPackageName: String,
         preferences: NotificationCapturePreferences = NotificationCapturePreferences(),
+        defaultSmsPackageName: String? = null,
     ): NotificationFilterDecision {
         val pkg = event.packageName.trim()
         if (pkg.isEmpty() || pkg == selfPackageName) {
@@ -79,10 +86,29 @@ object NotificationAlertNormalizer {
         if (event.isOngoing || event.isForegroundService || event.isGroupSummary) {
             return NotificationFilterDecision.Ignored("ONGOING_OR_GROUP_SUMMARY")
         }
-        val source = FinancialNotificationSourceCatalog.findByPackageName(pkg)
-            ?: return NotificationFilterDecision.Ignored("PACKAGE_NOT_IN_ALLOWLIST")
-        if (!preferences.isPackageAllowed(pkg)) {
-            return NotificationFilterDecision.Ignored("SOURCE_DISABLED_BY_USER")
+        val catalogSource = FinancialNotificationSourceCatalog.findByPackageName(pkg)
+        val source = when {
+            catalogSource != null -> {
+                if (!preferences.isPackageAllowed(pkg)) {
+                    return NotificationFilterDecision.Ignored("SOURCE_DISABLED_BY_USER")
+                }
+                catalogSource
+            }
+            !defaultSmsPackageName.isNullOrBlank() && pkg == defaultSmsPackageName.trim() -> {
+                if (!preferences.isCategoryEnabled(NotificationSourceCategory.SMS_APPS) ||
+                    pkg in preferences.disabledPackages
+                ) {
+                    return NotificationFilterDecision.Ignored("SOURCE_DISABLED_BY_USER")
+                }
+                FinancialNotificationSource(
+                    packageName = pkg,
+                    displayName = "Default SMS App",
+                    category = NotificationSourceCategory.SMS_APPS,
+                    canonicalSenderCode = "SMS",
+                    isSmsApp = true,
+                )
+            }
+            else -> return NotificationFilterDecision.Ignored("PACKAGE_NOT_IN_ALLOWLIST")
         }
 
         val cleanTitle = event.title?.let(SmsAmountAndDateExtractor::normalizeWhitespace).orEmpty()
@@ -178,8 +204,15 @@ object NotificationAlertNormalizer {
         if (body.contains(title, ignoreCase = true)) return sender to body
 
         val normalizedTitle = title.lowercase().trim()
-        val combined = if (normalizedTitle in GENERIC_PUSH_TITLES) {
+        val combined = if (normalizedTitle in APP_BRAND_TITLES) {
             body
+        } else if (normalizedTitle in ACTION_SUMMARY_TITLES) {
+            // Keep action summary title if body lacks an explicit settled verb (e.g., PhonePe "Payment Successful" / "₹500 to Swiggy")
+            if (FinancialMessageClassifier.isAcceptedFinancialEvent(sender, body)) {
+                body
+            } else {
+                "$title: $body"
+            }
         } else if (SmsAmountAndDateExtractor.extractAllAmounts(title).isNotEmpty()) {
             "$title. $body"
         } else {

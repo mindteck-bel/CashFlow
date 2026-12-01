@@ -395,4 +395,95 @@ class NotificationAccessAndFilterTest {
         )
         assertThat(verdictDiffRef).isEqualTo(DeduplicationVerdict.Unique)
     }
+
+    @Test
+    fun `parses bare-amount SBI UPI credits, incoming P2P paid-you alerts, PhonePe summary notifications, and dynamic default SMS apps`() {
+        // 1. SBI UPI SMS with bare amount ("credited by 10.0" without Rs./INR/₹)
+        val sbiBare = NotificationAlertNormalizer.evaluate(
+            IncomingNotificationEvent(
+                packageName = "com.google.android.apps.messaging",
+                postTimeEpochMs = now,
+                title = "VM-SBIUPI",
+                bigText = "Dear UPI user A/C X1234 credited by 10.0 on date 01Dec26 trf to RAVI KUMAR Refno 433512345678",
+            ),
+            selfPackageName = selfPackage,
+        ) as NotificationFilterDecision.Accepted
+        val sbiParsed = parser.parse(sbiBare.rawInput) as SmsParseOutcome.ParsedTransactions
+        assertThat(sbiParsed.candidates).hasSize(1)
+        assertThat(sbiParsed.candidates.first().amountMinor).isEqualTo(1_000L)
+        assertThat(sbiParsed.candidates.first().direction).isEqualTo(TransactionDirection.CREDIT)
+        assertThat(sbiParsed.candidates.first().rawMerchantText).isEqualTo("RAVI KUMAR")
+
+        // 2. GPay incoming P2P ("Ravi Kumar" / "Paid you ₹10") -> CREDIT, not DEBIT
+        val gpayIncoming = NotificationAlertNormalizer.evaluate(
+            IncomingNotificationEvent(
+                packageName = "com.google.android.apps.nbu.paisa.user",
+                postTimeEpochMs = now,
+                title = "Ravi Kumar",
+                text = "Paid you ₹10",
+            ),
+            selfPackageName = selfPackage,
+        ) as NotificationFilterDecision.Accepted
+        val gpayIncomingParsed = parser.parse(gpayIncoming.rawInput) as SmsParseOutcome.ParsedTransactions
+        assertThat(gpayIncomingParsed.candidates).hasSize(1)
+        assertThat(gpayIncomingParsed.candidates.first().amountMinor).isEqualTo(1_000L)
+        assertThat(gpayIncomingParsed.candidates.first().direction).isEqualTo(TransactionDirection.CREDIT)
+        assertThat(gpayIncomingParsed.candidates.first().rawMerchantText).isEqualTo("Ravi Kumar")
+
+        // 3. GPay incoming P2P ("Google Pay" / "Ananya sent you ₹250") -> CREDIT
+        val gpaySentYou = NotificationAlertNormalizer.evaluate(
+            IncomingNotificationEvent(
+                packageName = "com.google.android.apps.nbu.paisa.user",
+                postTimeEpochMs = now,
+                title = "Google Pay",
+                text = "Ananya sent you ₹250",
+            ),
+            selfPackageName = selfPackage,
+        ) as NotificationFilterDecision.Accepted
+        val gpaySentYouParsed = parser.parse(gpaySentYou.rawInput) as SmsParseOutcome.ParsedTransactions
+        assertThat(gpaySentYouParsed.candidates).hasSize(1)
+        assertThat(gpaySentYouParsed.candidates.first().amountMinor).isEqualTo(25_000L)
+        assertThat(gpaySentYouParsed.candidates.first().direction).isEqualTo(TransactionDirection.CREDIT)
+        assertThat(gpaySentYouParsed.candidates.first().rawMerchantText).isEqualTo("Ananya")
+
+        // 4. PhonePe action-summary title ("Payment Successful" / "₹500 to Swiggy")
+        val phonePeSummary = NotificationAlertNormalizer.evaluate(
+            IncomingNotificationEvent(
+                packageName = "com.phonepe.app",
+                postTimeEpochMs = now,
+                title = "Payment Successful",
+                text = "₹500 to Swiggy",
+            ),
+            selfPackageName = selfPackage,
+        ) as NotificationFilterDecision.Accepted
+        val phonePeSummaryParsed = parser.parse(phonePeSummary.rawInput) as SmsParseOutcome.ParsedTransactions
+        assertThat(phonePeSummaryParsed.candidates).hasSize(1)
+        assertThat(phonePeSummaryParsed.candidates.first().amountMinor).isEqualTo(50_000L)
+        assertThat(phonePeSummaryParsed.candidates.first().direction).isEqualTo(TransactionDirection.DEBIT)
+        assertThat(phonePeSummaryParsed.candidates.first().rawMerchantText).isEqualTo("Swiggy")
+
+        // 5. Dynamic device default SMS app not in hardcoded catalog is accepted when SMS_APPS is enabled
+        val customSmsEvent = IncomingNotificationEvent(
+            packageName = "com.custom.oem.sms",
+            postTimeEpochMs = now,
+            title = "AX-HDFCBK",
+            text = "Rs. 200.00 credited to A/c XX4821 from RAVI on 01-Dec-26",
+        )
+        val acceptedDefaultSms = NotificationAlertNormalizer.evaluate(
+            event = customSmsEvent,
+            selfPackageName = selfPackage,
+            defaultSmsPackageName = "com.custom.oem.sms",
+        )
+        assertThat(acceptedDefaultSms).isInstanceOf(NotificationFilterDecision.Accepted::class.java)
+
+        val blockedWhenSmsCategoryOff = NotificationAlertNormalizer.evaluate(
+            event = customSmsEvent,
+            selfPackageName = selfPackage,
+            preferences = NotificationCapturePreferences(
+                enabledCategories = setOf(NotificationSourceCategory.UPI_AND_WALLETS),
+            ),
+            defaultSmsPackageName = "com.custom.oem.sms",
+        )
+        assertThat(blockedWhenSmsCategoryOff).isEqualTo(NotificationFilterDecision.Ignored("SOURCE_DISABLED_BY_USER"))
+    }
 }

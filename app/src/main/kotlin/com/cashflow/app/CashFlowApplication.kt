@@ -28,6 +28,8 @@ import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -86,6 +88,11 @@ class CashFlowApplication : Application(), Configuration.Provider {
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
                     vaultSessionManager.onAppForegrounded()
+                    if (vaultSessionManager.sessionState.value is VaultSessionState.Unlocked) {
+                        appScope.launch {
+                            runCatching { intakeDropBoxDrainCoordinator.drainIfUnlocked() }
+                        }
+                    }
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
@@ -102,24 +109,33 @@ class CashFlowApplication : Application(), Configuration.Provider {
 
     private fun observeVaultSessionForDatabaseAndAudit() {
         appScope.launch {
-            vaultSessionManager.sessionState.collectLatest { state ->
-                when (state) {
-                    is VaultSessionState.Locked,
-                    is VaultSessionState.Uninitialized,
-                    -> {
-                        vaultDatabaseManager.closeIfOpen()
-                        runCatching { clipboardSecurityGuard.clearSensitiveClipboardNow() }
+            vaultSessionManager.sessionState
+                .map { state ->
+                    when (state) {
+                        is VaultSessionState.Unlocked -> "UNLOCKED"
+                        is VaultSessionState.ReauthRequired -> "REAUTH"
+                        is VaultSessionState.Locked -> "LOCKED"
+                        is VaultSessionState.Uninitialized -> "UNINITIALIZED"
                     }
-                    is VaultSessionState.Unlocked -> {
-                        // Ensure default categories/merchants exist, drain pre-unlock audit events,
-                        // and reconcile any EC P-256 sealed SMS captured while locked
-                        runCatching { databaseSeeder.seedIfNeeded(vaultDatabaseManager) }
-                        securityEventLogger.flushToPersistentSink()
-                        runCatching { intakeDropBoxDrainCoordinator.drainIfUnlocked() }
-                    }
-                    is VaultSessionState.ReauthRequired -> Unit
                 }
-            }
+                .distinctUntilChanged()
+                .collectLatest { phase ->
+                    when (phase) {
+                        "LOCKED", "UNINITIALIZED" -> {
+                            vaultDatabaseManager.closeIfOpen()
+                            runCatching { clipboardSecurityGuard.clearSensitiveClipboardNow() }
+                        }
+                        "UNLOCKED" -> {
+                            // Ensure default categories/merchants exist, drain pre-unlock audit events,
+                            // and reconcile any EC P-256 sealed SMS/notifications captured while locked.
+                            // Distinct lifecycle phases ensure user touches (recordUserActivity) never cancel drain.
+                            runCatching { databaseSeeder.seedIfNeeded(vaultDatabaseManager) }
+                            securityEventLogger.flushToPersistentSink()
+                            runCatching { intakeDropBoxDrainCoordinator.drainIfUnlocked() }
+                        }
+                        else -> Unit
+                    }
+                }
         }
     }
 

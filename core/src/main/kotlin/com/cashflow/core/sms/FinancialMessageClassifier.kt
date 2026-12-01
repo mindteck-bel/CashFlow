@@ -90,7 +90,7 @@ object FinancialMessageClassifier {
 
     // 7. Strict Settled Transaction Verbs (NO bare "emi of" without settled execution verb!)
     private val SETTLED_TXN_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|money\s+received|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|(?:payment|debit|credit)\s+of\s+(?:rs\.?|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of)\b""",
+        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|money\s+received|payment\s+(?:successful|completed|complete)|transfer\s+(?:successful|completed)|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|(?:payment|debit|credit)\s+of\s+(?:rs\.?|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of)\b""",
     )
 
     private val BALANCE_ONLY_HEADER_REGEX = Regex(

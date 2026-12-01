@@ -121,6 +121,34 @@ object FinancialNotificationSourceCatalog {
             canonicalSenderCode = "SMS",
             isSmsApp = true,
         ),
+        FinancialNotificationSource(
+            packageName = "com.oplus.mms",
+            displayName = "OnePlus / OPPO Messages",
+            category = NotificationSourceCategory.SMS_APPS,
+            canonicalSenderCode = "SMS",
+            isSmsApp = true,
+        ),
+        FinancialNotificationSource(
+            packageName = "com.nothing.mms",
+            displayName = "Nothing Messages",
+            category = NotificationSourceCategory.SMS_APPS,
+            canonicalSenderCode = "SMS",
+            isSmsApp = true,
+        ),
+        FinancialNotificationSource(
+            packageName = "com.hihonor.mms",
+            displayName = "Honor Messages",
+            category = NotificationSourceCategory.SMS_APPS,
+            canonicalSenderCode = "SMS",
+            isSmsApp = true,
+        ),
+        FinancialNotificationSource(
+            packageName = "com.transsion.mms",
+            displayName = "Tecno / Infinix Messages",
+            category = NotificationSourceCategory.SMS_APPS,
+            canonicalSenderCode = "SMS",
+            isSmsApp = true,
+        ),
 
         // Major Indian UPI & Digital Wallets
         FinancialNotificationSource(
@@ -195,11 +223,35 @@ object FinancialNotificationSourceCatalog {
             category = NotificationSourceCategory.UPI_AND_WALLETS,
             canonicalSenderCode = "JIOPAY",
         ),
+        FinancialNotificationSource(
+            packageName = "com.naviapp",
+            displayName = "Navi UPI",
+            category = NotificationSourceCategory.UPI_AND_WALLETS,
+            canonicalSenderCode = "NAVI",
+        ),
+        FinancialNotificationSource(
+            packageName = "com.slice.android",
+            displayName = "Slice UPI",
+            category = NotificationSourceCategory.UPI_AND_WALLETS,
+            canonicalSenderCode = "SLICE",
+        ),
+        FinancialNotificationSource(
+            packageName = "com.sbi.upi",
+            displayName = "BHIM SBI Pay",
+            category = NotificationSourceCategory.UPI_AND_WALLETS,
+            canonicalSenderCode = "SBIUPI",
+        ),
 
         // Major Indian Bank, Neobank & Credit Card Apps
         FinancialNotificationSource(
             packageName = "com.snapwork.hdfc",
             displayName = "HDFC Bank MobileBanking",
+            category = NotificationSourceCategory.BANKS_AND_CARDS,
+            canonicalSenderCode = "HDFCBK",
+        ),
+        FinancialNotificationSource(
+            packageName = "com.hdfcbank.android.now",
+            displayName = "HDFC Bank App",
             category = NotificationSourceCategory.BANKS_AND_CARDS,
             canonicalSenderCode = "HDFCBK",
         ),
@@ -352,6 +404,18 @@ object FinancialNotificationSourceCatalog {
             displayName = "American Express India",
             category = NotificationSourceCategory.BANKS_AND_CARDS,
             canonicalSenderCode = "AMEXIN",
+        ),
+        FinancialNotificationSource(
+            packageName = "com.bajajfinserv.app",
+            displayName = "Bajaj Finserv",
+            category = NotificationSourceCategory.BANKS_AND_CARDS,
+            canonicalSenderCode = "BAJFIN",
+        ),
+        FinancialNotificationSource(
+            packageName = "in.co.bankofbaroda.mpassbook",
+            displayName = "Bank of Baroda mPassbook",
+            category = NotificationSourceCategory.BANKS_AND_CARDS,
+            canonicalSenderCode = "BOBTXN",
         ),
     )
 

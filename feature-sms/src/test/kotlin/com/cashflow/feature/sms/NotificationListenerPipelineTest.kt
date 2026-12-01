@@ -1,7 +1,11 @@
 package com.cashflow.feature.sms
 
+import android.app.Notification
 import android.content.Context
+import android.os.Bundle
+import android.os.UserHandle
 import android.provider.Settings
+import android.service.notification.StatusBarNotification
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -310,4 +314,42 @@ class NotificationListenerPipelineTest {
                 vm.viewModelScope.cancel()
             }
         }
+
+    @Test
+    fun `extractNotificationEvent reads full SMS text from MessagingStyle EXTRA_MESSAGES bundle`() {
+        val msgBundle = Bundle().apply {
+            putCharSequence("sender", "VM-SBIUPI")
+            putCharSequence(
+                "text",
+                "Dear UPI user A/C X1234 credited by 10.0 on date 01Dec26 trf to RAVI KUMAR Refno 433512345678",
+            )
+            putLong("time", nowEpochMs)
+        }
+        val notification = Notification().apply {
+            extras = Bundle().apply {
+                putCharSequence(Notification.EXTRA_TITLE, "VM-SBIUPI")
+                putCharSequence(Notification.EXTRA_TEXT, "2 new messages")
+                putParcelableArray(Notification.EXTRA_MESSAGES, arrayOf(msgBundle))
+            }
+        }
+        @Suppress("DEPRECATION")
+        val sbn = StatusBarNotification(
+            "com.google.android.apps.messaging",
+            "com.google.android.apps.messaging",
+            42,
+            null,
+            1000,
+            0,
+            0,
+            notification,
+            UserHandle.getUserHandleForUid(1000),
+            nowEpochMs,
+        )
+
+        val extracted = CashFlowNotificationListenerService.extractNotificationEvent(sbn)
+        assertThat(extracted).isNotNull()
+        assertThat(extracted!!.title).isEqualTo("VM-SBIUPI")
+        assertThat(extracted.bigText).contains("credited by 10.0")
+        assertThat(extracted.bigText).contains("RAVI KUMAR")
+    }
 }

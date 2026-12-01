@@ -18,12 +18,16 @@ import com.cashflow.core.model.TransactionType
  */
 object FinancialMessageExtractor {
 
+    private val INCOMING_P2P_CREDIT_REGEX = Regex(
+        """(?i)\b(?:paid\s+you|sent\s+you|transferred\s+(?:to\s+)?you|has\s+sent\s+you|has\s+paid\s+you)\b""",
+    )
+
     private val CREDIT_VERB_REGEX = Regex(
-        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|disbursed|cashback\s+credited|payment\s+received|money\s+received|upi/cr|(?:upi|imps|neft|rtgs)\s+credit|credit\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
+        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|disbursed|cashback\s+credited|payment\s+received|money\s+received|paid\s+you|sent\s+you|upi/cr|(?:upi|imps|neft|rtgs)\s+credit|credit\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
     )
 
     private val DEBIT_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|purchased|sent|transferred|auto[- ]?debited|auto[- ]?paid|upi/dr|(?:upi|imps|neft|rtgs)\s+debit|bill\s+payment|(?:payment|debit)\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
+        """(?i)\b(?:debited|spent|paid(?!\s+you\b)|withdrawn|deducted|charged|purchased|sent(?!\s+you\b)|transferred(?!\s+(?:to\s+)?you\b)|auto[- ]?debited|auto[- ]?paid|upi/dr|(?:upi|imps|neft|rtgs)\s+debit|bill\s+payment|(?:payment|debit)\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
     )
 
     private val CARD_PAYMENT_RECEIVED_REGEX = Regex(
@@ -57,13 +61,15 @@ object FinancialMessageExtractor {
         // "to VPA swiggy@axisbank (SWIGGY)" or "to VPA rahul@okicici"
         Regex("""(?i)\b(?:to|from)\s+VPA\s+[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\s*\(([^)]{2,45})\)"""),
         // "Info: SWIGGY BANGALORE" / "Merchant: ZOMATO" / "Payee: UBER"
-        Regex("""(?i)\b(?:merchant|payee|beneficiary|info)\s*[:;-]\s*([A-Za-z0-9 .&*'/@_-]{2,48}?)(?=\s*(?:\.|,|;|\b(?:on|via|ref|utr|rrn|avl|bal|remarks?|note|not\s+you|call|if)\b|$))"""),
+        Regex("""(?i)\b(?:merchant|payee|beneficiary|info)\s*[:;-]\s*([A-Za-z0-9 .&*'/@_-]{2,48}?)(?=\s*(?:\.|,|;|\b(?:on|via|ref|refno|utr|rrn|avl|bal|remarks?|note|not\s+you|call|if)\b|$))"""),
         // "at SWIGGY on 01-Dec" / "Paid Rs. 250 at Uber from HDFC Bank"
-        Regex("""(?i)\bat\s+([A-Za-z0-9 .&*'_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|for|via|from|ref|utr|rrn|avl|bal|remarks?|note|using|through|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
+        Regex("""(?i)\bat\s+([A-Za-z0-9 .&*'_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|for|via|from|ref|refno|utr|rrn|avl|bal|remarks?|note|using|through|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
         // "paid to ZOMATO" / "Payment of ₹1,200 to Zomato successful" / "sent to RAHUL SHARMA" / "towards NETFLIX"
-        Regex("""(?i)\b(?:paid\s+to|trf\s+to|transferred\s+to|sent\s+to|debited\s+(?:for|towards)|towards|to)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|-|\b(?:on|via|ref|utr|rrn|avl|bal|remarks?|note|using|through|from|a/c|acct|account|upi\s+ref|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
+        Regex("""(?i)\b(?:paid\s+to|trf\s+to|transferred\s+to|sent\s+to|debited\s+(?:for|towards)|towards|to)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|-|\b(?:on|via|ref|refno|utr|rrn|avl|bal|remarks?|note|using|through|from|a/c|acct|account|upi\s+ref|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
         // Credit source: "received from ACME CORP" / "credited by EMPLOYER"
-        Regex("""(?i)\b(?:received\s+from|credited\s+by|refund\s+from|from)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|to|in|into|ref|utr|rrn|avl|bal|remarks?|note|a/c|acct|account|successful|succeeded|completed)\b|$))"""),
+        Regex("""(?i)\b(?:received\s+from|credited\s+by|refund\s+from|from)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|to|in|into|ref|refno|utr|rrn|avl|bal|remarks?|note|a/c|acct|account|successful|succeeded|completed)\b|$))"""),
+        // Push notification incoming P2P: "Ravi Kumar paid you ₹10" / "Ravi Kumar sent you ₹250"
+        Regex("""(?i)^([A-Za-z0-9 .&*'_-]{2,40}?)\s+(?:has\s+)?(?:paid|sent)\s+you\b"""),
         // Push notification title prefix: "Swiggy: You paid ₹450" / "Zomato: Payment of ₹320 successful"
         Regex("""(?i)^([A-Za-z0-9 .&*'_-]{2,40}?)\s*:\s*(?:you\s+)?(?:paid|sent|received|refunded|debited|credited|payment\s+of)\b"""),
     )
@@ -99,6 +105,9 @@ object FinancialMessageExtractor {
             }
         }
 
+        if (INCOMING_P2P_CREDIT_REGEX.containsMatchIn(text)) {
+            return TransactionDirection.CREDIT
+        }
         val creditMatch = CREDIT_VERB_REGEX.find(text)
         val debitMatch = DEBIT_VERB_REGEX.find(text)
         return when {
@@ -115,7 +124,16 @@ object FinancialMessageExtractor {
                     TransactionDirection.DEBIT
                 }
             }
-            else -> null
+            else -> when {
+                Regex("""(?i)\b(?:payment|transfer)\s+(?:successful|completed|complete)\b""").containsMatchIn(text) -> {
+                    if (Regex("""(?i)\bfrom\b""").containsMatchIn(text) && !Regex("""(?i)\bto\b""").containsMatchIn(text)) {
+                        TransactionDirection.CREDIT
+                    } else {
+                        TransactionDirection.DEBIT
+                    }
+                }
+                else -> null
+            }
         }
     }
 
@@ -164,15 +182,16 @@ object FinancialMessageExtractor {
 
     fun extractMerchantText(text: String, upiVpa: String?): String? {
         for (regex in MERCHANT_PATTERNS) {
-            val match = regex.find(text) ?: continue
-            val raw = match.groupValues[1]
-                .replace(MERCHANT_NOISE_PREFIX_REGEX, "")
-                .trim(' ', '-', '/', ':', '.', ',', ';', '*')
-            if (raw.length < 2) continue
-            if (raw.lowercase() in GENERIC_NON_MERCHANT_TOKENS) continue
-            if (raw.startsWith("a/c", ignoreCase = true) || raw.startsWith("acct", ignoreCase = true)) continue
-            if (raw.all { it.isDigit() || it == 'x' || it == 'X' || it == '*' }) continue
-            return raw.take(60)
+            for (match in regex.findAll(text)) {
+                val raw = match.groupValues[1]
+                    .replace(MERCHANT_NOISE_PREFIX_REGEX, "")
+                    .trim(' ', '-', '/', ':', '.', ',', ';', '*')
+                if (raw.length < 2) continue
+                if (raw.lowercase() in GENERIC_NON_MERCHANT_TOKENS) continue
+                if (raw.startsWith("a/c", ignoreCase = true) || raw.startsWith("acct", ignoreCase = true)) continue
+                if (raw.all { it.isDigit() || it == '.' || it == ',' || it == 'x' || it == 'X' || it == '*' }) continue
+                return raw.take(60)
+            }
         }
         if (!upiVpa.isNullOrBlank()) {
             val localPart = upiVpa.substringBefore('@')
