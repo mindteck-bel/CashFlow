@@ -428,9 +428,7 @@ fun BackupAndRestoreScreen(
     }
 
     FeatureShellScreen(
-        title = "Backup, Restore & Export",
-        subtitle = "100% local Storage Access Framework I/O. Zero cloud servers or automatic uploads.",
-        badgeLabel = if (state.isReauthFresh) "Re-auth Fresh" else "Re-auth Required",
+        title = "Backup & Export",
         onBack = onBack,
     ) {
         item(key = "permanent_loss_notice") {
@@ -440,17 +438,17 @@ fun BackupAndRestoreScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
             ) {
                 Column(
-                    modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                    modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        "Permanent Data-Loss Notice",
+                        "Keep your password safe",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                     Text(
-                        "CashFlow is strictly offline and stores zero keys on any server. Each .cfbk backup uses a fresh 256-bit key wrapped by your backup password (and optional Recovery Key). If you lose BOTH your backup password and Recovery Key, encrypted backups are permanently unrecoverable.",
+                        "Backups are encrypted offline. If you lose both your backup password and Recovery Key, the file cannot be recovered.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )

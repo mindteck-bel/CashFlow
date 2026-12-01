@@ -8,23 +8,43 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -36,6 +56,7 @@ import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.components.CashFlowTonalButton
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
 import com.cashflow.core.finance.BudgetAndGoalCalculator
@@ -56,6 +77,7 @@ import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.time.WallClock
+import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -88,11 +110,11 @@ class BudgetsAndGoalsUseCase @Inject constructor(
     ): AppResult<Budget> {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
-            return AppResult.Failure(AppError.Validation("Budget name cannot be blank."))
+            return AppResult.Failure(AppError.Validation("Enter a budget name."))
         }
         val limit = when (val parsed = Money.parse(limitInput, currency)) {
             is AppResult.Success -> parsed.value
-            is AppResult.Failure -> return AppResult.Failure(AppError.Validation("Enter a valid decimal budget limit."))
+            is AppResult.Failure -> return AppResult.Failure(AppError.Validation("Enter a valid budget limit."))
         }
         if (limit.amountMinor <= 0L) {
             return AppResult.Failure(AppError.Validation("Budget limit must be greater than zero."))
@@ -138,14 +160,14 @@ class BudgetsAndGoalsUseCase @Inject constructor(
     ): AppResult<FinancialGoal> {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
-            return AppResult.Failure(AppError.Validation("Goal name cannot be blank."))
+            return AppResult.Failure(AppError.Validation("Enter a goal name."))
         }
         val target = when (val parsed = Money.parse(targetInput, currency)) {
             is AppResult.Success -> parsed.value
             is AppResult.Failure -> return AppResult.Failure(AppError.Validation("Enter a valid target amount."))
         }
         if (target.amountMinor <= 0L) {
-            return AppResult.Failure(AppError.Validation("Goal target must be greater than zero."))
+            return AppResult.Failure(AppError.Validation("Target amount must be greater than zero."))
         }
         val saved = if (initialSavedInput.isBlank()) {
             Money.zero(currency)
@@ -160,7 +182,7 @@ class BudgetsAndGoalsUseCase @Inject constructor(
         }
         val cleanDate = targetDateLocal?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanDate != null && runCatching { LocalDate.parse(cleanDate) }.isFailure) {
-            return AppResult.Failure(AppError.Validation("Target date must be formatted YYYY-MM-DD."))
+            return AppResult.Failure(AppError.Validation("Use YYYY-MM-DD for target date."))
         }
 
         val now = clock.nowEpochMs()
@@ -194,13 +216,13 @@ class BudgetsAndGoalsUseCase @Inject constructor(
         contributionInput: String,
     ): AppResult<FinancialGoal> {
         val goal = budgetGoalRepository.getGoalById(goalId)
-            ?: return AppResult.Failure(AppError.NotFound("Savings goal not found."))
+            ?: return AppResult.Failure(AppError.NotFound("Goal not found."))
         val delta = when (val parsed = Money.parse(contributionInput, goal.currency)) {
             is AppResult.Success -> parsed.value
-            is AppResult.Failure -> return AppResult.Failure(AppError.Validation("Enter a valid contribution amount."))
+            is AppResult.Failure -> return AppResult.Failure(AppError.Validation("Enter a valid amount."))
         }
         if (delta.amountMinor <= 0L) {
-            return AppResult.Failure(AppError.Validation("Contribution must be greater than zero."))
+            return AppResult.Failure(AppError.Validation("Amount must be greater than zero."))
         }
 
         val newSavedMinor = Math.addExact(goal.currentAmountMinor, delta.amountMinor)
@@ -223,7 +245,7 @@ class BudgetsAndGoalsUseCase @Inject constructor(
         status: FinancialGoalStatus,
     ): AppResult<FinancialGoal> {
         val goal = budgetGoalRepository.getGoalById(goalId)
-            ?: return AppResult.Failure(AppError.NotFound("Savings goal not found."))
+            ?: return AppResult.Failure(AppError.NotFound("Goal not found."))
         val updated = goal.copy(
             status = status,
             updatedAtEpochMs = clock.nowEpochMs(),
@@ -303,10 +325,14 @@ class BudgetsAndGoalsViewModel @Inject constructor(
         limitInput: String,
         warningThresholdPct: Int,
         periodType: BudgetPeriodType,
+        budgetId: String? = null,
     ) {
         viewModelScope.launch {
-            when (val res = useCase.saveBudget(null, name, categoryId, limitInput, warningThresholdPct, periodType)) {
-                is AppResult.Success -> statusMessageFlow.value = "Saved budget \"${res.value.name}\"."
+            when (val res = useCase.saveBudget(budgetId, name, categoryId, limitInput, warningThresholdPct, periodType)) {
+                is AppResult.Success -> {
+                    val action = if (budgetId == null) "Added" else "Updated"
+                    statusMessageFlow.value = "$action budget \"${res.value.name}\"."
+                }
                 is AppResult.Failure -> statusMessageFlow.value = res.error.message
             }
         }
@@ -315,7 +341,7 @@ class BudgetsAndGoalsViewModel @Inject constructor(
     fun deleteBudget(budgetId: String) {
         viewModelScope.launch {
             useCase.deleteBudget(budgetId)
-            statusMessageFlow.value = "Budget removed."
+            statusMessageFlow.value = "Budget deleted."
         }
     }
 
@@ -325,10 +351,14 @@ class BudgetsAndGoalsViewModel @Inject constructor(
         initialSavedInput: String,
         targetDateLocal: String?,
         notes: String?,
+        goalId: String? = null,
     ) {
         viewModelScope.launch {
-            when (val res = useCase.saveGoal(null, name, targetInput, initialSavedInput, targetDateLocal, notes)) {
-                is AppResult.Success -> statusMessageFlow.value = "Saved goal \"${res.value.name}\"."
+            when (val res = useCase.saveGoal(goalId, name, targetInput, initialSavedInput, targetDateLocal, notes)) {
+                is AppResult.Success -> {
+                    val action = if (goalId == null) "Added" else "Updated"
+                    statusMessageFlow.value = "$action goal \"${res.value.name}\"."
+                }
                 is AppResult.Failure -> statusMessageFlow.value = res.error.message
             }
         }
@@ -338,8 +368,8 @@ class BudgetsAndGoalsViewModel @Inject constructor(
         viewModelScope.launch {
             when (val res = useCase.addGoalContribution(goalId, amountInput)) {
                 is AppResult.Success -> {
-                    val done = if (res.value.status == FinancialGoalStatus.COMPLETED) " Goal completed!" else ""
-                    statusMessageFlow.value = "Contribution recorded for \"${res.value.name}\".$done"
+                    val done = if (res.value.status == FinancialGoalStatus.COMPLETED) " Goal completed." else ""
+                    statusMessageFlow.value = "Updated \"${res.value.name}\".$done"
                 }
                 is AppResult.Failure -> statusMessageFlow.value = res.error.message
             }
@@ -352,9 +382,23 @@ class BudgetsAndGoalsViewModel @Inject constructor(
             statusMessageFlow.value = "Goal deleted."
         }
     }
+
+    fun clearStatusMessage() {
+        statusMessageFlow.value = null
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private sealed interface BudgetEditorState {
+    data object Create : BudgetEditorState
+    data class Edit(val budget: Budget) : BudgetEditorState
+}
+
+private sealed interface GoalEditorState {
+    data object Create : GoalEditorState
+    data class Edit(val goal: FinancialGoal) : GoalEditorState
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetsAndGoalsScreen(
     onBack: () -> Unit,
@@ -363,227 +407,163 @@ fun BudgetsAndGoalsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val summary = state.summary
 
-    var showBudgetForm by remember { mutableStateOf(false) }
-    var budgetName by remember { mutableStateOf("") }
-    var budgetLimit by remember { mutableStateOf("") }
-    var budgetCategoryId by remember { mutableStateOf<String?>(null) }
-    var budgetWarningPct by remember { mutableStateOf(80) }
-
-    var showGoalForm by remember { mutableStateOf(false) }
-    var goalName by remember { mutableStateOf("") }
-    var goalTarget by remember { mutableStateOf("") }
-    var goalSaved by remember { mutableStateOf("0") }
-    var goalTargetDate by remember { mutableStateOf("") }
+    var budgetEditor by remember { mutableStateOf<BudgetEditorState?>(null) }
+    var goalEditor by remember { mutableStateOf<GoalEditorState?>(null) }
+    var contributingGoal by remember { mutableStateOf<FinancialGoal?>(null) }
+    var pendingDeleteBudget by remember { mutableStateOf<Budget?>(null) }
+    var pendingDeleteGoal by remember { mutableStateOf<FinancialGoal?>(null) }
 
     FeatureShellScreen(
         title = "Budgets & Goals",
-        subtitle = "Exact minor-unit spending limits and savings milestones.",
-        badgeLabel = "${summary.allBudgets.size} budgets • ${summary.goals.size} goals",
         onBack = onBack,
     ) {
         state.statusMessage?.let { msg ->
             item(key = "status_msg") {
-                CashFlowCard {
-                    Text(msg, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                CashFlowCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = viewModel::clearStatusMessage) {
+                            Text("Dismiss")
+                        }
+                    }
                 }
             }
         }
 
-        item(key = "overview_card") {
-            CashFlowCard {
-                Text("Planning Overview", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Approaching Limit", style = MaterialTheme.typography.bodySmall)
-                    Text("${summary.approachingCount}", fontWeight = FontWeight.SemiBold)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Exceeded Budgets", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "${summary.exceededCount}",
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (summary.exceededCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Total Goal Savings", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "${summary.totalGoalSaved.formatDisplay()} / ${summary.totalGoalTarget.formatDisplay()}",
-                        fontWeight = FontWeight.SemiBold,
-                    )
+        item(key = "quick_actions") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CashFlowPrimaryButton(
+                    text = "Add budget",
+                    icon = Icons.Rounded.Add,
+                    onClick = { budgetEditor = BudgetEditorState.Create },
+                    modifier = Modifier.weight(1f),
+                )
+                CashFlowTonalButton(
+                    text = "Add goal",
+                    icon = Icons.Rounded.Add,
+                    onClick = { goalEditor = GoalEditorState.Create },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (summary.allBudgets.isNotEmpty() || summary.goals.isNotEmpty()) {
+            item(key = "overview_card") {
+                CashFlowCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text(
+                                text = "Budgets",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${summary.allBudgets.size} active",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (summary.exceededCount > 0 || summary.approachingCount > 0) {
+                                Text(
+                                    text = buildString {
+                                        if (summary.exceededCount > 0) append("${summary.exceededCount} over")
+                                        if (summary.exceededCount > 0 && summary.approachingCount > 0) append(" • ")
+                                        if (summary.approachingCount > 0) append("${summary.approachingCount} near limit")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (summary.exceededCount > 0) {
+                                        CashFlowTheme.semanticColors.expense
+                                    } else {
+                                        CashFlowTheme.semanticColors.warning
+                                    },
+                                )
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "Goal savings",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = summary.totalGoalSaved.formatDisplay(),
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (summary.totalGoalTarget.amountMinor > 0L) {
+                                Text(
+                                    text = "of ${summary.totalGoalTarget.formatDisplay()}",
+                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         item(key = "budgets_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CashFlowSectionHeader(title = "Monthly Budgets")
-                TextButton(onClick = { showBudgetForm = !showBudgetForm }) {
-                    Text(if (showBudgetForm) "Close" else "+ Add Budget")
-                }
-            }
-        }
-
-        if (showBudgetForm) {
-            item(key = "add_budget_form") {
-                CashFlowCard {
-                    Text("Create Monthly Budget", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(
-                        value = budgetName,
-                        onValueChange = { budgetName = it },
-                        label = { Text("Budget name (e.g. Monthly Overall, Food)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = budgetLimit,
-                        onValueChange = { budgetLimit = it },
-                        label = { Text("Monthly limit (INR)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    Text("Scope", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = budgetCategoryId == null,
-                            onClick = { budgetCategoryId = null },
-                            label = { Text("Overall") },
-                        )
-                        state.categories.take(10).forEach { cat ->
-                            FilterChip(
-                                selected = budgetCategoryId == cat.id,
-                                onClick = {
-                                    budgetCategoryId = cat.id
-                                    if (budgetName.isBlank()) budgetName = "${cat.name} Budget"
-                                },
-                                label = { Text(cat.name) },
-                            )
-                        }
-                    }
-                    Text("Warning Threshold", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(70, 80, 90).forEach { pct ->
-                            FilterChip(
-                                selected = budgetWarningPct == pct,
-                                onClick = { budgetWarningPct = pct },
-                                label = { Text("$pct%") },
-                            )
-                        }
-                    }
-                    CashFlowPrimaryButton(
-                        text = "Save Budget",
-                        onClick = {
-                            viewModel.saveBudget(
-                                name = budgetName,
-                                categoryId = budgetCategoryId,
-                                limitInput = budgetLimit,
-                                warningThresholdPct = budgetWarningPct,
-                                periodType = BudgetPeriodType.MONTHLY,
-                            )
-                            budgetName = ""
-                            budgetLimit = ""
-                            showBudgetForm = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            CashFlowSectionHeader(
+                title = "Budgets",
+                actionLabel = "Add budget",
+                onActionClick = { budgetEditor = BudgetEditorState.Create },
+            )
         }
 
         if (summary.allBudgets.isEmpty()) {
             item(key = "budgets_empty") {
                 CashFlowCard {
-                    Text(
-                        "No active budgets yet. Tap \"+ Add Budget\" to set an overall or category monthly limit.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    CashFlowEmptyView(
+                        title = "No budgets yet",
+                        subtitle = "Set a monthly or category spending limit.",
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        actionLabel = "Add budget",
+                        onAction = { budgetEditor = BudgetEditorState.Create },
                     )
                 }
             }
         } else {
             items(summary.allBudgets, key = { it.budget.id }, contentType = { "budget_card" }) { item ->
-                BudgetProgressCard(item = item, onDelete = { viewModel.deleteBudget(item.budget.id) })
+                BudgetProgressCard(
+                    item = item,
+                    onEdit = { budgetEditor = BudgetEditorState.Edit(item.budget) },
+                    onDelete = { pendingDeleteBudget = item.budget },
+                )
             }
         }
 
         item(key = "goals_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CashFlowSectionHeader(title = "Savings Goals")
-                TextButton(onClick = { showGoalForm = !showGoalForm }) {
-                    Text(if (showGoalForm) "Close" else "+ Add Goal")
-                }
-            }
-        }
-
-        if (showGoalForm) {
-            item(key = "add_goal_form") {
-                CashFlowCard {
-                    Text("Create Savings Goal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    OutlinedTextField(
-                        value = goalName,
-                        onValueChange = { goalName = it },
-                        label = { Text("Goal name (e.g. Emergency Fund)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = goalTarget,
-                        onValueChange = { goalTarget = it },
-                        label = { Text("Target amount (INR)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = goalSaved,
-                        onValueChange = { goalSaved = it },
-                        label = { Text("Current saved amount (INR)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    OutlinedTextField(
-                        value = goalTargetDate,
-                        onValueChange = { goalTargetDate = it },
-                        label = { Text("Target date (optional, YYYY-MM-DD)") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                    )
-                    CashFlowPrimaryButton(
-                        text = "Save Goal",
-                        onClick = {
-                            viewModel.saveGoal(
-                                name = goalName,
-                                targetInput = goalTarget,
-                                initialSavedInput = goalSaved,
-                                targetDateLocal = goalTargetDate.ifBlank { null },
-                                notes = null,
-                            )
-                            goalName = ""
-                            goalTarget = ""
-                            goalSaved = "0"
-                            goalTargetDate = ""
-                            showGoalForm = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            CashFlowSectionHeader(
+                title = "Goals",
+                actionLabel = "Add goal",
+                onActionClick = { goalEditor = GoalEditorState.Create },
+            )
         }
 
         if (summary.goals.isEmpty()) {
             item(key = "goals_empty") {
                 CashFlowCard {
-                    Text(
-                        "No savings goals yet. Tap \"+ Add Goal\" to track a target amount and monthly pace.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    CashFlowEmptyView(
+                        title = "No savings goals yet",
+                        subtitle = "Track progress toward an emergency fund or target.",
+                        icon = Icons.Rounded.Flag,
+                        actionLabel = "Add goal",
+                        onAction = { goalEditor = GoalEditorState.Create },
                     )
                 }
             }
@@ -591,35 +571,516 @@ fun BudgetsAndGoalsScreen(
             items(summary.goals, key = { it.goal.id }, contentType = { "goal_card" }) { goalSnap ->
                 SavingsGoalCard(
                     snapshot = goalSnap,
-                    onContribute = { amount -> viewModel.addContribution(goalSnap.goal.id, amount) },
-                    onDelete = { viewModel.deleteGoal(goalSnap.goal.id) },
+                    onContribute = { contributingGoal = goalSnap.goal },
+                    onEdit = { goalEditor = GoalEditorState.Edit(goalSnap.goal) },
+                    onDelete = { pendingDeleteGoal = goalSnap.goal },
+                )
+            }
+        }
+    }
+
+    budgetEditor?.let { editor ->
+        val existing = (editor as? BudgetEditorState.Edit)?.budget
+        BudgetEditorBottomSheet(
+            existing = existing,
+            categories = state.categories,
+            onDismiss = { budgetEditor = null },
+            onSave = { name, categoryId, limitInput, warningPct, periodType ->
+                viewModel.saveBudget(
+                    name = name,
+                    categoryId = categoryId,
+                    limitInput = limitInput,
+                    warningThresholdPct = warningPct,
+                    periodType = periodType,
+                    budgetId = existing?.id,
+                )
+                budgetEditor = null
+            },
+        )
+    }
+
+    goalEditor?.let { editor ->
+        val existing = (editor as? GoalEditorState.Edit)?.goal
+        GoalEditorBottomSheet(
+            existing = existing,
+            onDismiss = { goalEditor = null },
+            onSave = { name, targetInput, savedInput, targetDate, notes ->
+                viewModel.saveGoal(
+                    name = name,
+                    targetInput = targetInput,
+                    initialSavedInput = savedInput,
+                    targetDateLocal = targetDate,
+                    notes = notes,
+                    goalId = existing?.id,
+                )
+                goalEditor = null
+            },
+        )
+    }
+
+    contributingGoal?.let { goal ->
+        GoalContributionDialog(
+            goal = goal,
+            onDismiss = { contributingGoal = null },
+            onConfirm = { amountInput ->
+                viewModel.addContribution(goal.id, amountInput)
+                contributingGoal = null
+            },
+        )
+    }
+
+    pendingDeleteBudget?.let { budget ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBudget = null },
+            title = { Text("Delete budget?") },
+            text = { Text("Remove \"${budget.name}\"? Your transactions stay untouched.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteBudget(budget.id)
+                        pendingDeleteBudget = null
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBudget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    pendingDeleteGoal?.let { goal ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteGoal = null },
+            title = { Text("Delete goal?") },
+            text = { Text("Remove \"${goal.name}\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteGoal(goal.id)
+                        pendingDeleteGoal = null
+                    },
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteGoal = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun BudgetEditorBottomSheet(
+    existing: Budget?,
+    categories: List<TransactionCategory>,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        categoryId: String?,
+        limitInput: String,
+        warningThresholdPct: Int,
+        periodType: BudgetPeriodType,
+    ) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var limitInput by remember(existing?.id) {
+        mutableStateOf(
+            existing?.let { formatMinorForInput(it.limitAmountMinor, it.currency) }.orEmpty(),
+        )
+    }
+    var categoryId by remember(existing?.id) { mutableStateOf(existing?.categoryId) }
+    var warningPct by remember(existing?.id) { mutableIntStateOf(existing?.warningThresholdPct ?: 80) }
+    var periodType by remember(existing?.id) { mutableStateOf(existing?.periodType ?: BudgetPeriodType.MONTHLY) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = if (existing == null) "Add budget" else "Edit budget",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    validationError = null
+                },
+                label = { Text("Budget name") },
+                placeholder = { Text("e.g. Monthly overall, Food") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            OutlinedTextField(
+                value = limitInput,
+                onValueChange = {
+                    limitInput = it
+                    validationError = null
+                },
+                label = { Text("Limit (INR)") },
+                prefix = { Text("₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            Text("Period", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BudgetPeriodType.entries.forEach { period ->
+                    FilterChip(
+                        selected = periodType == period,
+                        onClick = { periodType = period },
+                        label = { Text(period.displayLabel()) },
+                    )
+                }
+            }
+
+            Text("Category", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = categoryId == null,
+                    onClick = {
+                        categoryId = null
+                        if (name.isBlank()) name = "Monthly overall"
+                    },
+                    label = { Text("Overall") },
+                )
+                categories.forEach { cat ->
+                    FilterChip(
+                        selected = categoryId == cat.id,
+                        onClick = {
+                            categoryId = cat.id
+                            if (name.isBlank()) name = cat.name
+                        },
+                        label = { Text(cat.name) },
+                    )
+                }
+            }
+
+            Text("Warning alert at", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(70, 80, 90).forEach { pct ->
+                    FilterChip(
+                        selected = warningPct == pct,
+                        onClick = { warningPct = pct },
+                        label = { Text("$pct%") },
+                    )
+                }
+            }
+
+            validationError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel")
+                }
+                CashFlowPrimaryButton(
+                    text = if (existing == null) "Save" else "Update",
+                    onClick = {
+                        val trimmed = name.trim()
+                        val parsed = Money.parse(limitInput, CurrencyCode.INR)
+                        when {
+                            trimmed.isEmpty() -> validationError = "Enter a budget name."
+                            parsed !is AppResult.Success || parsed.value.amountMinor <= 0L ->
+                                validationError = "Enter a limit greater than zero."
+                            else -> onSave(trimmed, categoryId, limitInput, warningPct, periodType)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GoalEditorBottomSheet(
+    existing: FinancialGoal?,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        targetInput: String,
+        savedInput: String,
+        targetDateLocal: String?,
+        notes: String?,
+    ) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var targetInput by remember(existing?.id) {
+        mutableStateOf(
+            existing?.let { formatMinorForInput(it.targetAmountMinor, it.currency) }.orEmpty(),
+        )
+    }
+    var savedInput by remember(existing?.id) {
+        mutableStateOf(
+            existing?.let { formatMinorForInput(it.currentAmountMinor, it.currency) } ?: "0",
+        )
+    }
+    var targetDate by remember(existing?.id) { mutableStateOf(existing?.targetDateLocal.orEmpty()) }
+    var notes by remember(existing?.id) { mutableStateOf(existing?.notes.orEmpty()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding()
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = if (existing == null) "Add goal" else "Edit goal",
+                style = MaterialTheme.typography.titleLarge,
+            )
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    name = it
+                    validationError = null
+                },
+                label = { Text("Goal name") },
+                placeholder = { Text("e.g. Emergency fund, Vacation") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            OutlinedTextField(
+                value = targetInput,
+                onValueChange = {
+                    targetInput = it
+                    validationError = null
+                },
+                label = { Text("Target amount (INR)") },
+                prefix = { Text("₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            OutlinedTextField(
+                value = savedInput,
+                onValueChange = {
+                    savedInput = it
+                    validationError = null
+                },
+                label = { Text("Saved so far (INR)") },
+                prefix = { Text("₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            OutlinedTextField(
+                value = targetDate,
+                onValueChange = {
+                    targetDate = it
+                    validationError = null
+                },
+                label = { Text("Target date (optional)") },
+                placeholder = { Text("YYYY-MM-DD") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Notes (optional)") },
+                modifier = Modifier.fillMaxWidth(),
+                maxLines = 3,
+            )
+
+            validationError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Cancel")
+                }
+                CashFlowPrimaryButton(
+                    text = if (existing == null) "Save" else "Update",
+                    onClick = {
+                        val trimmedName = name.trim()
+                        val parsedTarget = Money.parse(targetInput, CurrencyCode.INR)
+                        val parsedSaved = if (savedInput.isBlank()) {
+                            AppResult.Success(Money.zero(CurrencyCode.INR))
+                        } else {
+                            Money.parse(savedInput, CurrencyCode.INR)
+                        }
+                        val cleanDate = targetDate.trim().takeIf { it.isNotEmpty() }
+                        val dateValid = cleanDate == null || runCatching { LocalDate.parse(cleanDate) }.isSuccess
+                        when {
+                            trimmedName.isEmpty() -> validationError = "Enter a goal name."
+                            parsedTarget !is AppResult.Success || parsedTarget.value.amountMinor <= 0L ->
+                                validationError = "Enter a target amount greater than zero."
+                            parsedSaved !is AppResult.Success || parsedSaved.value.amountMinor < 0L ->
+                                validationError = "Enter a valid saved amount."
+                            !dateValid -> validationError = "Use YYYY-MM-DD for target date."
+                            else -> onSave(
+                                trimmedName,
+                                targetInput,
+                                savedInput.ifBlank { "0" },
+                                cleanDate,
+                                notes.trim().takeIf { it.isNotEmpty() },
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoalContributionDialog(
+    goal: FinancialGoal,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var amountInput by remember(goal.id) { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add to ${goal.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Saved ${Money(goal.currentAmountMinor, goal.currency).formatDisplay()} of ${Money(goal.targetAmountMinor, goal.currency).formatDisplay()}",
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = {
+                        amountInput = it
+                        error = null
+                    },
+                    label = { Text("Amount (INR)") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1_000L, 5_000L, 10_000L).forEach { preset ->
+                        FilterChip(
+                            selected = amountInput == preset.toString(),
+                            onClick = {
+                                amountInput = preset.toString()
+                                error = null
+                            },
+                            label = {
+                                Text("+${Money.ofMajor(preset, goal.currency).formatDisplay()}")
+                            },
+                        )
+                    }
+                }
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val parsed = Money.parse(amountInput, goal.currency)
+                    if (parsed is AppResult.Success && parsed.value.amountMinor > 0L) {
+                        onConfirm(amountInput)
+                    } else {
+                        error = "Enter an amount greater than zero."
+                    }
+                },
+            ) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
 @Composable
 private fun BudgetProgressCard(
     item: BudgetProgressSnapshot,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val semantic = CashFlowTheme.semanticColors
     val (badgeLabel, badgeBg, badgeFg, barColor) = when (item.status) {
         BudgetHealthStatus.ON_TRACK -> Quad(
-            "On Track",
+            "On track",
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
             semantic.income,
         )
         BudgetHealthStatus.APPROACHING_LIMIT -> Quad(
-            "Approaching Limit (${item.percentUsed}%)",
+            "${item.percentUsed}% used",
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
             semantic.warning,
         )
         BudgetHealthStatus.EXCEEDED -> Quad(
-            "Exceeded (${item.percentUsed}%)",
+            "Over limit (${item.percentUsed}%)",
             MaterialTheme.colorScheme.errorContainer,
             MaterialTheme.colorScheme.onErrorContainer,
             semantic.expense,
@@ -637,36 +1098,60 @@ private fun BudgetProgressCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(item.budget.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "${item.categoryName} • ${item.periodLabel}",
+                    text = "${item.categoryName} • ${item.periodLabel}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             CashFlowStatusBadge(label = badgeLabel, containerColor = badgeBg, contentColor = badgeFg)
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp),
             color = barColor,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            strokeCap = StrokeCap.Round,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                "Spent ${item.actualSpent.formatDisplay()} of ${item.plannedLimit.formatDisplay()}",
-                style = MaterialTheme.typography.bodySmall,
+                text = "${item.actualSpent.formatDisplay()} of ${item.plannedLimit.formatDisplay()}",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                if (item.remaining.amountMinor >= 0L) "${item.remaining.formatDisplay()} left"
-                else "${item.remaining.abs().formatDisplay()} over",
-                style = MaterialTheme.typography.bodySmall,
+                text = if (item.remaining.amountMinor >= 0L) {
+                    "${item.remaining.formatDisplay()} left"
+                } else {
+                    "${item.remaining.abs().formatDisplay()} over"
+                },
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                 fontWeight = FontWeight.SemiBold,
                 color = if (item.remaining.amountMinor < 0L) semantic.expense else MaterialTheme.colorScheme.onSurface,
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDelete) { Text("Delete") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onEdit) {
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "Edit budget",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete budget",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }
@@ -674,11 +1159,10 @@ private fun BudgetProgressCard(
 @Composable
 private fun SavingsGoalCard(
     snapshot: GoalProgressSnapshot,
-    onContribute: (String) -> Unit,
+    onContribute: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    var contributionInput by remember(snapshot.goal.id) { mutableStateOf("") }
-    var showContribute by remember(snapshot.goal.id) { mutableStateOf(false) }
     val progress = (snapshot.progressPercent.toFloat() / 100f).coerceIn(0f, 1f)
 
     CashFlowCard {
@@ -690,9 +1174,16 @@ private fun SavingsGoalCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(snapshot.goal.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 snapshot.goal.targetDateLocal?.let { date ->
-                    val paceText = snapshot.requiredMonthlyPace?.let { " • Pace ${it.formatDisplay()}/mo" } ?: ""
+                    val paceText = snapshot.requiredMonthlyPace?.let { " • ${it.formatDisplay()}/mo" } ?: ""
                     Text(
-                        "Target $date$paceText",
+                        text = "Due $date$paceText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                snapshot.goal.notes?.let { note ->
+                    Text(
+                        text = note,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -712,54 +1203,71 @@ private fun SavingsGoalCard(
                 },
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         LinearProgressIndicator(
             progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp),
             color = CashFlowTheme.semanticColors.income,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            strokeCap = StrokeCap.Round,
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Saved ${snapshot.savedAmount.formatDisplay()}", style = MaterialTheme.typography.bodySmall)
-            Text("Target ${snapshot.targetAmount.formatDisplay()}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = "Saved ${snapshot.savedAmount.formatDisplay()}",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "Target ${snapshot.targetAmount.formatDisplay()}",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                fontWeight = FontWeight.SemiBold,
+            )
         }
-        if (showContribute) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = contributionInput,
-                    onValueChange = { contributionInput = it },
-                    label = { Text("Add amount") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                )
-                CashFlowTonalButton(
-                    text = "Add",
-                    onClick = {
-                        onContribute(contributionInput)
-                        contributionInput = ""
-                        showContribute = false
-                    },
-                )
-            }
-        }
+        Spacer(modifier = Modifier.height(4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!snapshot.isCompleted) {
-                OutlinedButton(onClick = { showContribute = !showContribute }) {
-                    Text(if (showContribute) "Cancel" else "+ Contribute")
+                OutlinedButton(onClick = onContribute) {
+                    Text("Add funds")
+                }
+            } else {
+                Spacer(modifier = Modifier.height(1.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onEdit) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "Edit goal",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete goal",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
-            TextButton(onClick = onDelete) { Text("Delete") }
         }
     }
+}
+
+private fun BudgetPeriodType.displayLabel(): String = when (this) {
+    BudgetPeriodType.MONTHLY -> "Monthly"
+    BudgetPeriodType.QUARTERLY -> "Quarterly"
+    BudgetPeriodType.YEARLY -> "Yearly"
+}
+
+private fun formatMinorForInput(amountMinor: Long, currency: CurrencyCode): String {
+    val bd = Money(amountMinor, currency).toBigDecimal().stripTrailingZeros()
+    return if (bd.scale() <= 0) bd.toBigInteger().toString() else bd.toPlainString()
 }
 
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)

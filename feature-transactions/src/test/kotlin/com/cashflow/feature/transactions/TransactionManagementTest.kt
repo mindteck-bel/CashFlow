@@ -273,4 +273,18 @@ class TransactionManagementTest {
         catalogUseCase.deleteRule(rule.id)
         assertThat(merchantRepo.getAllRules().map { it.id }).doesNotContain(rule.id)
     }
+
+    @Test
+    fun verificationStatusCardBadges_neverShowAutomaticallyCategorizedAndOnlySurfaceActionableStates() {
+        assertThat(VerificationStatus.AUTO_CATEGORIZED.cardBadgeLabel()).isNull()
+        assertThat(VerificationStatus.USER_VERIFIED.cardBadgeLabel()).isNull()
+        assertThat(VerificationStatus.MANUALLY_ENTERED.cardBadgeLabel()).isNull()
+        assertThat(VerificationStatus.PENDING_CLARIFICATION.cardBadgeLabel()).isEqualTo("Needs review")
+        assertThat(VerificationStatus.IGNORED.cardBadgeLabel()).isEqualTo("Ignored")
+
+        VerificationStatus.entries.forEach { status ->
+            assertThat(status.displayLabel().lowercase()).doesNotContain("automatically")
+            assertThat(status.cardBadgeLabel()?.lowercase().orEmpty()).doesNotContain("automatically")
+        }
+    }
 }

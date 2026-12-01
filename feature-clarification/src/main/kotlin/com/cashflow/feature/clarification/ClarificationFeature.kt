@@ -76,9 +76,7 @@ fun PendingClarificationsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     FeatureShellScreen(
-        title = "Pending Clarifications",
-        subtitle = "Review uncertain or unmatched transactions using actionable notifications or this in-app queue. Zero overlay permissions.",
-        badgeLabel = "${state.items.size} Pending",
+        title = "Needs Review",
         onBack = onBack,
     ) {
         item {
@@ -88,11 +86,11 @@ fun PendingClarificationsScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 Column(
-                    modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                    modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Assistant Mode",
+                        text = "Alert mode",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -138,7 +136,7 @@ fun PendingClarificationsScreen(
             item {
                 CashFlowEmptyView(
                     title = "All caught up",
-                    subtitle = "Every transaction is categorized. Uncertain SMS transactions will appear here automatically.",
+                    subtitle = "No transactions waiting for review.",
                 )
             }
         } else {
@@ -486,11 +484,11 @@ private fun LocalLearningCard(
         is LearningEligibility.NotEligible, null -> "Local merchant learning unavailable"
     }
     val subtitle = when (eligibility) {
-        is LearningEligibility.Eligible -> "Automatically categorize future payments from this merchant locally on-device."
+        is LearningEligibility.Eligible -> "Use this category for future payments from this merchant."
         is LearningEligibility.OptInScopedOnly -> eligibility.reason
         is LearningEligibility.BlockedAggregator -> eligibility.reason
         is LearningEligibility.NotEligible -> eligibility.reason
-        null -> "Category applies to this transaction."
+        null -> "Applies to this transaction only."
     }
 
     Card(

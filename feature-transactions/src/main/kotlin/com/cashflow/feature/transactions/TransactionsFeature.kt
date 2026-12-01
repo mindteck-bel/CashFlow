@@ -125,8 +125,6 @@ fun TransactionListScreen(
 
     FeatureShellScreen(
         title = "Transactions",
-        subtitle = "Encrypted local ledger with date grouping, multi-facet filters, and duplicate guards.",
-        badgeLabel = "${state.groupedTransactions.sumOf { it.transactions.size }} Records",
         onLockVault = onLockVault,
     ) {
         if (state.pendingClarificationCount > 0) {
@@ -147,13 +145,13 @@ fun TransactionListScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${state.pendingClarificationCount} Pending Clarifications",
+                                text = "${state.pendingClarificationCount} need review",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                             Text(
-                                text = "Tap to review uncertain transactions",
+                                text = "Tap to categorize",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
@@ -351,9 +349,9 @@ fun TransactionListScreen(
         if (state.groupedTransactions.isEmpty()) {
             item {
                 CashFlowEmptyView(
-                    title = "No matching transactions",
-                    subtitle = "Transactions parsed from SMS or entered manually will appear here.",
-                    actionLabel = "Add Transaction",
+                    title = "No transactions yet",
+                    subtitle = "Add a transaction or enable SMS tracking to get started.",
+                    actionLabel = "Add transaction",
                     onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
                 )
             }
@@ -413,8 +411,14 @@ private fun TransactionRowCard(
     onClick: () -> Unit,
 ) {
     val semantics = CashFlowTheme.semanticColors
-    val sign = if (txn.direction == TransactionDirection.CREDIT) "+" else "-"
-    val formatted = "$sign${Money(txn.amountMinor, txn.currency).formatDisplay()}"
+    val signedMinor = if (txn.direction == TransactionDirection.CREDIT) {
+        kotlin.math.abs(txn.amountMinor)
+    } else {
+        -kotlin.math.abs(txn.amountMinor)
+    }
+    val formatted = Money(signedMinor, txn.currency).formatDisplay(
+        showPositiveSign = txn.direction == TransactionDirection.CREDIT,
+    )
     val title = txn.recipientName ?: txn.rawMerchantText ?: categoryName
     val amountColor = when {
         txn.isExcludedFromTotals || txn.verificationStatus == VerificationStatus.IGNORED ->
@@ -422,13 +426,13 @@ private fun TransactionRowCard(
         txn.direction == TransactionDirection.CREDIT -> semantics.income
         else -> semantics.expense
     }
+    val cardBadge = txn.verificationStatus.cardBadgeLabel()
     val (statusContainer, statusContent) = when (txn.verificationStatus) {
-        VerificationStatus.USER_VERIFIED -> semantics.securityVerifiedContainer to semantics.securityVerified
         VerificationStatus.PENDING_CLARIFICATION -> semantics.pendingContainer to semantics.pending
-        VerificationStatus.MANUALLY_ENTERED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         VerificationStatus.IGNORED -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
-        VerificationStatus.AUTO_CATEGORIZED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
+    val hasAnyBadge = cardBadge != null || isPossibleDuplicate || txn.isExcludedFromTotals
 
     Card(
         modifier = Modifier
@@ -439,7 +443,7 @@ private fun TransactionRowCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(CashFlowTheme.spacing.md),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -472,25 +476,29 @@ private fun TransactionRowCard(
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusBadgeChip(
-                    label = txn.verificationStatus.displayLabel(),
-                    containerColor = statusContainer,
-                    contentColor = statusContent,
-                )
-                if (isPossibleDuplicate) {
-                    StatusBadgeChip(
-                        label = "Possible duplicate",
-                        containerColor = semantics.warningContainer,
-                        contentColor = semantics.warning,
-                    )
-                }
-                if (txn.isExcludedFromTotals) {
-                    StatusBadgeChip(
-                        label = "Excluded from totals",
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            if (hasAnyBadge) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cardBadge?.let { label ->
+                        StatusBadgeChip(
+                            label = label,
+                            containerColor = statusContainer,
+                            contentColor = statusContent,
+                        )
+                    }
+                    if (isPossibleDuplicate) {
+                        StatusBadgeChip(
+                            label = "Possible duplicate",
+                            containerColor = semantics.warningContainer,
+                            contentColor = semantics.warning,
+                        )
+                    }
+                    if (txn.isExcludedFromTotals) {
+                        StatusBadgeChip(
+                            label = "Excluded",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -558,9 +566,7 @@ fun TransactionDetailScreen(
     }
 
     FeatureShellScreen(
-        title = "Transaction Details",
-        subtitle = "Encrypted ledger record with verification status and audit trail.",
-        badgeLabel = state.transaction?.verificationStatus?.displayLabel() ?: "Details",
+        title = "Transaction",
         onBack = onBack,
     ) {
         val txn = state.transaction
@@ -569,7 +575,7 @@ fun TransactionDetailScreen(
                 CashFlowEmptyView(
                     title = "Transaction not found",
                     subtitle = "This record may have been deleted.",
-                    actionLabel = "Go Back",
+                    actionLabel = "Go back",
                     onAction = onBack,
                 )
             }
@@ -594,15 +600,17 @@ fun TransactionDetailScreen(
                         )
                         Text(
                             text = Money(txn.amountMinor, txn.currency).formatDisplay(),
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
-                        Text(
-                            text = "${txn.verificationStatus.displayLabel()} • Confidence ${txn.confidenceScore}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        txn.verificationStatus.cardBadgeLabel()?.let { badge ->
+                            Text(
+                                text = badge,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
                     }
                 }
             }
@@ -613,19 +621,19 @@ fun TransactionDetailScreen(
                     shape = MaterialTheme.shapes.large,
                 ) {
                     Column(
-                        modifier = Modifier.padding(CashFlowTheme.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(CashFlowTheme.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DetailLine("Date", txn.localDate)
                         DetailLine("Account", state.account?.name ?: txn.accountId)
                         DetailLine("Category", state.category?.name ?: "Uncategorized")
-                        DetailLine("Merchant / Recipient", state.merchant?.canonicalName ?: txn.recipientName ?: txn.rawMerchantText ?: "—")
-                        txn.recipientUpiVpa?.let { DetailLine("UPI VPA", it) }
-                        txn.referenceNumber?.let { DetailLine("Reference / UTR", it) }
-                        txn.description?.let { DetailLine("Description", it) }
+                        DetailLine("Merchant", state.merchant?.canonicalName ?: txn.recipientName ?: txn.rawMerchantText ?: "—")
+                        txn.recipientUpiVpa?.let { DetailLine("UPI ID", it) }
+                        txn.referenceNumber?.let { DetailLine("Reference", it) }
+                        txn.description?.let { DetailLine("Note", it) }
                         DetailLine("Source", txn.sourceType.name.replace('_', ' '))
                         if (txn.isExcludedFromTotals) {
-                            DetailLine("Totals Impact", "Excluded (prevents double counting)")
+                            DetailLine("Totals", "Excluded")
                         }
                     }
                 }
@@ -640,8 +648,8 @@ fun TransactionDetailScreen(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     ) {
-                        Column(modifier = Modifier.padding(CashFlowTheme.spacing.md)) {
-                            Text("Paired Counterparty Transaction", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Column(modifier = Modifier.padding(CashFlowTheme.spacing.lg)) {
+                            Text("Linked transaction", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = "${linked.transactionType.name.replace('_', ' ')} • ${Money(linked.amountMinor, linked.currency).formatDisplay()} (${state.counterpartyAccount?.name ?: linked.accountId})",
                                 style = MaterialTheme.typography.bodySmall,
@@ -659,14 +667,14 @@ fun TransactionDetailScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
                         Column(
-                            modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                            modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Redacted SMS Audit Source", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Source SMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             DetailLine("Sender", sms.senderAddress)
-                            sms.maskedAccountSuffix?.let { DetailLine("Masked Suffix", "••••$it") }
+                            sms.maskedAccountSuffix?.let { DetailLine("Account", "••••$it") }
                             Text(
-                                text = sms.redactedSnippet ?: "Snippet purged per retention settings",
+                                text = sms.redactedSnippet ?: "Snippet cleared",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -678,10 +686,10 @@ fun TransactionDetailScreen(
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Button(onClick = onEdit, modifier = Modifier.weight(1f)) {
-                        Text("Edit Transaction")
+                        Text("Edit")
                     }
                     OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f)) {
                         Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -726,8 +734,6 @@ fun AddEditTransactionScreen(
 
     FeatureShellScreen(
         title = if (state.isEditMode) "Edit Transaction" else "Add Transaction",
-        subtitle = "Decimal-safe minor-unit currency entry with local validation.",
-        badgeLabel = if (state.isEditMode) "User Verified on Save" else "Manual Entry",
         onBack = onBack,
     ) {
         state.errorMessage?.let { error ->
@@ -845,12 +851,12 @@ fun AddEditTransactionScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Remember local merchant rule", style = MaterialTheme.typography.titleSmall)
+                    Text("Remember this merchant", style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = if (blocked) {
-                            "Disabled for payment aggregators to prevent over-generalization"
+                            "Unavailable for payment gateways"
                         } else {
-                            "Apply this category to future matching transactions locally"
+                            "Use this category for future payments"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -883,9 +889,7 @@ fun CategoryManagementScreen(
     var selectedKind by remember { mutableStateOf(CategoryKind.EXPENSE) }
 
     FeatureShellScreen(
-        title = "Category Management",
-        subtitle = "Create, rename, and remove custom transaction categories.",
-        badgeLabel = "${state.categories.size} Categories",
+        title = "Categories",
         onBack = onBack,
     ) {
         state.statusMessage?.let { msg ->
@@ -976,9 +980,7 @@ fun MerchantManagementScreen(
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
 
     FeatureShellScreen(
-        title = "Merchants & Local Rules",
-        subtitle = "Inspect seeded & learned merchants, aliases, and deterministic local rules.",
-        badgeLabel = "${state.rules.size} Rules • ${state.merchants.size} Merchants",
+        title = "Merchants & Rules",
         onBack = onBack,
     ) {
         state.statusMessage?.let { msg ->
@@ -1094,10 +1096,23 @@ fun MerchantManagementScreen(
     }
 }
 
+/**
+ * Status badge shown on transaction cards. Only actionable/notable states show a chip;
+ * normal categorized, verified, and manual rows stay uncluttered.
+ */
+fun VerificationStatus.cardBadgeLabel(): String? = when (this) {
+    VerificationStatus.PENDING_CLARIFICATION -> "Needs review"
+    VerificationStatus.IGNORED -> "Ignored"
+    VerificationStatus.AUTO_CATEGORIZED,
+    VerificationStatus.USER_VERIFIED,
+    VerificationStatus.MANUALLY_ENTERED,
+    -> null
+}
+
 fun VerificationStatus.displayLabel(): String = when (this) {
-    VerificationStatus.AUTO_CATEGORIZED -> "Automatically categorised"
-    VerificationStatus.USER_VERIFIED -> "User verified"
-    VerificationStatus.PENDING_CLARIFICATION -> "Pending clarification"
-    VerificationStatus.MANUALLY_ENTERED -> "Manually entered"
+    VerificationStatus.AUTO_CATEGORIZED -> "Categorized"
+    VerificationStatus.USER_VERIFIED -> "Verified"
+    VerificationStatus.PENDING_CLARIFICATION -> "Needs review"
+    VerificationStatus.MANUALLY_ENTERED -> "Manual"
     VerificationStatus.IGNORED -> "Ignored"
 }

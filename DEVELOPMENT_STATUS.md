@@ -36,6 +36,7 @@
 | **Phase 23** | Final Review | Completed | `dev` (`b446902`) | Final audit complete; release-candidate ready for physical-device QA & permanent signing secret setup |
 | **Post-RC Update 1** | Android 13+ SMS Permission Onboarding & Restricted Settings Flow (Superseded) | Superseded | `dev` | 153/153 tests passing across 47 suites (superseded by zero-SMS `NotificationListenerService` migration) |
 | **Post-RC Update 2** | Zero-SMS Privacy-First `NotificationListenerService` Migration | Completed & Tested | `dev` | 157/157 tests passing across 47 suites; R8 APK verified zero `RECEIVE_SMS`/`READ_SMS`/`INTERNET` via `aapt2` |
+| **Post-RC Update 3** | Real-Device UI/UX Polish, Budget & Goal CRUD, Card Cleanup & INR Formatting | Completed & Tested | `dev` | 159/159 tests passing across 47 suites; 0 Kotlin warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -587,10 +588,27 @@
 
 ---
 
+## Post-RC Update 3 — Real-Device UI/UX Polish, Budget & Goal CRUD, Card Cleanup & INR Formatting
+
+**Status:** Completed & Tested on `dev`
+
+- **Compact Top App Bar & Single Status-Bar Inset:**
+  - Eliminated triple vertical overhead (~320dp) by setting `contentWindowInsets = WindowInsets(0, 0, 0, 0)` + `consumeWindowInsets(innerPadding)` on the outer `Scaffold` in `CashFlowAppNavHost`, replacing `LargeTopAppBar` with compact single-row `TopAppBar` in `FeatureShellScreen`, and removing the redundant top `header_card` banner across feature screens.
+- **Full Budget & Goal Management UI (`BudgetsAndGoalsFeature`):**
+  - Added modal bottom sheets and dialogs to create, edit, and delete overall/category budgets (period, INR limit, warning threshold) and create, edit, contribute to (custom + quick chips), and delete savings goals (target, saved, target date, notes), with direct actions in header, section headers, and empty states.
+- **Concise Copy & Consistent Spacing:**
+  - Removed verbose/AI-style copy and internal screen numbering across all screens; normalized horizontal screen margins (`16.dp`), card spacing (`12.dp`), and card padding (`16.dp`/`14.dp`).
+- **Clean Transaction & Dashboard Cards:**
+  - Removed `"Automatically categorized"` / `"Automatically categorised"` badges from all cards; cards now only surface actionable indicators (`"Needs review"`, `"Ignored"`, `"Duplicate"`, `"Excluded"`).
+- **Indian Numbering INR Formatting Everywhere:**
+  - Updated `Money.formatDisplay()` and `CurrencyFormatter.format()` to consistently apply Indian lakh/crore comma grouping (`₹500`, `₹1,250`, `₹12,500`, `₹1,00,000`, `₹12,34,567.50`, `-₹1,05,400`, `+₹2,50,000`) across Dashboard, Transactions, Subscriptions, Accounts, Insights, Charts, Budgets & Goals, Clarifications, and Notifications.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 157/157 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
+Result: **BUILD SUCCESSFUL — 159/159 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -633,21 +651,21 @@ Result: **BUILD SUCCESSFUL — 157/157 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
-| `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
+| `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 3 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
 | `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
-| `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **47 test suites** | **157** | **0** |
+| `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 5 | 0 |
+| **Total** | **47 test suites** | **159** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 157 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 159 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

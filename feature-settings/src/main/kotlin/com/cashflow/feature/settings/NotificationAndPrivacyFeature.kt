@@ -121,9 +121,7 @@ fun NotificationPreferencesScreen(
     }
 
     FeatureShellScreen(
-        title = "Notification Preferences",
-        subtitle = "Configure Smart Assistant mode and local reminder categories. All alerts remain lock-screen safe.",
-        badgeLabel = "Screen 22 • Notifications",
+        title = "Notifications",
         onBack = onBack,
     ) {
         item(key = "permission_status") {
@@ -235,7 +233,7 @@ fun NotificationPreferencesScreen(
         }
 
         item(key = "assistant_mode_header") {
-            CashFlowSectionHeader(title = "Smart Assistant Interaction Mode")
+            CashFlowSectionHeader(title = "Review alert mode")
         }
 
         item(key = "assistant_mode_card") {
@@ -474,9 +472,7 @@ fun PrivacyAndDataManagementScreen(
     }
 
     FeatureShellScreen(
-        title = "Privacy & Data Management",
-        subtitle = "100% offline architecture. Inspect local storage, manage Notification Access, purge alert snippets, or securely wipe financial data.",
-        badgeLabel = "Screen 25 • Privacy",
+        title = "Privacy & Data",
         onBack = onBack,
     ) {
         if (state.statusMessage != null) {

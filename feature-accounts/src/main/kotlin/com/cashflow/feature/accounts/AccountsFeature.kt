@@ -91,9 +91,7 @@ fun AccountManagementScreen(
     var trackIndividually by remember { mutableStateOf(true) }
 
     FeatureShellScreen(
-        title = "Account Management",
-        subtitle = "Bank-reported balance snapshots strictly separated from calculated ledger balances.",
-        badgeLabel = "${state.portfolioSummary.activeAccountCount} Active Accounts",
+        title = "Accounts",
         onBack = onBack,
     ) {
         item {
@@ -107,7 +105,7 @@ fun AccountManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Net Balance Summary (Anti-Double-Count Protected)",
+                        text = "Total balance",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -116,7 +114,7 @@ fun AccountManagementScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Text("Net Calculated", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Calculated", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
                                 text = state.portfolioSummary.netCalculatedBalance.formatDisplay(),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -125,7 +123,7 @@ fun AccountManagementScreen(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Bank-Reported Total", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Bank reported", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
                                 text = state.portfolioSummary.totalReportedBalance?.formatDisplay() ?: "—",
                                 style = MaterialTheme.typography.titleLarge,
@@ -134,18 +132,22 @@ fun AccountManagementScreen(
                             )
                         }
                     }
-                    Text(
-                        text = "Excluded transfers: ${state.portfolioSummary.excludedTransferVolume.formatDisplay()} • CC settlements: ${state.portfolioSummary.excludedCardSettlementVolume.formatDisplay()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                    if (state.portfolioSummary.excludedTransferVolume.amountMinor > 0L ||
+                        state.portfolioSummary.excludedCardSettlementVolume.amountMinor > 0L
+                    ) {
+                        Text(
+                            text = "Excluded transfers: ${state.portfolioSummary.excludedTransferVolume.formatDisplay()} • Card bills: ${state.portfolioSummary.excludedCardSettlementVolume.formatDisplay()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                 }
             }
         }
 
         item {
             Button(onClick = { showAddForm = !showAddForm }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showAddForm) "Close Add Account Form" else "+ Add Account")
+                Text(if (showAddForm) "Close" else "+ Add account")
             }
         }
 
@@ -374,9 +376,9 @@ private fun AccountCard(
 
             reconciliation?.let { rec ->
                 val pillText = when (rec.status) {
-                    ReconciliationStatus.RECONCILED -> "Reconciled (Delta ₹0.00)"
-                    ReconciliationStatus.DISCREPANCY_DETECTED -> "Discrepancy: ${rec.discrepancy?.formatDisplay()}"
-                    ReconciliationStatus.UNREPORTED -> "Awaiting bank balance SMS or manual check"
+                    ReconciliationStatus.RECONCILED -> "Reconciled"
+                    ReconciliationStatus.DISCREPANCY_DETECTED -> "Difference: ${rec.discrepancy?.formatDisplay(showPositiveSign = true)}"
+                    ReconciliationStatus.UNREPORTED -> "No bank balance yet"
                 }
                 Surface(
                     color = when (rec.status) {
@@ -424,9 +426,7 @@ fun AccountDetailScreen(
     }
 
     FeatureShellScreen(
-        title = account?.name ?: "Account Details",
-        subtitle = "Opening balance, calculated vs bank-reported reconciliation, SMS suffix matching, and ledger.",
-        badgeLabel = account?.accountType?.displayLabel() ?: "Account",
+        title = account?.name ?: "Account",
         onBack = onBack,
     ) {
         if (!state.isLoading && account == null) {
@@ -605,7 +605,14 @@ fun AccountDetailScreen(
             }
 
             items(state.transactions, key = { it.id }, contentType = { "account_transaction_row" }) { txn ->
-                val sign = if (txn.direction == TransactionDirection.CREDIT) "+" else "-"
+                val signedMinor = if (txn.direction == TransactionDirection.CREDIT) {
+                    kotlin.math.abs(txn.amountMinor)
+                } else {
+                    -kotlin.math.abs(txn.amountMinor)
+                }
+                val formattedAmount = Money(signedMinor, txn.currency).formatDisplay(
+                    showPositiveSign = txn.direction == TransactionDirection.CREDIT,
+                )
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -615,7 +622,7 @@ fun AccountDetailScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -623,7 +630,7 @@ fun AccountDetailScreen(
                             Text(txn.localDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text(
-                            text = "$sign${Money(txn.amountMinor, txn.currency).formatDisplay()}",
+                            text = formattedAmount,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )

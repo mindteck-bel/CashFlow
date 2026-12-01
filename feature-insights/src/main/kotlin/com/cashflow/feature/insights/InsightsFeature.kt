@@ -143,9 +143,7 @@ fun FinancialInsightsScreen(
     val snap = state.snapshot
 
     FeatureShellScreen(
-        title = "Financial Insights",
-        subtitle = "Deterministic local analytics derived purely from stored ledger records.",
-        badgeLabel = "${snap.startDate} -> ${snap.endDate}",
+        title = "Insights",
         onLockVault = onLockVault,
     ) {
         item(key = "period_selector") {
@@ -162,19 +160,19 @@ fun FinancialInsightsScreen(
 
         item(key = "kpi_summary") {
             CashFlowCard {
-                Text("Period Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                KpiRow("Total Income", snap.summary.grossIncome.formatDisplay())
-                KpiRow("Net Expenses", snap.summary.netExpenses.formatDisplay())
-                KpiRow("Net Savings", "${snap.summary.netCashFlow.formatDisplay()} (${snap.summary.savingsRatePercent.toPlainString()}%)")
-                KpiRow("Total Credits / Debits", "${snap.totalCredits.formatDisplay()} / ${snap.totalDebits.formatDisplay()}")
+                KpiRow("Income", snap.summary.grossIncome.formatDisplay())
+                KpiRow("Expenses", snap.summary.netExpenses.formatDisplay())
+                KpiRow("Net savings", "${snap.summary.netCashFlow.formatDisplay()} (${snap.summary.savingsRatePercent.stripTrailingZeros().toPlainString()}%)")
+                KpiRow("Credits / debits", "${snap.totalCredits.formatDisplay()} / ${snap.totalDebits.formatDisplay()}")
                 KpiRow(
-                    "Month-over-Month Expense Delta",
-                    snap.monthOverMonth.expenseDelta.formatDisplay() +
-                        (snap.monthOverMonth.expenseChangePercent?.let { " (${it.toPlainString()}%)" } ?: ""),
+                    "vs last month",
+                    snap.monthOverMonth.expenseDelta.formatDisplay(showPositiveSign = true) +
+                        (snap.monthOverMonth.expenseChangePercent?.let { " (${it.stripTrailingZeros().toPlainString()}%)" } ?: ""),
                 )
                 KpiRow(
-                    "Excluded Transfers / CC Settlements",
+                    "Excluded transfers",
                     "${snap.summary.excludedTransferVolume.formatDisplay()} / ${snap.summary.excludedCardSettlementVolume.formatDisplay()}",
                 )
             }
@@ -182,7 +180,7 @@ fun FinancialInsightsScreen(
 
         item(key = "budgets_cta") {
             CashFlowTonalButton(
-                text = "Open Budgets & Financial Goals",
+                text = "Budgets & Goals",
                 onClick = { onNavigate(CashFlowRoute.BudgetsAndGoals) },
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -190,7 +188,7 @@ fun FinancialInsightsScreen(
 
         if (snap.insights.isNotEmpty()) {
             item(key = "deterministic_insights_header", contentType = "section_header") {
-                CashFlowSectionHeader(title = "Deterministic Insights")
+                CashFlowSectionHeader(title = "Highlights")
             }
             itemsIndexed(
                 items = snap.insights,
@@ -232,7 +230,7 @@ fun FinancialInsightsScreen(
 
         item(key = "chart_income_vs_expense") {
             CashFlowCard {
-                Text("Income vs Expense", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Income vs expenses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
                 IncomeVsExpenseBarChart(points = snap.monthlyTrends)
             }
@@ -240,7 +238,7 @@ fun FinancialInsightsScreen(
 
         item(key = "chart_category_donut") {
             CashFlowCard {
-                Text("Category-Wise Spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("By category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
                 CategorySpendingDonutChart(categories = snap.categorySpending)
             }
@@ -248,7 +246,7 @@ fun FinancialInsightsScreen(
 
         item(key = "chart_monthly_trend") {
             CashFlowCard {
-                Text("Monthly Spending Trend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Monthly spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
                 MonthlySpendingTrendChart(points = snap.monthlyTrends)
             }
@@ -256,7 +254,7 @@ fun FinancialInsightsScreen(
 
         item(key = "chart_savings_trend") {
             CashFlowCard {
-                Text("Net Savings Trend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Net savings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
                 SavingsTrendChart(points = snap.monthlyTrends)
             }
@@ -266,7 +264,7 @@ fun FinancialInsightsScreen(
             item(key = "chart_subscriptions") {
                 CashFlowCard {
                     Text(
-                        text = "Subscription Breakdown (${snap.subscriptionPortfolio.monthlyNormalizedTotal.formatDisplay()}/mo)",
+                        text = "Subscriptions (${snap.subscriptionPortfolio.monthlyNormalizedTotal.formatDisplay()}/mo)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )

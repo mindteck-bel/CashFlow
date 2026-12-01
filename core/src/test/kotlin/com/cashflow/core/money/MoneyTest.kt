@@ -53,13 +53,21 @@ class MoneyTest {
     }
 
     @Test
-    fun `CurrencyFormatter formats Indian lakh and crore grouping accurately`() {
-        assertThat(CurrencyFormatter.format(Money(35_000L, CurrencyCode.INR))).isEqualTo("₹350.00")
-        assertThat(CurrencyFormatter.format(Money(12_500_050L, CurrencyCode.INR))).isEqualTo("₹1,25,000.50")
-        assertThat(CurrencyFormatter.format(Money(1_000_000_000L, CurrencyCode.INR))).isEqualTo("₹1,00,00,000.00")
-        assertThat(CurrencyFormatter.format(Money(-35_000L, CurrencyCode.INR))).isEqualTo("-₹350.00")
-        assertThat(CurrencyFormatter.format(Money(50_000L, CurrencyCode.INR), showPositiveSign = true))
-            .isEqualTo("+₹500.00")
+    fun `CurrencyFormatter and Money formatDisplay use Indian numbering for all INR amounts`() {
+        assertThat(Money.zero(CurrencyCode.INR).formatDisplay()).isEqualTo("₹0")
+        assertThat(Money.ofMajor(500, CurrencyCode.INR).formatDisplay()).isEqualTo("₹500")
+        assertThat(Money.ofMajor(1_250, CurrencyCode.INR).formatDisplay()).isEqualTo("₹1,250")
+        assertThat(Money.ofMajor(12_500, CurrencyCode.INR).formatDisplay()).isEqualTo("₹12,500")
+        assertThat(Money.ofMajor(100_000, CurrencyCode.INR).formatDisplay()).isEqualTo("₹1,00,000")
+        assertThat(Money(123_456_750L, CurrencyCode.INR).formatDisplay()).isEqualTo("₹12,34,567.50")
+        assertThat(Money(1_000_000_000L, CurrencyCode.INR).formatDisplay()).isEqualTo("₹1,00,00,000")
+        assertThat(Money(35_005L, CurrencyCode.INR).formatDisplay()).isEqualTo("₹350.05")
+        assertThat(Money(-10_540_000L, CurrencyCode.INR).formatDisplay()).isEqualTo("-₹1,05,400")
+        assertThat(Money(-12_500_050L, CurrencyCode.INR).formatDisplay()).isEqualTo("-₹1,25,000.50")
+        assertThat(Money.ofMajor(250_000, CurrencyCode.INR).formatDisplay(showPositiveSign = true))
+            .isEqualTo("+₹2,50,000")
+        assertThat(CurrencyFormatter.format(Money(35_000L, CurrencyCode.INR), trimZeroDecimals = false))
+            .isEqualTo("₹350.00")
         assertThat(CurrencyFormatter.format(Money(125_000_50L, CurrencyCode.USD))).isEqualTo("$125,000.50")
     }
 }

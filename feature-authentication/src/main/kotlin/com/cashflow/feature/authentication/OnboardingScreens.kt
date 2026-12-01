@@ -137,13 +137,13 @@ fun WelcomeOnboardingScreen(
                     Text(
                         text = "Welcome to CashFlow",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = CashFlowTheme.semanticColors.heroContent,
                     )
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
-                        text = "Private personal finance intelligence living entirely inside an encrypted vault on your device.",
+                        text = "Track expenses, budgets, and goals privately in an encrypted offline vault.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = CashFlowTheme.semanticColors.heroContentMuted,
                     )
                 }
             }
@@ -716,13 +716,13 @@ fun NotificationAccessSetupScreen(
                         )
                         Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
                         Text(
-                            text = "Private On-Device Alert Capture",
+                            text = "On-device alert capture",
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
-                        text = "Enable Notification Access so CashFlow can automatically log bank, card, UPI, and SMS transaction alerts completely offline on your device. CashFlow strictly ignores personal chat apps (WhatsApp, Telegram, Signal, Instagram), discards OTPs and promos in memory, and uses zero SMS or internet permissions.",
+                        text = "Enable Notification Access to log bank, card, UPI, and SMS alerts offline. Personal chat apps, OTPs, and promos are ignored, and no SMS or internet permissions are used.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -753,7 +753,7 @@ fun NotificationAccessSetupScreen(
                         }
                         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
                         Text(
-                            text = "CashFlow will capture allowlisted bank, UPI, and SMS transaction alerts locally inside your encrypted vault. You can customize allowed sources anytime in Settings.",
+                            text = "Allowlisted bank, UPI, and SMS alerts will be parsed locally inside your vault. Customize sources anytime in Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )

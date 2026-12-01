@@ -10,6 +10,7 @@ object CurrencyFormatter {
         money: Money,
         showPositiveSign: Boolean = false,
         includeSymbol: Boolean = true,
+        trimZeroDecimals: Boolean = true,
     ): String {
         val negative = money.amountMinor < 0L
         val absMinor = if (money.amountMinor == Long.MIN_VALUE) {
@@ -29,7 +30,7 @@ object CurrencyFormatter {
             formatStandardInteger(majorPart.toString())
         }
 
-        val numberBody = if (scale > 0) {
+        val numberBody = if (scale > 0 && (!trimZeroDecimals || minorPart != 0L)) {
             "$groupedMajor.${minorPart.toString().padStart(scale, '0')}"
         } else {
             groupedMajor

@@ -63,7 +63,7 @@ fun CashFlowCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    contentPadding: PaddingValues = PaddingValues(CashFlowTheme.spacing.lg),
+    contentPadding: PaddingValues = PaddingValues(horizontal = CashFlowTheme.spacing.lg, vertical = 14.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val border = BorderStroke(
@@ -118,7 +118,7 @@ fun CashFlowHeroCard(
                 color = semantics.heroContent.copy(alpha = 0.10f),
                 shape = shape,
             )
-            .padding(CashFlowTheme.spacing.xl),
+            .padding(CashFlowTheme.spacing.lg),
     ) {
         Column(content = content)
     }

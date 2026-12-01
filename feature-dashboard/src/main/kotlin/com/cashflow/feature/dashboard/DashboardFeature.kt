@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +65,7 @@ import javax.inject.Inject
 data class DashboardSummaryUiState(
     val snapshot: FinancialInsightsSnapshot = FinancialInsightsEngine.compute(emptyList()),
     val recentTransactions: List<FinancialTransaction> = emptyList(),
+    val categoryNamesById: Map<String, String> = emptyMap(),
     val activeAccountCount: Int = 0,
 )
 
@@ -98,6 +97,7 @@ class DashboardViewModel @Inject constructor(
         DashboardSummaryUiState(
             snapshot = snapshot,
             recentTransactions = txns.take(5),
+            categoryNamesById = categories.associate { it.id to it.name },
             activeAccountCount = accounts.count { !it.isArchived },
         )
     }.flowOn(Dispatchers.Default).stateIn(
@@ -130,32 +130,35 @@ private fun DashboardScreen(
 
     FeatureShellScreen(
         title = "CashFlow",
-        subtitle = "Offline personal finance vault. Exact decimal minor-unit ledger.",
-        badgeLabel = "Vault Active • Offline",
         onLockVault = onLockVault,
     ) {
         item(key = "hero_balance") {
             val semantics = CashFlowTheme.semanticColors
+            val savingsPct = snap.summary.savingsRatePercent.stripTrailingZeros().toPlainString()
             CashFlowHeroCard {
-                CashFlowStatusBadge(
-                    label = "Encrypted Local Ledger • ${snap.summary.savingsRatePercent.toPlainString()}% Savings Rate",
-                    containerColor = semantics.heroContent.copy(alpha = 0.14f),
-                    contentColor = semantics.heroContent,
-                    icon = Icons.Rounded.Shield,
-                )
-                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
-                Text(
-                    text = "Net Savings (${snap.monthOverMonth.currentMonth})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = semantics.heroContentMuted,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Net savings • ${snap.monthOverMonth.currentMonth}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = semantics.heroContentMuted,
+                    )
+                    CashFlowStatusBadge(
+                        label = "$savingsPct% saved",
+                        containerColor = semantics.heroContent.copy(alpha = 0.14f),
+                        contentColor = semantics.heroContent,
+                    )
+                }
                 Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
                 MoneyText(
                     money = snap.summary.netCashFlow,
                     style = MaterialTheme.typography.displayMedium,
                     colorOverride = semantics.heroContent,
                 )
-                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.lg))
+                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.lg),
@@ -203,19 +206,19 @@ private fun DashboardScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(CashFlowTheme.spacing.md),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${snap.pendingClarificationsCount} Pending Clarifications",
+                                text = "${snap.pendingClarificationsCount} need review",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                             Text(
-                                text = "Review uncategorized or low-confidence transactions",
+                                text = "Tap to categorize",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
@@ -233,14 +236,14 @@ private fun DashboardScreen(
         item(key = "weekly_and_subs") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
             ) {
                 CashFlowCard(
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate(CashFlowRoute.FinancialInsights) },
                 ) {
                     Text(
-                        "Last 7 Days Spend",
+                        "Last 7 days",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -263,14 +266,14 @@ private fun DashboardScreen(
                     onClick = { onNavigate(CashFlowRoute.SubscriptionDashboard) },
                 ) {
                     Text(
-                        "Subscriptions/mo",
+                        "Subscriptions",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        snap.subscriptionPortfolio.monthlyNormalizedTotal.formatDisplay(),
+                        "${snap.subscriptionPortfolio.monthlyNormalizedTotal.formatDisplay()}/mo",
                         style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -287,7 +290,7 @@ private fun DashboardScreen(
         if (snap.highestSpendingCategories.isNotEmpty()) {
             item(key = "top_categories_card") {
                 CashFlowCard {
-                    Text("Top Spending Categories", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Top spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(8.dp))
                     CategorySpendingDonutChart(categories = snap.highestSpendingCategories)
                 }
@@ -296,7 +299,7 @@ private fun DashboardScreen(
 
         if (snap.insights.isNotEmpty()) {
             item(key = "insights_header", contentType = "section_header") {
-                CashFlowSectionHeader(title = "Local Financial Insights")
+                CashFlowSectionHeader(title = "Highlights")
             }
             itemsIndexed(
                 items = snap.insights.take(3),
@@ -313,7 +316,7 @@ private fun DashboardScreen(
         if (snap.upcomingRecurringPayments.isNotEmpty()) {
             item(key = "upcoming_header", contentType = "section_header") {
                 CashFlowSectionHeader(
-                    title = "Upcoming Recurring Payments",
+                    title = "Upcoming bills",
                     actionLabel = "All",
                     onActionClick = { onNavigate(CashFlowRoute.SubscriptionDashboard) },
                 )
@@ -357,7 +360,7 @@ private fun DashboardScreen(
         }
 
         item(key = "quick_actions") {
-            CashFlowSectionHeader(title = "Quick Access")
+            CashFlowSectionHeader(title = "Quick access")
         }
         item(key = "shortcuts_card") {
             CashFlowCard {
@@ -382,12 +385,12 @@ private fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
                 ) {
                     CashFlowTonalButton(
-                        text = "Full Insights",
+                        text = "Insights",
                         onClick = { onNavigate(CashFlowRoute.FinancialInsights) },
                         modifier = Modifier.weight(1f),
                     )
                     CashFlowTonalButton(
-                        text = "+ Add Transaction",
+                        text = "+ Add entry",
                         onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
                         modifier = Modifier.weight(1f),
                     )
@@ -398,8 +401,8 @@ private fun DashboardScreen(
         if (state.recentTransactions.isNotEmpty()) {
             item(key = "recent_header", contentType = "section_header") {
                 CashFlowSectionHeader(
-                    title = "Recent Activity",
-                    actionLabel = "View All",
+                    title = "Recent transactions",
+                    actionLabel = "View all",
                     onActionClick = { onNavigate(CashFlowRoute.TransactionList()) },
                 )
             }
@@ -413,6 +416,12 @@ private fun DashboardScreen(
                     txn.direction == TransactionDirection.CREDIT -> MoneySentiment.INCOME
                     else -> MoneySentiment.EXPENSE
                 }
+                val signedMinor = if (txn.direction == TransactionDirection.CREDIT) {
+                    kotlin.math.abs(txn.amountMinor)
+                } else {
+                    -kotlin.math.abs(txn.amountMinor)
+                }
+                val categoryName = txn.categoryId?.let { state.categoryNamesById[it] } ?: "Uncategorized"
                 CashFlowCard(onClick = { onNavigate(CashFlowRoute.TransactionDetail(txn.id)) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -421,20 +430,22 @@ private fun DashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = txn.recipientName ?: txn.rawMerchantText ?: txn.transactionType.name,
+                                text = txn.recipientName ?: txn.rawMerchantText ?: categoryName,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = txn.localDate,
+                                text = "$categoryName • ${txn.localDate}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         MoneyText(
-                            money = Money(txn.amountMinor, txn.currency),
+                            money = Money(signedMinor, txn.currency),
                             sentiment = sentiment,
                             style = MaterialTheme.typography.titleSmall,
                         )

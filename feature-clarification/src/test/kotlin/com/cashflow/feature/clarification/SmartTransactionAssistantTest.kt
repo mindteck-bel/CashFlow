@@ -276,7 +276,7 @@ class SmartTransactionAssistantTest {
             keyguardLocked = false,
         )
         assertThat(unlockedNotif.visibility).isEqualTo(Notification.VISIBILITY_SECRET)
-        assertThat(unlockedNotif.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()).contains("350.00")
+        assertThat(unlockedNotif.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()).contains("₹350")
         assertThat(unlockedNotif.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()).contains("••••1234")
     }
 

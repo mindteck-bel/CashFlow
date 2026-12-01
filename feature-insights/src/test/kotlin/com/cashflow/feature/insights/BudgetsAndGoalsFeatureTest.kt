@@ -186,4 +186,106 @@ class BudgetsAndGoalsFeatureTest {
         useCase.deleteGoal(goal.id)
         assertThat(budgetRepo.getGoalById(goal.id)).isNull()
     }
+
+    @Test
+    fun viewModelSupportsBudgetAndGoalCreateEditContributeAndDeleteFlows(): Unit = runBlocking {
+        val budgetRepo = RoomBudgetGoalRepository { db }
+        val txnRepo = RoomTransactionRepository { db }
+        val accountRepo = RoomAccountRepository { db }
+        val categoryRepo = RoomCategoryRepository { db }
+        val useCase = BudgetsAndGoalsUseCase(budgetRepo, clock)
+        val vm = BudgetsAndGoalsViewModel(budgetRepo, txnRepo, accountRepo, categoryRepo, useCase)
+
+        try {
+            // Create budget via ViewModel
+            vm.saveBudget(
+                name = "Monthly Overall",
+                categoryId = null,
+                limitInput = "50000",
+                warningThresholdPct = 80,
+                periodType = BudgetPeriodType.MONTHLY,
+            )
+            val createdBudgetState = withTimeout(5_000) {
+                vm.uiState.first { it.summary.allBudgets.size == 1 }
+            }
+            val createdBudget = createdBudgetState.summary.allBudgets.single().budget
+            assertThat(createdBudget.name).isEqualTo("Monthly Overall")
+            assertThat(createdBudget.limitAmountMinor).isEqualTo(5_000_000L)
+
+            // Edit existing budget via ViewModel
+            vm.saveBudget(
+                name = "Monthly Cap Updated",
+                categoryId = DatabaseSeeder.CAT_FOOD_DINING,
+                limitInput = "12500.50",
+                warningThresholdPct = 90,
+                periodType = BudgetPeriodType.QUARTERLY,
+                budgetId = createdBudget.id,
+            )
+            val editedBudgetState = withTimeout(5_000) {
+                vm.uiState.first {
+                    it.summary.allBudgets.firstOrNull()?.budget?.name == "Monthly Cap Updated"
+                }
+            }
+            val editedBudget = editedBudgetState.summary.allBudgets.single().budget
+            assertThat(editedBudget.id).isEqualTo(createdBudget.id)
+            assertThat(editedBudget.limitAmountMinor).isEqualTo(1_250_050L)
+            assertThat(editedBudget.warningThresholdPct).isEqualTo(90)
+            assertThat(editedBudget.categoryId).isEqualTo(DatabaseSeeder.CAT_FOOD_DINING)
+
+            // Delete budget via ViewModel
+            vm.deleteBudget(createdBudget.id)
+            withTimeout(5_000) { vm.uiState.first { it.summary.allBudgets.isEmpty() } }
+
+            // Create goal via ViewModel
+            vm.saveGoal(
+                name = "Emergency Fund",
+                targetInput = "100000",
+                initialSavedInput = "25000",
+                targetDateLocal = LocalDate.now().plusMonths(6).toString(),
+                notes = "6 months expenses",
+            )
+            val createdGoalState = withTimeout(5_000) {
+                vm.uiState.first { it.summary.goals.size == 1 }
+            }
+            val createdGoal = createdGoalState.summary.goals.single().goal
+            assertThat(createdGoal.name).isEqualTo("Emergency Fund")
+            assertThat(createdGoal.notes).isEqualTo("6 months expenses")
+
+            // Edit goal via ViewModel
+            vm.saveGoal(
+                name = "Rainy Day Fund",
+                targetInput = "120000",
+                initialSavedInput = "30000",
+                targetDateLocal = LocalDate.now().plusMonths(8).toString(),
+                notes = "Updated target",
+                goalId = createdGoal.id,
+            )
+            val editedGoalState = withTimeout(5_000) {
+                vm.uiState.first {
+                    it.summary.goals.firstOrNull()?.goal?.name == "Rainy Day Fund"
+                }
+            }
+            val editedGoal = editedGoalState.summary.goals.single().goal
+            assertThat(editedGoal.id).isEqualTo(createdGoal.id)
+            assertThat(editedGoal.targetAmountMinor).isEqualTo(12_000_000L)
+            assertThat(editedGoal.currentAmountMinor).isEqualTo(3_000_000L)
+            assertThat(editedGoal.notes).isEqualTo("Updated target")
+
+            // Contribute to goal via ViewModel
+            vm.addContribution(createdGoal.id, "90000")
+            val completedGoalState = withTimeout(5_000) {
+                vm.uiState.first {
+                    it.summary.goals.firstOrNull()?.isCompleted == true
+                }
+            }
+            assertThat(completedGoalState.summary.goals.single().savedAmount.amountMinor).isEqualTo(12_000_000L)
+
+            // Clear status message & delete goal
+            vm.clearStatusMessage()
+            vm.deleteGoal(createdGoal.id)
+            withTimeout(5_000) { vm.uiState.first { it.summary.goals.isEmpty() } }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
 }

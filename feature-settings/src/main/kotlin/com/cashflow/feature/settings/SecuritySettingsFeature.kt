@@ -449,9 +449,7 @@ fun SecuritySettingsScreen(
     }
 
     FeatureShellScreen(
-        title = "Security Settings",
-        subtitle = "Hardware-backed PIN & biometrics, key lifecycle, integrity checks, and tamper-evident audit log.",
-        badgeLabel = "Screen 23 • Security",
+        title = "Security",
         onBack = onBack,
     ) {
         if (state.statusMessage != null) {
@@ -536,11 +534,11 @@ fun SecuritySettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Strong Biometrics (BIOMETRIC_STRONG)",
+                                text = "Strong biometrics",
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "Hardware-bound CryptoObject unlock. Automatically revoked if biometrics change.",
+                                text = "Hardware-backed unlock. Revoked if device biometrics change.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -580,11 +578,11 @@ fun SecuritySettingsScreen(
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Auto-Lock Inactivity Timeout",
+                        text = "Auto-lock timeout",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Automatically lock the vault and wipe keys from memory after idle time.",
+                        text = "Lock the vault after idle time.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

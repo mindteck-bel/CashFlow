@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -230,6 +233,8 @@ fun SmsProcessingHistoryScreen(
     val historyBySmsId = state.processingHistory.associateBy { it.smsMessageId }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             TopAppBar(
                 title = { Text("Alert Capture & Audit") },
@@ -240,7 +245,7 @@ fun SmsProcessingHistoryScreen(
                 },
                 actions = {
                     IconButton(onClick = viewModel::purgeRedactedSnippets) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Purge redacted snippets")
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear snippets")
                     }
                 },
             )
@@ -249,8 +254,11 @@ fun SmsProcessingHistoryScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = CashFlowTheme.spacing.lg),
+                .padding(padding),
+            contentPadding = PaddingValues(
+                horizontal = CashFlowTheme.spacing.screenHorizontal,
+                vertical = CashFlowTheme.spacing.md,
+            ),
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
             item(key = "notification_access_banner", contentType = "notification_access_banner") {

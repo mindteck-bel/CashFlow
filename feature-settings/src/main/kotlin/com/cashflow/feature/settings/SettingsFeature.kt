@@ -66,19 +66,19 @@ private data class SettingsLink(
 )
 
 private val financialWorkspaceLinks = listOf(
-    SettingsLink("Accounts", "Manage bank, card, cash, and UPI accounts", CashFlowRoute.AccountManagement),
-    SettingsLink("Categories", "Organize income and expense categories", CashFlowRoute.CategoryManagement),
-    SettingsLink("Merchants & Rules", "Review learned aliases and deterministic rules", CashFlowRoute.MerchantManagement),
-    SettingsLink("Budgets & Goals", "Track monthly spending caps and savings milestones", CashFlowRoute.BudgetsAndGoals),
-    SettingsLink("Alert Capture & Audit", "Notification Access, allowed bank/UPI/SMS apps, and capture log", CashFlowRoute.SmsProcessingHistory),
-    SettingsLink("Pending Clarifications", "Review transactions awaiting your input", CashFlowRoute.PendingClarifications),
+    SettingsLink("Accounts", "Bank, card, cash, and UPI accounts", CashFlowRoute.AccountManagement),
+    SettingsLink("Categories", "Income and expense categories", CashFlowRoute.CategoryManagement),
+    SettingsLink("Merchants & Rules", "Saved merchants and category rules", CashFlowRoute.MerchantManagement),
+    SettingsLink("Budgets & Goals", "Spending limits and savings targets", CashFlowRoute.BudgetsAndGoals),
+    SettingsLink("Alert Capture & Audit", "Notification Access, allowed apps, and capture log", CashFlowRoute.SmsProcessingHistory),
+    SettingsLink("Needs Review", "Transactions waiting for a category", CashFlowRoute.PendingClarifications),
 )
 
 private val securityAndPrivacyLinks = listOf(
-    SettingsLink("Notification Preferences", "Allowed capture sources, Smart Assistant mode, lock-screen redaction", CashFlowRoute.NotificationPreferences),
-    SettingsLink("Security Settings", "PIN, Strong Biometrics, inactivity timeout, key rotation, audit log", CashFlowRoute.SecuritySettings),
-    SettingsLink("Backup & Restore", "Encrypted local .cfbk backups, CSV export, monthly report", CashFlowRoute.BackupAndRestore),
-    SettingsLink("Privacy & Data Management", "Offline guarantees, Notification Access, local wipe controls", CashFlowRoute.PrivacyAndData),
+    SettingsLink("Notifications", "Capture sources, alerts, and reminders", CashFlowRoute.NotificationPreferences),
+    SettingsLink("Security", "PIN, biometrics, auto-lock, and keys", CashFlowRoute.SecuritySettings),
+    SettingsLink("Backup & Export", "Encrypted backups, CSV, and reports", CashFlowRoute.BackupAndRestore),
+    SettingsLink("Privacy & Data", "Notification Access, storage, and wipe", CashFlowRoute.PrivacyAndData),
 )
 
 fun NavGraphBuilder.settingsNavGraph(
@@ -114,19 +114,17 @@ fun SettingsHomeScreen(
 
     FeatureShellScreen(
         title = "Settings",
-        subtitle = "Zero network permissions, local encrypted storage, and full user control.",
-        badgeLabel = "Offline Vault Settings",
         onLockVault = onLockVault,
     ) {
         item(key = "vault_quick_lock") {
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Vault Session Control",
+                        text = "Vault lock",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Locking immediately zeroes active encryption keys from memory and hides financial screens.",
+                        text = "Lock now and clear active keys from memory.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -144,7 +142,7 @@ fun SettingsHomeScreen(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = null,
                         )
-                        Text(text = "  Lock Vault Now")
+                        Text(text = "  Lock vault")
                     }
                 }
             }
@@ -156,11 +154,6 @@ fun SettingsHomeScreen(
                     Text(
                         text = "Appearance",
                         style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "Choose how CashFlow adapts to light and dark environments.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
@@ -189,11 +182,11 @@ fun SettingsHomeScreen(
                             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xxs),
                         ) {
                             Text(
-                                text = "Dynamic Color (Material You)",
+                                text = "Dynamic color",
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "Match system wallpaper palette on Android 12+ instead of default Emerald & Graphite.",
+                                text = "Use wallpaper colors on Android 12+.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -208,7 +201,7 @@ fun SettingsHomeScreen(
         }
 
         item(key = "section_workspace") {
-            CashFlowSectionHeader(title = "Financial Workspace")
+            CashFlowSectionHeader(title = "Finances")
         }
 
         items(financialWorkspaceLinks.size, key = { "fin_${financialWorkspaceLinks[it].title}" }, contentType = { "settings_link_row" }) { index ->
@@ -217,7 +210,7 @@ fun SettingsHomeScreen(
         }
 
         item(key = "section_security_privacy") {
-            CashFlowSectionHeader(title = "Security, Notifications & Privacy")
+            CashFlowSectionHeader(title = "Security & privacy")
         }
 
         items(securityAndPrivacyLinks.size, key = { "sec_${securityAndPrivacyLinks[it].title}" }, contentType = { "settings_link_row" }) { index ->

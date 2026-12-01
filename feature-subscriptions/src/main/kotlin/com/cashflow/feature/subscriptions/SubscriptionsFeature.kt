@@ -87,8 +87,6 @@ fun SubscriptionDashboardScreen(
 
     FeatureShellScreen(
         title = "Subscriptions",
-        subtitle = "Deterministic recurring detection with mandatory user approval.",
-        badgeLabel = "${state.portfolioSummary.activeCount} Active",
         onLockVault = onLockVault,
     ) {
         item {
@@ -101,17 +99,12 @@ fun SubscriptionDashboardScreen(
                     modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "Active Recurring Commitment",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Text("Monthly Normalized", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Monthly", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
                                 text = state.portfolioSummary.monthlyNormalizedTotal.formatDisplay(),
                                 style = MaterialTheme.typography.headlineSmall,
@@ -120,7 +113,7 @@ fun SubscriptionDashboardScreen(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Yearly Normalized", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Yearly", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
                                 text = state.portfolioSummary.yearlyNormalizedTotal.formatDisplay(),
                                 style = MaterialTheme.typography.titleLarge,
@@ -130,7 +123,7 @@ fun SubscriptionDashboardScreen(
                         }
                     }
                     Text(
-                        text = "${state.portfolioSummary.activeCount} active • ${state.portfolioSummary.pausedCount} paused • ${state.portfolioSummary.cancelledCount} cancelled (paused & cancelled excluded)",
+                        text = "${state.portfolioSummary.activeCount} active • ${state.portfolioSummary.pausedCount} paused • ${state.portfolioSummary.cancelledCount} cancelled",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -141,13 +134,13 @@ fun SubscriptionDashboardScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(onClick = { showAddForm = !showAddForm }, modifier = Modifier.weight(1f)) {
-                    Text(if (showAddForm) "Close Form" else "+ Add Subscription")
+                    Text(if (showAddForm) "Close" else "+ Add")
                 }
                 OutlinedButton(onClick = viewModel::scanTransactions, modifier = Modifier.weight(1f)) {
-                    Text("Scan Recurring")
+                    Text("Scan")
                 }
             }
         }
@@ -445,9 +438,7 @@ fun SubscriptionDetailScreen(
     var editNotes by remember(sub?.id, sub?.updatedAtEpochMs) { mutableStateOf(sub?.notes.orEmpty()) }
 
     FeatureShellScreen(
-        title = sub?.name ?: "Subscription Details",
-        subtitle = "Schedule, reminders, status controls, and linked payment history.",
-        badgeLabel = sub?.status?.name ?: "Details",
+        title = sub?.name ?: "Subscription",
         onBack = onBack,
     ) {
         if (!state.isLoading && sub == null) {
