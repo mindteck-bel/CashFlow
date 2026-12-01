@@ -3,6 +3,7 @@ package com.cashflow.core.error
 sealed interface AppError {
     val code: String
     val userMessage: String
+    val message: String get() = userMessage
 
     data object VaultLocked : AppError {
         override val code: String = "VAULT_LOCKED"
@@ -43,6 +44,11 @@ sealed interface AppError {
         override val userMessage: String = "Local storage operation failed.",
     ) : AppError
 
+    data class NotFoundError(
+        override val code: String = "NOT_FOUND",
+        override val userMessage: String = "Requested resource was not found.",
+    ) : AppError
+
     data class DuplicateDetected(
         val existingId: String,
         override val userMessage: String = "A matching transaction already exists.",
@@ -66,6 +72,20 @@ sealed interface AppError {
         override val code: String = "UNEXPECTED_ERROR",
         override val userMessage: String = "An unexpected error occurred.",
     ) : AppError
+
+    companion object {
+        fun Security(message: String, @Suppress("UNUSED_PARAMETER") cause: Throwable? = null): AppError =
+            CryptoFailure(code = "SECURITY_ERROR", userMessage = message)
+
+        fun Storage(message: String, @Suppress("UNUSED_PARAMETER") cause: Throwable? = null): AppError =
+            StorageError(code = "STORAGE_ERROR", userMessage = message)
+
+        fun Validation(message: String): AppError =
+            ValidationError(code = "VALIDATION_ERROR", userMessage = message)
+
+        fun NotFound(message: String): AppError =
+            NotFoundError(code = "NOT_FOUND", userMessage = message)
+    }
 }
 
 sealed interface AppResult<out T> {

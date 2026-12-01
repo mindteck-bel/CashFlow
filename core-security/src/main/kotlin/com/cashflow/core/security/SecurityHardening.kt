@@ -47,6 +47,12 @@ object SensitiveLogGuard {
     }
 }
 
+/**
+ * Security event audit logger that sanitizes every `detailCode` (never storing PINs,
+ * passwords, amounts, SMS bodies, or keys), persists directly into the encrypted
+ * hash-chained `security_events` table via [SecurityEventSink] when the vault is open,
+ * and buffers events in RAM while locked for immediate flush on unlock.
+ */
 @Singleton
 class SecurityEventLoggerImpl @Inject constructor(
     private val wallClock: WallClock,
@@ -56,13 +62,20 @@ class SecurityEventLoggerImpl @Inject constructor(
     private val lock = Any()
     private val pendingEvents = ArrayDeque<SecurityEventRecord>(MAX_BUFFERED_EVENTS)
 
+    @Volatile
+    private var persistentSink: SecurityEventSink? = null
+
+    fun attachPersistentSink(sink: SecurityEventSink) {
+        persistentSink = sink
+    }
+
     override suspend fun log(
         eventType: SecurityEventType,
         severity: SecurityEventSeverity,
         actorContext: String,
         detailCode: String?,
     ) {
-        val sanitizedDetail = detailCode?.let { SensitiveRedactor.sanitize(it).take(64) }
+        val sanitizedDetail = detailCode?.let { sanitizeDetailCode(it) }
         val record = SecurityEventRecord(
             eventId = UUID.randomUUID().toString(),
             eventType = eventType,
@@ -71,19 +84,46 @@ class SecurityEventLoggerImpl @Inject constructor(
             detailCode = sanitizedDetail,
             occurredAtEpochMs = wallClock.nowEpochMs(),
         )
-        synchronized(lock) {
-            if (pendingEvents.size >= MAX_BUFFERED_EVENTS) {
-                pendingEvents.removeFirst()
+
+        val persisted = persistentSink?.let { sink ->
+            runCatching { sink.appendEvent(record) }.getOrDefault(false)
+        } ?: false
+
+        if (!persisted) {
+            synchronized(lock) {
+                if (pendingEvents.size >= MAX_BUFFERED_EVENTS) {
+                    pendingEvents.removeFirst()
+                }
+                pendingEvents.addLast(record)
             }
-            pendingEvents.addLast(record)
         }
         safeLogger.info(TAG, "SecurityEvent type=${record.eventType} severity=${record.severity}")
+    }
+
+    override suspend fun flushToPersistentSink() {
+        val sink = persistentSink ?: return
+        val snapshot = synchronized(lock) { pendingEvents.toList() }
+        if (snapshot.isEmpty()) return
+        val flushed = runCatching { sink.flushBuffered(snapshot) }.getOrDefault(false)
+        if (flushed) {
+            synchronized(lock) {
+                repeat(snapshot.size.coerceAtMost(pendingEvents.size)) {
+                    pendingEvents.removeFirst()
+                }
+            }
+        }
     }
 
     fun drainBufferedEvents(): List<SecurityEventRecord> = synchronized(lock) {
         val copy = pendingEvents.toList()
         pendingEvents.clear()
         copy
+    }
+
+    private fun sanitizeDetailCode(raw: String): String {
+        val redacted = SensitiveRedactor.sanitize(raw)
+        val allowed = redacted.replace(Regex("[^A-Za-z0-9_.: -]"), "_")
+        return allowed.take(64)
     }
 
     companion object {

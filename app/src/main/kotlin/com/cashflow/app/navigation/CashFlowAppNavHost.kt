@@ -1,35 +1,50 @@
 package com.cashflow.app.navigation
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionState
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.core.ui.navigation.TopLevelTab
 import com.cashflow.feature.accounts.accountsNavGraph
+import com.cashflow.feature.authentication.OnboardingFlowHost
+import com.cashflow.feature.authentication.ReauthenticationDialog
 import com.cashflow.feature.authentication.VaultLockScreen
 import com.cashflow.feature.authentication.authenticationNavGraph
 import com.cashflow.feature.backup.backupNavGraph
@@ -45,46 +60,74 @@ import com.cashflow.feature.transactions.transactionsNavGraph
 fun CashFlowRootApp(
     sessionState: VaultSessionState,
     onLockVault: () -> Unit,
+    onCancelReauth: () -> Unit = onLockVault,
 ) {
-    var previewingOnboarding by rememberSaveable { mutableStateOf(false) }
+    var onboardingInProgress by rememberSaveable {
+        mutableStateOf(sessionState is VaultSessionState.Uninitialized)
+    }
 
-    when (sessionState) {
-        is VaultSessionState.Uninitialized -> {
-            OnboardingShell(onExitOnboarding = { previewingOnboarding = false })
+    LaunchedEffect(sessionState) {
+        if (sessionState is VaultSessionState.Uninitialized) {
+            onboardingInProgress = true
+        } else if (sessionState is VaultSessionState.Locked) {
+            onboardingInProgress = false
         }
-        is VaultSessionState.Locked, is VaultSessionState.ReauthRequired -> {
-            if (previewingOnboarding) {
-                OnboardingShell(onExitOnboarding = { previewingOnboarding = false })
-            } else {
-                VaultLockScreen(
-                    onOpenOnboarding = { previewingOnboarding = true },
-                )
-            }
+    }
+
+    when {
+        onboardingInProgress || sessionState is VaultSessionState.Uninitialized -> {
+            OnboardingFlowHost(
+                onOnboardingCompleted = { onboardingInProgress = false },
+            )
         }
-        is VaultSessionState.Unlocked -> {
-            previewingOnboarding = false
+        sessionState is VaultSessionState.Locked -> {
+            VaultLockScreen()
+        }
+        sessionState is VaultSessionState.ReauthRequired -> {
+            PrivacyCurtainOverlay()
+            ReauthenticationDialog(
+                actionTitle = "Confirm Your Identity",
+                actionDescription = sessionState.reason,
+                onDismiss = onCancelReauth,
+                onAuthenticated = {},
+            )
+        }
+        sessionState is VaultSessionState.Unlocked -> {
             AuthenticatedAppShell(onLockVault = onLockVault)
         }
     }
 }
 
+/**
+ * Opaque background privacy curtain displayed when the Activity pauses or loses window focus,
+ * complementing `FLAG_SECURE` and `setRecentsScreenshotEnabled(false)`.
+ */
 @Composable
-private fun OnboardingShell(
-    onExitOnboarding: () -> Unit,
+fun PrivacyCurtainOverlay(
+    modifier: Modifier = Modifier,
 ) {
-    val navController = rememberNavController()
-    NavHost(
-        navController = navController,
-        startDestination = CashFlowRoute.Welcome,
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
     ) {
-        authenticationNavGraph(
-            onBack = {
-                if (!navController.popBackStack()) {
-                    onExitOnboarding()
-                }
-            },
-            onNavigate = { route -> navController.navigate(route) },
-        )
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = "CashFlow Vault Protected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(56.dp),
+            )
+            Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
+            Text(
+                text = "CashFlow Protected",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
     }
 }
 

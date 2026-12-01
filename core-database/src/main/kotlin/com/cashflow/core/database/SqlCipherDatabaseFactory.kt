@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.cashflow.core.logging.SafeLogger
 import com.cashflow.core.security.VaultKeyProvider
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.nio.charset.StandardCharsets
 import java.util.Arrays
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,9 +27,14 @@ class SqlCipherDatabaseFactory @Inject constructor(
     @Volatile
     private var nativeLoaded: Boolean = false
 
-    fun createSqlCipherOpenHelperFactory(passphrase: ByteArray): SupportSQLiteOpenHelper.Factory {
+    fun createSqlCipherOpenHelperFactory(rawDekBytes: ByteArray): SupportSQLiteOpenHelper.Factory {
         ensureSqlCipherLibraryLoaded()
-        return SupportOpenHelperFactory(passphrase.copyOf())
+        val hexPassphraseBytes = encodeHexPassphraseBytes(rawDekBytes)
+        return try {
+            SupportOpenHelperFactory(hexPassphraseBytes.copyOf())
+        } finally {
+            Arrays.fill(hexPassphraseBytes, 0.toByte())
+        }
     }
 
     fun openEncryptedDatabase(
@@ -75,6 +81,17 @@ class SqlCipherDatabaseFactory @Inject constructor(
             }
         }
 
+    fun rekeyDatabase(database: CashFlowDatabase, newRawDekBytes: ByteArray) {
+        val hexChars = encodeHexChars(newRawDekBytes)
+        try {
+            val sql = "PRAGMA rekey = '${String(hexChars)}';"
+            database.openHelper.writableDatabase.query(sql).use { it.moveToFirst() }
+            safeLogger.info(TAG, "Database rekey completed")
+        } finally {
+            Arrays.fill(hexChars, '\u0000')
+        }
+    }
+
     private fun ensureSqlCipherLibraryLoaded() {
         if (nativeLoaded) return
         synchronized(this) {
@@ -88,5 +105,25 @@ class SqlCipherDatabaseFactory @Inject constructor(
     companion object {
         private const val TAG = "CashFlowDb"
         private const val SQLCIPHER_LIB_NAME = "sqlcipher"
+        private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+
+        fun encodeHexChars(bytes: ByteArray): CharArray {
+            val out = CharArray(bytes.size * 2)
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xFF
+                out[i * 2] = HEX_DIGITS[v ushr 4]
+                out[i * 2 + 1] = HEX_DIGITS[v and 0x0F]
+            }
+            return out
+        }
+
+        fun encodeHexPassphraseBytes(bytes: ByteArray): ByteArray {
+            val chars = encodeHexChars(bytes)
+            return try {
+                String(chars).toByteArray(StandardCharsets.UTF_8)
+            } finally {
+                Arrays.fill(chars, '\u0000')
+            }
+        }
     }
 }

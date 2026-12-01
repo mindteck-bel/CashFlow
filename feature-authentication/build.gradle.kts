@@ -21,6 +21,7 @@ android {
 dependencies {
     implementation(project(":core-ui"))
     implementation(project(":core-security"))
+    implementation(libs.androidx.fragment.ktx)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)

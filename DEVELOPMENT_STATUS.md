@@ -1,0 +1,128 @@
+# CashFlow Development Status
+
+**Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
+**Last Updated:** 2026-12-01  
+**Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
+
+---
+
+## Phase Overview
+
+| Phase | Title | Status | Branch / Ref | Test Summary |
+| --- | --- | --- | --- | --- |
+| **Phase 0** | Architecture, Security & Threat Model Specification | Approved | — | Architecture, threat model, database schema, and security design signed off |
+| **Phase 1** | Multi-Module Project Foundation & Security Scaffolding | Completed & Tested | `feat/phase-1-foundation` (`6e4cbf7`, merged into `dev`) | 16/16 baseline tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 3** | Next Phase (Accounts, Ledger & Transactions Core) | Not Started | `dev` | Pending |
+
+---
+
+## Phase 0 — Architecture, Security & Design Approval
+
+**Status:** Approved
+
+- Clean-architecture multi-module layout (`:app`, `:core`, `:core-database`, `:core-security`, `:core-design-system`, `:core-ui`, and 9 feature modules) approved.
+- Strict offline-first security posture approved (zero `INTERNET` permission, SQLCipher AES-256 encrypted persistence, 4-slot DEK key hierarchy, OWASP MASVS alignment).
+
+---
+
+## Phase 1 — Multi-Module Project Foundation & Security Scaffolding
+
+**Status:** Completed & Tested (`feat/phase-1-foundation` @ `6e4cbf7`, base of `dev`)
+
+### Implemented & Verified
+- **Gradle & Module Setup (15 modules):** Gradle Wrapper (`8.11.1`), Kotlin 2.1.x, AGP 8.7.x, Hilt DI, KSP, Jetpack Compose BOM, Material 3, Room + SQLCipher (`net.zetetic:sqlcipher-android`), Argon2id (`com.lambdapioneer.argon2kt`), AndroidX Biometric.
+- **`:core` Domain Primitives:** `Money` (exact minor-unit arithmetic with currency validation), `AppResult` / `AppError`, `SafeLogger` (PII/secret redaction + release no-op), `WallClock` / `MonotonicClock`, and pure-domain `VaultContracts`.
+- **`:core-database` Schema Foundation:** `CashFlowDatabase` (Room schema v1), core entities (`AccountEntity`, `TransactionEntity`, `CategoryEntity`, `SubscriptionEntity`, `SmsInboxEntity`, `ClarificationTaskEntity`, `SecurityEventEntity`), `FoundationDaos`, `SqlCipherDatabaseFactory` (`PRAGMA` hardening callbacks, `cipher_memory_security`, `secure_delete`), and `DatabaseModule`.
+- **`:core-security` Baseline Scaffolding:** `Argon2idPasswordKdf`, `ClearableSecret` (auto-zeroing byte container), `VaultSessionManagerImpl`, `SecurityHardening`, and Hilt `SecurityModule`.
+- **`:core-design-system` & `:core-ui`:** Material 3 theme, typography, color tokens, and reusable UI scaffolds.
+- **`:app` & Manifest Security Controls:** `AndroidManifest.xml` with zero `INTERNET` permission, `allowBackup="false"`, `fullBackupContent` / `dataExtractionRules` denying all backup domains, `usesCleartextTraffic="false"`, and `ManifestSecurityVerificationTest`.
+
+---
+
+## Phase 2 — Cryptographic Vault, Authentication, Hardening & MASVS Controls
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **PIN Policy & Hash-Chained Audit Primitives (`:core`):**
+  - `PinPolicy`: enforces minimum 8 characters (up to 64-char passphrases), rejects blank values, all-identical characters, and ascending/descending numeric sequences.
+  - `SecurityAuditHashChain`: deterministic SHA-256 hash chain (`GENESIS` -> sequential rows) with `verify()` detecting payload tampering, deletion, and sequence reordering.
+  - Verified by `PinPolicyAndAuditChainTest` (2 tests).
+
+- **Cryptographic Primitives (`:core-security`):**
+  - `AesGcmCipher`: JCA `AES/GCM/NoPadding` with 256-bit keys, random 96-bit IVs, 128-bit tags, and mandatory AAD.
+  - `HkdfSha256`: RFC 5869 extract/expand with explicit intermediate byte zeroing.
+  - `RecoveryKeyCodec`: 256-bit random Recovery Key encoded in Crockford Base32 (52 data chars + 4 SHA-256 checksum chars formatted as 8 groups of 7), normalizing ambiguous characters (`0/O`, `1/I/L`), plus verification quiz group selection.
+  - `BackupKeyDerivation`: domain-separated per-backup random 256-bit `BACKUP_DEK` (never shares `DB_DEK`), Argon2id + HKDF password wrap, optional Recovery Key wrap, and header AAD binding.
+  - `IntakeDropBox` & `IntakeDropBoxQueue`: EC P-256 (`secp256r1`) ephemeral ECDH + HKDF-SHA256 + AES-256-GCM asymmetric sealed drop-box allowing background sealing while locked and unsealing only when unlocked, with atomic file enqueueing and zero-overwrite secure deletion on drain.
+  - Verified by `CryptoPrimitivesSecurityTest` (5 tests) and `Argon2idPasswordKdfTest` (2 tests).
+
+- **4-Slot Key Hierarchy, Lockout & Vault Lifecycle (`:core-security`):**
+  - `KeystoreProvider` / `AndroidKeystoreKeyManager` (StrongBox with TEE fallback for `KS_PIN_GATE`, `BIOMETRIC_STRONG` `KS_BIO_KEK` with `setInvalidatedByBiometricEnrollment(true)`, opt-in `KS_DEVCRED_KEK`, `KS_STATE_MAC` HMAC-SHA256) and `InMemoryKeystoreProvider` for deterministic unit tests.
+  - `VaultHeaderStore`: atomic temp-file + `fsync` + rename persistence of `vault_header.bin` and `rekey_journal.bin` under `noBackupFilesDir`.
+  - `BruteForceLockoutPolicy`: persisted exponential backoff (attempts 1-4: 0s; 5: 30s; 6: 2m; 7: 5m; 8: 15m; 9+: 30m), monotonic + wall-clock rollback guard, and `KS_STATE_MAC` HMAC tamper detection (30-minute protective lockout on disk tampering).
+  - `VaultManager`:
+    - Slot 1: PIN -> Argon2id -> HKDF -> AES-256-GCM inner wrap + StrongBox/TEE `KS_PIN_GATE` outer wrap.
+    - Slot 2: `BIOMETRIC_STRONG` `CryptoObject` cipher enrollment/unlock + graceful recovery from `KeyPermanentlyInvalidatedException`.
+    - Slot 3: Opt-in Device Credential slot (disabled by default; full cleanup on disable).
+    - Slot 4: Hardware-independent 256-bit Recovery Key supporting PIN reset without data loss even after complete Keystore wipe.
+    - PIN change, rollback-safe full `DB_DEK` rotation invoking `DatabaseRekeyHook`, and locked-state Intake Drop-Box sealing/draining.
+  - `VaultSessionManagerImpl`: monotonic inactivity timeout, re-authentication freshness tracking, key replacement, and memory zeroing via `ClearableSecret`.
+  - Verified by `VaultManagerMasvsSecurityTest` (6 tests) and `VaultSessionManagerTest` (2 tests).
+
+- **Platform Hardening Controls (`:core-security`):**
+  - `ClipboardSecurityGuard`: marks copied secrets with `ClipDescription.EXTRA_IS_SENSITIVE` (API 33+) and schedules 60-second auto-clear.
+  - `NotificationPrivacyHelper`: enforces `VISIBILITY_PRIVATE` with redacted `publicVersion` (or `VISIBILITY_SECRET`) and `FLAG_IMMUTABLE` pending intents.
+  - `EnvironmentIntegrityChecker`: advisory root/Magisk/test-keys/debugger detection (never silently bricks user data).
+  - `SignatureIntegrityChecker`: `GET_SIGNING_CERTIFICATES` SHA-256 verification.
+  - `IntentSecurityValidator`: allowlists `cashflow://` deep links and rejects unknown schemes, path traversal, and injection payloads.
+  - Verified by `HardeningMasvsTest` (4 tests).
+
+- **Database Audit Trail & Vault Locking Integration (`:core-database`):**
+  - `SecurityEventAuditStore`: implements `SecurityEventSink`, refuses writes while vault is locked, persists hash-chained `SecurityEventEntity` rows in Room transactions when unlocked, and verifies chain integrity against raw SQL tampering.
+  - `VaultDatabaseManager` & `SqlCipherDatabaseFactory`: enforces locked-vault refusal, closes SQLCipher DB immediately on lock, and implements `DatabaseRekeyHook` (`PRAGMA rekey`) for atomic `DB_DEK` rotation.
+  - Verified by `SecurityEventAuditPersistenceTest` (1 test) and `CashFlowDatabaseTest` (3 tests).
+
+- **Authentication UI, Onboarding & App Shell Integration (`:feature-authentication`, `:app`):**
+  - `BiometricAuthHelper`: `BiometricPrompt` + `CryptoObject` cipher binding for `BIOMETRIC_STRONG` and opt-in Device Credential.
+  - `OnboardingViewModel`, `VaultLockViewModel`, `ReauthViewModel`, `OnboardingScreens` (Welcome, Security Setup, PIN/Passphrase Creation, Biometrics/Device Credential Config, Recovery Key Display + Quiz + Acknowledgment, Environment Warning Banner), `VaultLockScreen`, `ReauthenticationDialog`, and `OnboardingFlowHost`.
+  - `CashFlowApplication`: syncs vault initialization status, attaches `SecurityEventSink`, closes DB on lock and flushes buffered security audit events on unlock, and runs advisory environment/signature checks.
+  - `MainActivity`: extends `FragmentActivity`, enforces `FLAG_SECURE` and `setRecentsScreenshotEnabled(false)` (API 33+), validates incoming intents via `IntentSecurityValidator`, and renders `PrivacyCurtainOverlay` on `onPause` / loss of window focus.
+  - `CashFlowAppNavHost`: routes root state machine (`Uninitialized` -> Onboarding, `Locked` -> Vault Lock, `ReauthRequired` -> Re-auth Dialog, `Unlocked` -> App Content) with `PrivacyCurtainOverlay`.
+  - Compiled cleanly into debug APK (`:app:assembleDebug`) and manifest/activity controls verified by `ManifestSecurityVerificationTest` (3 tests).
+
+---
+
+## Verified Automated Test Results (Latest Run on `dev`)
+
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
+Result: **BUILD SUCCESSFUL — 37/37 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+
+| Module | Test Suite | Passed | Failed |
+| --- | --- | ---: | ---: |
+| `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
+| `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
+| `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 3 | 0 |
+| `:core-database` | `com.cashflow.core.database.SecurityEventAuditPersistenceTest` | 1 | 0 |
+| `:core-security` | `com.cashflow.core.security.Argon2idPasswordKdfTest` | 2 | 0 |
+| `:core-security` | `com.cashflow.core.security.CryptoPrimitivesSecurityTest` | 5 | 0 |
+| `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
+| `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
+| `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
+| **Total** | **12 test suites** | **37** | **0** |
+
+---
+
+## Known Gaps & Device-Level Verification Deferred
+
+The following items are implemented in production code and compiled into the debug APK, but cannot be executed in headless JVM/Robolectric CI and remain to be verified on a physical Android device or emulator (`connectedDebugAndroidTest`):
+
+1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
+2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.
+3. **SQLCipher Native `.so` Encryption & `PRAGMA rekey` Runtime:** `CashFlowDatabaseTest` and `SecurityEventAuditPersistenceTest` validate Room schema, DAOs, and audit hash chaining using Robolectric's SQLite driver; native SQLCipher file encryption and `PRAGMA rekey` require Android ABI execution (`connectedDebugAndroidTest`).
+4. **`:feature-authentication` ViewModel & Compose UI Tests:** ViewModels and Compose screens compile cleanly into the debug APK, but dedicated ViewModel unit tests and Compose instrumentation tests are not yet added.
+5. **Release Signing Certificate Pinning (`SignatureIntegrityChecker`):** Release expected SHA-256 certificate digest must be populated when release signing keys are provisioned.

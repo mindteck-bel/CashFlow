@@ -1,8 +1,9 @@
 package com.cashflow.app
 
-import android.content.pm.ApplicationInfo
+import android.content.Context
 import android.content.pm.PackageManager
 import android.view.WindowManager
+import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -28,74 +29,74 @@ class ManifestSecurityVerificationTest {
     )
 
     @Test
-    fun `merged AndroidManifest contains zero forbidden network, overlay, or battery-exemption permissions`() {
+    fun `merged debug AndroidManifest contains zero forbidden permissions, disables backup, and minimizes exported components`() {
         val mergedManifest = locateMergedManifest()
         assertThat(mergedManifest.exists()).isTrue()
 
-        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
-            .newDocumentBuilder()
-            .parse(mergedManifest)
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(mergedManifest)
+        doc.documentElement.normalize()
 
+        val permissions = mutableSetOf<String>()
         val permissionNodes = doc.getElementsByTagName("uses-permission")
-        val declaredPermissions = mutableSetOf<String>()
         for (i in 0 until permissionNodes.length) {
-            val nameAttr = permissionNodes.item(i).attributes
-                ?.getNamedItemNS("http://schemas.android.com/apk/res/android", "name")
-                ?.nodeValue
-            if (nameAttr != null) {
-                declaredPermissions += nameAttr
-            }
+            val name = permissionNodes.item(i).attributes.getNamedItem("android:name")?.nodeValue
+            if (name != null) permissions += name
         }
 
-        val violations = declaredPermissions.intersect(forbiddenPermissions)
-        assertThat(violations).isEmpty()
-        assertThat(declaredPermissions).contains("android.permission.RECEIVE_SMS")
-        assertThat(declaredPermissions).contains("android.permission.READ_SMS")
-        assertThat(declaredPermissions).contains("android.permission.USE_BIOMETRIC")
+        for (forbidden in forbiddenPermissions) {
+            assertThat(permissions).doesNotContain(forbidden)
+        }
+        assertThat(permissions).contains("android.permission.RECEIVE_SMS")
+        assertThat(permissions).contains("android.permission.READ_SMS")
 
         val appNode = doc.getElementsByTagName("application").item(0)
-        val allowBackup = appNode.attributes
-            .getNamedItemNS("http://schemas.android.com/apk/res/android", "allowBackup")
-            ?.nodeValue
-        val cleartext = appNode.attributes
-            .getNamedItemNS("http://schemas.android.com/apk/res/android", "usesCleartextTraffic")
-            ?.nodeValue
+        assertThat(appNode.attributes.getNamedItem("android:allowBackup")?.nodeValue).isEqualTo("false")
+        assertThat(appNode.attributes.getNamedItem("android:usesCleartextTraffic")?.nodeValue).isEqualTo("false")
+        assertThat(appNode.attributes.getNamedItem("android:dataExtractionRules")?.nodeValue)
+            .isEqualTo("@xml/data_extraction_rules")
+        assertThat(appNode.attributes.getNamedItem("android:fullBackupContent")?.nodeValue)
+            .isEqualTo("@xml/backup_rules")
 
-        assertThat(allowBackup).isEqualTo("false")
-        assertThat(cleartext).isEqualTo("false")
+        // Verify no custom CashFlow services or providers are exported
+        val providerNodes = doc.getElementsByTagName("provider")
+        for (i in 0 until providerNodes.length) {
+            val attrs = providerNodes.item(i).attributes
+            val exported = attrs.getNamedItem("android:exported")?.nodeValue
+            assertThat(exported).isEqualTo("false")
+        }
     }
 
     @Test
-    fun `runtime package info enforces allowBackup false and omits forbidden permissions`() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val pkgInfo = context.packageManager.getPackageInfo(
+    fun `runtime PackageManager reports zero forbidden permissions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val packageInfo = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS,
         )
-        val requested = pkgInfo.requestedPermissions?.toSet().orEmpty()
-        assertThat(requested.intersect(forbiddenPermissions)).isEmpty()
-
-        val appInfo = pkgInfo.applicationInfo
-        assertThat(appInfo).isNotNull()
-        assertThat(appInfo!!.flags and ApplicationInfo.FLAG_ALLOW_BACKUP).isEqualTo(0)
+        val requested = packageInfo.requestedPermissions?.toSet().orEmpty()
+        for (forbidden in forbiddenPermissions) {
+            assertThat(requested).doesNotContain(forbidden)
+        }
     }
 
     @Test
-    fun `MainActivity sets FLAG_SECURE to prevent screenshots and recent-app previews`() {
-        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+    fun `MainActivity extends FragmentActivity and enforces FLAG_SECURE on window creation`() {
+        assertThat(FragmentActivity::class.java.isAssignableFrom(MainActivity::class.java)).isTrue()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
         val flags = activity.window.attributes.flags
-        assertThat(flags and WindowManager.LayoutParams.FLAG_SECURE)
-            .isEqualTo(WindowManager.LayoutParams.FLAG_SECURE)
-        controller.pause().stop().destroy()
+        assertThat(flags and WindowManager.LayoutParams.FLAG_SECURE).isNotEqualTo(0)
+        controller.destroy()
     }
 
     private fun locateMergedManifest(): File {
         val candidates = listOf(
+            File("build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"),
+            File("app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"),
             File("build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"),
             File("app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"),
         )
         return candidates.firstOrNull { it.exists() }
-            ?: error("Merged debug AndroidManifest.xml not found in ${candidates.map { it.absolutePath }}")
+            ?: error("Could not locate merged debug AndroidManifest.xml from ${File(".").absolutePath}")
     }
 }

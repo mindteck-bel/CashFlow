@@ -13,6 +13,7 @@ sealed interface VaultSessionState {
     data class Unlocked(
         val unlockedAtElapsedMs: Long,
         val lastActiveElapsedMs: Long,
+        val lastReauthElapsedMs: Long = unlockedAtElapsedMs,
     ) : VaultSessionState
     data class ReauthRequired(val reason: String) : VaultSessionState
 }
@@ -21,9 +22,14 @@ interface VaultSessionManager {
     val sessionState: StateFlow<VaultSessionState>
     val inactivityTimeoutSeconds: StateFlow<Long>
 
+    fun initializeFromVaultStatus(isInitialized: Boolean)
     fun markInitializedAndUnlock(dbPassphrase: ByteArray)
     fun unlock(dbPassphrase: ByteArray)
+    fun replaceActiveDbKey(newDbPassphrase: ByteArray)
     fun lock(reason: String = "MANUAL")
+    fun requestReauth(reason: String)
+    fun markReauthenticated()
+    fun isReauthFresh(maxAgeSeconds: Long = 300L): Boolean
     fun recordUserActivity()
     fun onAppBackgrounded()
     fun onAppForegrounded()
@@ -32,6 +38,14 @@ interface VaultSessionManager {
 
 interface VaultKeyProvider {
     fun copyActiveDbKeyOrNull(): ByteArray?
+}
+
+/**
+ * Implemented by :core-database so :core-security can trigger SQLCipher `PRAGMA rekey`
+ * atomically during full DB_DEK rotation without creating a circular Gradle dependency.
+ */
+fun interface DatabaseRekeyHook {
+    suspend fun rekeyActiveDatabase(newDbKeyBytes: ByteArray): AppResult<Unit>
 }
 
 data class KdfParameters(
@@ -68,16 +82,21 @@ interface PasswordKdf {
 enum class SecurityEventType {
     AUTH_SUCCESS_PIN,
     AUTH_SUCCESS_BIOMETRIC,
+    AUTH_SUCCESS_DEVICE_CREDENTIAL,
     AUTH_FAILURE_PIN,
     AUTH_LOCKOUT,
+    REAUTH_SUCCESS,
+    REAUTH_FAILURE,
     MANUAL_LOCK,
     TIMEOUT_LOCK,
     PIN_CHANGED,
     BIOMETRIC_TOGGLED,
+    DEVICE_CREDENTIAL_TOGGLED,
     RECOVERY_KEY_CREATED,
     RECOVERY_KEY_USED,
     KEY_ROTATED,
     KEY_INVALIDATED,
+    LOCKOUT_TAMPER_DETECTED,
     BACKUP_EXPORTED,
     BACKUP_RESTORED,
     CSV_EXPORTED,
@@ -101,6 +120,27 @@ data class SecurityEventRecord(
     val occurredAtEpochMs: Long,
 )
 
+data class ChainedSecurityEvent(
+    val seqId: Long,
+    val eventId: String,
+    val eventType: SecurityEventType,
+    val severity: SecurityEventSeverity,
+    val actorContext: String,
+    val detailCode: String?,
+    val prevEventHash: String,
+    val eventHash: String,
+    val occurredAtEpochMs: Long,
+)
+
+/**
+ * Implemented by :core-database to persist hash-chained security events into SQLCipher
+ * whenever the vault is open.
+ */
+interface SecurityEventSink {
+    suspend fun appendEvent(record: SecurityEventRecord): Boolean
+    suspend fun flushBuffered(records: List<SecurityEventRecord>): Boolean
+}
+
 interface SecurityEventLogger {
     suspend fun log(
         eventType: SecurityEventType,
@@ -108,4 +148,6 @@ interface SecurityEventLogger {
         actorContext: String = "FOREGROUND_UI",
         detailCode: String? = null,
     )
+
+    suspend fun flushToPersistentSink()
 }

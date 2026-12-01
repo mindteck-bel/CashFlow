@@ -28,6 +28,9 @@ interface SecurityEventDao {
     @Query("SELECT * FROM security_events ORDER BY seq_id DESC LIMIT :limit")
     fun observeRecent(limit: Int = 50): Flow<List<SecurityEventEntity>>
 
+    @Query("SELECT * FROM security_events ORDER BY seq_id ASC")
+    suspend fun getAllOrderedAsc(): List<SecurityEventEntity>
+
     @Query("SELECT * FROM security_events ORDER BY seq_id DESC LIMIT 1")
     suspend fun getLatest(): SecurityEventEntity?
 

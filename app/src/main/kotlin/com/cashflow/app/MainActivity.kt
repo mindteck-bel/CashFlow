@@ -1,43 +1,100 @@
 package com.cashflow.app
 
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cashflow.app.navigation.CashFlowRootApp
+import com.cashflow.app.navigation.PrivacyCurtainOverlay
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.logging.SafeLogger
 import com.cashflow.core.security.ActivitySecurityHardening
 import com.cashflow.core.security.VaultSessionManager
+import com.cashflow.core.security.VaultSessionState
+import com.cashflow.core.security.hardening.IntentSecurityValidator
+import com.cashflow.core.security.hardening.ValidatedAppIntent
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var vaultSessionManager: VaultSessionManager
 
+    @Inject
+    lateinit var safeLogger: SafeLogger
+
+    private var showPrivacyCurtain by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         ActivitySecurityHardening.applyWindowSecurity(this)
         super.onCreate(savedInstanceState)
+        sanitizeIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
             val sessionState by vaultSessionManager.sessionState.collectAsStateWithLifecycle()
             CashFlowTheme {
-                CashFlowRootApp(
-                    sessionState = sessionState,
-                    onLockVault = { vaultSessionManager.lock("MANUAL") },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    CashFlowRootApp(
+                        sessionState = sessionState,
+                        onLockVault = { vaultSessionManager.lock("MANUAL") },
+                        onCancelReauth = { vaultSessionManager.lock("REAUTH_CANCELLED") },
+                    )
+                    if (showPrivacyCurtain && sessionState is VaultSessionState.Unlocked) {
+                        PrivacyCurtainOverlay()
+                    }
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        sanitizeIncomingIntent(intent)
+    }
+
+    override fun onPause() {
+        showPrivacyCurtain = true
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showPrivacyCurtain = false
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        showPrivacyCurtain = !hasFocus
     }
 
     override fun onUserInteraction() {
         super.onUserInteraction()
         if (::vaultSessionManager.isInitialized) {
             vaultSessionManager.recordUserActivity()
+        }
+    }
+
+    private fun sanitizeIncomingIntent(incoming: Intent?) {
+        when (val validated = IntentSecurityValidator.validateIncomingIntent(incoming)) {
+            is ValidatedAppIntent.Rejected -> {
+                if (::safeLogger.isInitialized) {
+                    safeLogger.warn("MainActivity", "Rejected untrusted intent: ${validated.reason}")
+                }
+                setIntent(Intent(Intent.ACTION_MAIN))
+            }
+            ValidatedAppIntent.LauncherHome,
+            is ValidatedAppIntent.SafeInternalRoute,
+            -> Unit
         }
     }
 }
