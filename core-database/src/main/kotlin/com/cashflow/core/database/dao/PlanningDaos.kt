@@ -58,7 +58,7 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets WHERE id = :budgetId LIMIT 1")
     suspend fun getById(budgetId: String): BudgetEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: BudgetEntity)
 
     @Query("DELETE FROM budgets WHERE id = :budgetId")
@@ -76,7 +76,7 @@ interface FinancialGoalDao {
     @Query("SELECT * FROM financial_goals WHERE id = :goalId LIMIT 1")
     suspend fun getById(goalId: String): FinancialGoalEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(entity: FinancialGoalEntity)
 
     @Query("DELETE FROM financial_goals WHERE id = :goalId")

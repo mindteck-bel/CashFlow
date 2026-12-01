@@ -20,8 +20,8 @@
 | **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` (`d1888aa`) | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` (`57ed275`) | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 9** | Account Management | Completed & Tested | `dev` (`613c8b6`) | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 11** | Budgets and Financial Goals | Not Started | `dev` | Pending |
+| **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` (`2cfddba`) | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 12** | Encrypted Backup, Restore, and Export | Not Started | `dev` | Pending |
 
 ---
@@ -263,16 +263,35 @@
 
 ---
 
+## Phase 11 — Budgets and Financial Goals
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Pure-Kotlin Decimal-Safe Budget & Goal Calculator (`:core`):**
+  - `BudgetAndGoalCalculator`: evaluates monthly, quarterly, and yearly overall & category-specific budgets against actual period spending derived via `FinancialSummaryCalculator.summarize` (strictly excluding internal transfers, ignored entries, and tracked credit card bill settlements).
+  - Computes planned limit, actual spent, remaining amount, % used (`BigDecimal`, `HALF_EVEN`), and `BudgetHealthStatus` (`ON_TRACK`, `APPROACHING_LIMIT` at `>= warningThresholdPct`, `EXCEEDED` at `>= 100%`).
+  - Evaluates savings goals: target amount, saved amount, remaining amount, progress %, completion state, days remaining, and required monthly savings pace toward `targetDateLocal`.
+  - Verified by `BudgetAndGoalCalculatorTest` (2 pure-JVM unit tests).
+- **Budgets & Goals CRUD, Live Room Sync & UI (`:feature-insights`, `:core-database`):**
+  - Upgraded `BudgetDao.upsert` and `FinancialGoalDao.upsert` in `PlanningDaos.kt` to `@Upsert`.
+  - `BudgetsAndGoalsUseCase` & `BudgetsAndGoalsViewModel`: decimal-safe (`Money.parse`) CRUD for overall & category budgets and savings goals, quick goal contributions with automatic `ACTIVE` -> `COMPLETED` promotion on target attainment, and live reactive recomputation whenever transactions change.
+  - `BudgetsAndGoalsScreen` (Screen 21) wired into `insightsNavGraph` (accessible from Dashboard, Insights, and navigation): Material 3 Expressive budget progress cards with warning/exceeded badges, create/delete budget forms, savings goal cards with pace metrics, inline quick `+ Contribute`, and create/delete goal forms.
+  - Verified by `BudgetsAndGoalsFeatureTest` (2 Robolectric + seeded Room integration tests verifying live transaction-driven threshold transitions and savings goal contributions).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 84/84 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 88/88 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.finance.BudgetAndGoalCalculatorTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
@@ -293,12 +312,13 @@ Result: **BUILD SUCCESSFUL — 84/84 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
+| `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **28 test suites** | **84** | **0** |
+| **Total** | **30 test suites** | **88** | **0** |
 
 ---
 

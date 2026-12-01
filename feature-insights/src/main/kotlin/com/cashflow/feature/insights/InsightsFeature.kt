@@ -126,12 +126,7 @@ fun NavGraphBuilder.insightsNavGraph(
         )
     }
     composable<CashFlowRoute.BudgetsAndGoals> {
-        FeatureShellScreen(
-            title = "Budgets & Goals",
-            subtitle = "Monthly category limits, approaching-limit warnings, and savings goals calculated with exact decimal math.",
-            badgeLabel = "Screen 21 • Budgets & Goals",
-            onBack = onBack,
-        )
+        BudgetsAndGoalsScreen(onBack = onBack)
     }
 }
 
