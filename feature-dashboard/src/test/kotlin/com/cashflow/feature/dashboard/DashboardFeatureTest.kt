@@ -167,4 +167,105 @@ class DashboardFeatureTest {
             vm.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun dashboardViewModel_excludesStagingAccountAndIgnoredTxnsAndComputesPortfolioNetWorth(): Unit = runBlocking {
+        val accountRepo = RoomAccountRepository { db }
+        val categoryRepo = RoomCategoryRepository { db }
+        val txnRepo = RoomTransactionRepository { db }
+        val subRepo = RoomSubscriptionRepository { db }
+        val clarRepo = RoomClarificationRepository { db }
+
+        val today = LocalDate.now()
+        val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+        accountRepo.upsert(
+            Account(
+                id = "acc_sav",
+                name = "SBI Savings",
+                accountType = AccountType.SAVINGS,
+                openingBalanceMinor = 4_000_000L, // ₹40,000
+                currency = CurrencyCode.INR,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        accountRepo.upsert(
+            Account(
+                id = "acc_cc",
+                name = "HDFC Millennia",
+                accountType = AccountType.CREDIT_CARD,
+                openingBalanceMinor = 1_000_000L, // ₹10,000 due
+                creditLimitMinor = 5_000_000L, // ₹50,000 limit
+                currency = CurrencyCode.INR,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        accountRepo.upsert(
+            Account(
+                id = com.cashflow.core.intelligence.AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID,
+                name = "Unassigned Inbox",
+                accountType = AccountType.CUSTOM,
+                ownershipStatus = com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM,
+                currency = CurrencyCode.INR,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_staged",
+                amountMinor = 50_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = com.cashflow.core.intelligence.AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID,
+                detectedAccountHint = "Kotak ••••7744",
+                sourceType = TransactionSourceType.SMS_AUTO,
+                confidenceLevel = ConfidenceLevel.LOW,
+                confidenceScore = 40,
+                verificationStatus = VerificationStatus.PENDING_CLARIFICATION,
+                dedupFingerprint = "fp_staged",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_ignored",
+                amountMinor = 90_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_sav",
+                sourceType = TransactionSourceType.SMS_AUTO,
+                confidenceLevel = ConfidenceLevel.LOW,
+                confidenceScore = 20,
+                verificationStatus = VerificationStatus.IGNORED,
+                dedupFingerprint = "fp_ignored",
+                isExcludedFromTotals = true,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+
+        val vm = DashboardViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        try {
+            val state = withTimeout(5_000) { vm.uiState.first { it.activeAccountCount == 2 } }
+            assertThat(state.activeAccountCount).isEqualTo(2) // Excludes UNASSIGNED_SYSTEM
+            assertThat(state.snapshot.portfolio.totalAssets.amountMinor).isEqualTo(4_000_000L)
+            assertThat(state.snapshot.portfolio.totalLiabilities.amountMinor).isEqualTo(1_000_000L)
+            assertThat(state.snapshot.portfolio.netWorth.amountMinor).isEqualTo(3_000_000L)
+            assertThat(state.snapshot.portfolio.totalAvailableCreditLimit.amountMinor).isEqualTo(4_000_000L)
+            assertThat(state.snapshot.pendingAccountConfirmationsCount).isEqualTo(1)
+            assertThat(state.recentTransactions.map { it.id }).containsExactly("t_staged")
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
 }

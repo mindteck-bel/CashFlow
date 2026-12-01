@@ -1139,9 +1139,22 @@ fun AccountDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(txn.recipientName ?: txn.rawMerchantText ?: txn.transactionType.name, style = MaterialTheme.typography.titleSmall)
+                            val displayTitle = txn.matchedContactName
+                                ?: txn.counterpartyName
+                                ?: txn.recipientName
+                                ?: txn.rawMerchantText
+                                ?: txn.transactionType.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercaseChar() }
+                            val notePreview = txn.userNote?.takeIf { it.isNotBlank() }
+                                ?: txn.upiNarration?.takeIf { it.isNotBlank() }
+                            Text(displayTitle, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                CashFlowDateFormatter.formatDisplay(txn.localDate),
+                                buildString {
+                                    append(CashFlowDateFormatter.formatDisplay(txn.localDate))
+                                    if (notePreview != null) {
+                                        append(" • ")
+                                        append(notePreview)
+                                    }
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

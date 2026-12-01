@@ -45,6 +45,7 @@ import com.cashflow.core.finance.InsightsPeriod
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionQueryFilter
+import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.CategoryRepository
@@ -101,9 +102,11 @@ class DashboardViewModel @Inject constructor(
         )
         DashboardSummaryUiState(
             snapshot = snapshot,
-            recentTransactions = txns.take(5),
+            recentTransactions = txns
+                .filter { it.verificationStatus != VerificationStatus.IGNORED }
+                .take(5),
             categoryNamesById = categories.associate { it.id to it.name },
-            activeAccountCount = accounts.count { !it.isArchived },
+            activeAccountCount = snapshot.portfolio.ownedAccountCount,
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -207,13 +210,99 @@ private fun DashboardScreen(
             }
         }
 
-        if (snap.pendingClarificationsCount > 0) {
+        if (state.activeAccountCount > 0) {
+            item(key = "portfolio_net_worth") {
+                val portfolio = snap.portfolio
+                CashFlowCard(onClick = { onNavigate(CashFlowRoute.AccountManagement) }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Net worth",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = portfolio.netWorth.formatDisplay(),
+                                style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = "${state.activeAccountCount} accounts",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Assets",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = portfolio.totalAssets.formatDisplay(),
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Liabilities",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = portfolio.totalLiabilities.formatDisplay(),
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    if (portfolio.totalAvailableCreditLimit.amountMinor > 0L) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Available credit limit: ${portfolio.totalAvailableCreditLimit.formatDisplay()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (snap.pendingClarificationsCount > 0 || snap.pendingAccountConfirmationsCount > 0) {
             item(key = "pending_clarifications_banner") {
+                val targetRoute = if (snap.pendingClarificationsCount > 0) {
+                    CashFlowRoute.PendingClarifications
+                } else {
+                    CashFlowRoute.AccountManagement
+                }
+                val titleText = when {
+                    snap.pendingAccountConfirmationsCount > 0 && snap.pendingClarificationsCount > 0 ->
+                        "${snap.pendingClarificationsCount} need review • ${snap.pendingAccountConfirmationsCount} new account(s)"
+                    snap.pendingAccountConfirmationsCount > 0 ->
+                        "${snap.pendingAccountConfirmationsCount} new account(s) to confirm"
+                    else -> "${snap.pendingClarificationsCount} need review"
+                }
+                val subtitleText = if (snap.pendingAccountConfirmationsCount > 0) {
+                    "Confirm detected accounts or categorize pending entries"
+                } else {
+                    "Tap to categorize"
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
-                        .clickable { onNavigate(CashFlowRoute.PendingClarifications) },
+                        .clickable { onNavigate(targetRoute) },
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
                 ) {
@@ -226,13 +315,13 @@ private fun DashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${snap.pendingClarificationsCount} need review",
+                                text = titleText,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
                             Text(
-                                text = "Tap to categorize",
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                             )
@@ -443,15 +532,30 @@ private fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val displayTitle = txn.matchedContactName
+                                ?: txn.counterpartyName
+                                ?: txn.recipientName
+                                ?: txn.rawMerchantText
+                                ?: categoryName
+                            val notePreview = txn.userNote?.takeIf { it.isNotBlank() }
+                                ?: txn.upiNarration?.takeIf { it.isNotBlank() }
                             Text(
-                                text = txn.recipientName ?: txn.rawMerchantText ?: categoryName,
+                                text = displayTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "$categoryName • ${CashFlowDateFormatter.formatRelativeOrDisplay(txn.localDate)}",
+                                text = buildString {
+                                    append(categoryName)
+                                    append(" • ")
+                                    append(CashFlowDateFormatter.formatRelativeOrDisplay(txn.localDate))
+                                    if (notePreview != null) {
+                                        append(" • ")
+                                        append(notePreview)
+                                    }
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

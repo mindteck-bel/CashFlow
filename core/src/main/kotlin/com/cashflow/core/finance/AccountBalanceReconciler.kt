@@ -1,12 +1,14 @@
 package com.cashflow.core.finance
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.TransactionRepository
@@ -17,6 +19,20 @@ enum class ReconciliationStatus {
     DISCREPANCY_DETECTED,
     UNREPORTED,
 }
+
+/**
+ * High-level net-worth summary across active user-owned accounts (excluding archived accounts and
+ * hidden `UNASSIGNED_SYSTEM` staging accounts). Available credit limit is tracked strictly
+ * separately and is never added to cash assets or net worth.
+ */
+data class PortfolioNetWorthSummary(
+    val currency: CurrencyCode = CurrencyCode.INR,
+    val totalAssets: Money = Money.zero(currency),
+    val totalLiabilities: Money = Money.zero(currency),
+    val netWorth: Money = Money.zero(currency),
+    val totalAvailableCreditLimit: Money = Money.zero(currency),
+    val ownedAccountCount: Int = 0,
+)
 
 /**
  * Explicitly separates ledger-calculated balance from bank-reported balance and tracks
@@ -210,6 +226,61 @@ object AccountBalanceReconciler {
                 latestSnapshot = latestSnapshotsByAccount[account.id],
             )
         }
+    }
+
+    /**
+     * Aggregates Assets, Liabilities (credit card + loan dues), Net Worth (`assets - liabilities`),
+     * and Available Credit Limit across active confirmed/owned accounts in [currency].
+     * Archived and `UNASSIGNED_SYSTEM` staging accounts are strictly excluded.
+     */
+    fun summarizePortfolio(
+        accounts: Iterable<Account>,
+        transactions: Iterable<FinancialTransaction>,
+        currency: CurrencyCode = CurrencyCode.INR,
+    ): PortfolioNetWorthSummary {
+        val ownedActive = accounts.filter {
+            !it.isArchived &&
+                it.currency == currency &&
+                it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
+        }
+        val reconciliationsById = reconcileAll(ownedActive, transactions).associateBy { it.accountId }
+
+        var totalAssetsMinor = 0L
+        var totalLiabilitiesMinor = 0L
+        var totalAvailableCreditMinor = 0L
+
+        for (account in ownedActive) {
+            val rec = reconciliationsById[account.id]
+            if (isLiabilityAccount(account.accountType)) {
+                val liabilityMinor = rec?.outstandingLiability?.amountMinor
+                    ?: if (account.accountType == AccountType.CREDIT_CARD && account.creditCardOutstandingMinor != null) {
+                        account.creditCardOutstandingMinor
+                    } else {
+                        abs(minOf(0L, rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor))
+                    }
+                totalLiabilitiesMinor = Math.addExact(totalLiabilitiesMinor, liabilityMinor)
+
+                if (account.accountType == AccountType.CREDIT_CARD) {
+                    val availLimit = rec?.availableCreditLimit?.amountMinor ?: account.availableCreditLimitMinor
+                    if (availLimit != null && availLimit > 0L) {
+                        totalAvailableCreditMinor = Math.addExact(totalAvailableCreditMinor, availLimit)
+                    }
+                }
+            } else {
+                val balanceMinor = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
+                totalAssetsMinor = Math.addExact(totalAssetsMinor, balanceMinor)
+            }
+        }
+
+        val netWorthMinor = Math.subtractExact(totalAssetsMinor, totalLiabilitiesMinor)
+        return PortfolioNetWorthSummary(
+            currency = currency,
+            totalAssets = Money(totalAssetsMinor, currency),
+            totalLiabilities = Money(totalLiabilitiesMinor, currency),
+            netWorth = Money(netWorthMinor, currency),
+            totalAvailableCreditLimit = Money(totalAvailableCreditMinor, currency),
+            ownedAccountCount = ownedActive.size,
+        )
     }
 
     /**

@@ -158,6 +158,24 @@ fun FinancialInsightsScreen(
             }
         }
 
+        if (snap.portfolio.ownedAccountCount > 0) {
+            item(key = "portfolio_summary") {
+                val portfolio = snap.portfolio
+                CashFlowCard(onClick = { onNavigate(CashFlowRoute.AccountManagement) }) {
+                    Text("Net worth & balances", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KpiRow("Net worth", portfolio.netWorth.formatDisplay())
+                    KpiRow("Total assets", portfolio.totalAssets.formatDisplay())
+                    if (portfolio.totalLiabilities.amountMinor > 0L) {
+                        KpiRow("Total liabilities (cards & loans)", portfolio.totalLiabilities.formatDisplay())
+                    }
+                    if (portfolio.totalAvailableCreditLimit.amountMinor > 0L) {
+                        KpiRow("Available credit limit", portfolio.totalAvailableCreditLimit.formatDisplay())
+                    }
+                }
+            }
+        }
+
         item(key = "kpi_summary") {
             CashFlowCard {
                 Text("Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -171,10 +189,28 @@ fun FinancialInsightsScreen(
                     snap.monthOverMonth.expenseDelta.formatDisplay(showPositiveSign = true) +
                         (snap.monthOverMonth.expenseChangePercent?.let { " (${it.stripTrailingZeros().toPlainString()}%)" } ?: ""),
                 )
+                if (snap.summary.totalRefundsAndReversals.amountMinor > 0L) {
+                    KpiRow("Refunds netted", snap.summary.totalRefundsAndReversals.formatDisplay())
+                }
+                if (snap.summary.loanPrincipalRepaymentOutflow.amountMinor > 0L) {
+                    KpiRow("Loan principal repaid", snap.summary.loanPrincipalRepaymentOutflow.formatDisplay())
+                }
+                if (snap.summary.investmentOutflow.amountMinor > 0L || snap.summary.investmentInflow.amountMinor > 0L) {
+                    KpiRow(
+                        "Investments (in / out)",
+                        "${snap.summary.investmentOutflow.formatDisplay()} / ${snap.summary.investmentInflow.formatDisplay()}",
+                    )
+                }
                 KpiRow(
                     "Transfers / card bills",
                     "${snap.summary.excludedTransferVolume.formatDisplay()} / ${snap.summary.excludedCardSettlementVolume.formatDisplay()}",
                 )
+                if (snap.summary.uncategorizedTransactionCount > 0) {
+                    KpiRow(
+                        "Uncategorized spend",
+                        "${snap.summary.uncategorizedExpenseTotal.formatDisplay()} (${snap.summary.uncategorizedTransactionCount})",
+                    )
+                }
             }
         }
 

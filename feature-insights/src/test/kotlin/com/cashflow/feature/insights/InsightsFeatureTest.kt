@@ -138,4 +138,130 @@ class InsightsFeatureTest {
             vm.viewModelScope.cancel()
         }
     }
+
+    @Test
+    fun insightsViewModel_tracksPortfolioNetWorthLoanPrincipalSplitAndRefundNetting() = runBlocking {
+        val accountRepo = RoomAccountRepository { db }
+        val categoryRepo = RoomCategoryRepository { db }
+        val txnRepo = RoomTransactionRepository { db }
+        val subRepo = RoomSubscriptionRepository { db }
+        val clarRepo = RoomClarificationRepository { db }
+
+        val today = LocalDate.now()
+        val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+        accountRepo.upsert(
+            Account("acc_bank", "HDFC", AccountType.SAVINGS, openingBalanceMinor = 5_000_000L, currency = CurrencyCode.INR, createdAtEpochMs = epoch, updatedAtEpochMs = epoch),
+        )
+        accountRepo.upsert(
+            Account("acc_loan", "Car Loan", AccountType.LOAN, openingBalanceMinor = 3_000_000L, currency = CurrencyCode.INR, createdAtEpochMs = epoch, updatedAtEpochMs = epoch),
+        )
+        // ₹5,000 expense with ₹1,000 refund -> ₹4,000 net expense
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_exp",
+                amountMinor = 500_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_bank",
+                categoryId = DatabaseSeeder.CAT_SHOPPING,
+                sourceType = TransactionSourceType.MANUAL,
+                confidenceLevel = ConfidenceLevel.HIGH,
+                confidenceScore = 100,
+                verificationStatus = VerificationStatus.MANUALLY_ENTERED,
+                dedupFingerprint = "fp_exp_p6",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_ref",
+                amountMinor = 100_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.REFUND,
+                direction = TransactionDirection.CREDIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_bank",
+                categoryId = DatabaseSeeder.CAT_SHOPPING,
+                sourceType = TransactionSourceType.MANUAL,
+                confidenceLevel = ConfidenceLevel.HIGH,
+                confidenceScore = 100,
+                verificationStatus = VerificationStatus.MANUALLY_ENTERED,
+                dedupFingerprint = "fp_ref_p6",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        // ₹10,000 EMI split: ₹8,000 principal + ₹2,000 interest -> only ₹2,000 adds to expenses!
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_emi_bank",
+                amountMinor = 1_000_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EMI,
+                direction = TransactionDirection.DEBIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_bank",
+                counterpartyAccountId = "acc_loan",
+                principalMinor = 800_000L,
+                interestMinor = 200_000L,
+                categoryId = DatabaseSeeder.CAT_EMI_LOANS,
+                sourceType = TransactionSourceType.MANUAL,
+                confidenceLevel = ConfidenceLevel.HIGH,
+                confidenceScore = 100,
+                verificationStatus = VerificationStatus.MANUALLY_ENTERED,
+                dedupFingerprint = "fp_emi_bank_p6",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_emi_loan",
+                amountMinor = 1_000_000L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EMI,
+                direction = TransactionDirection.CREDIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_loan",
+                counterpartyAccountId = "acc_bank",
+                principalMinor = 800_000L,
+                interestMinor = 200_000L,
+                categoryId = DatabaseSeeder.CAT_EMI_LOANS,
+                sourceType = TransactionSourceType.MANUAL,
+                confidenceLevel = ConfidenceLevel.HIGH,
+                confidenceScore = 100,
+                verificationStatus = VerificationStatus.MANUALLY_ENTERED,
+                dedupFingerprint = "fp_emi_loan_p6",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+
+        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        try {
+            val state = withTimeout(5_000) {
+                vm.uiState.first { it.snapshot.portfolio.ownedAccountCount == 2 }
+            }
+            // Expenses: ₹5,000 + ₹2,000 interest - ₹1,000 refund = ₹6,000
+            assertThat(state.snapshot.summary.netExpenses.amountMinor).isEqualTo(600_000L)
+            assertThat(state.snapshot.summary.totalRefundsAndReversals.amountMinor).isEqualTo(100_000L)
+            assertThat(state.snapshot.summary.loanPrincipalRepaymentOutflow.amountMinor).isEqualTo(800_000L)
+            // Bank balance: ₹50,000 - ₹5,000 + ₹1,000 - ₹10,000 = ₹36,000
+            // Loan remaining principal: ₹30,000 - ₹8,000 = ₹22,000
+            // Net Worth: ₹36,000 - ₹22,000 = ₹14,000
+            assertThat(state.snapshot.portfolio.totalAssets.amountMinor).isEqualTo(3_600_000L)
+            assertThat(state.snapshot.portfolio.totalLiabilities.amountMinor).isEqualTo(2_200_000L)
+            assertThat(state.snapshot.portfolio.netWorth.amountMinor).isEqualTo(1_400_000L)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
 }

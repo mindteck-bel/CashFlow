@@ -160,4 +160,69 @@ class FinancialInsightsEngineTest {
         assertThat(yearly.summary.netExpenses.amountMinor).isEqualTo(5_500_000L)
         assertThat(yearly.monthlyTrends).hasSize(12)
     }
+
+    @Test
+    fun computesPortfolioNetWorthExcludingStagingAccountsAndCountsPendingAccountConfirmations() {
+        val savings = Account(
+            id = "acc_sav",
+            name = "HDFC Savings",
+            accountType = AccountType.SAVINGS,
+            openingBalanceMinor = 5_000_000L, // ₹50,000
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val card = Account(
+            id = "acc_cc",
+            name = "ICICI Coral",
+            accountType = AccountType.CREDIT_CARD,
+            openingBalanceMinor = 0L,
+            creditLimitMinor = 10_000_000L, // ₹1,00,000 limit
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val loan = Account(
+            id = "acc_loan",
+            name = "Home Loan",
+            accountType = AccountType.LOAN,
+            openingBalanceMinor = 2_000_000L, // ₹20,000 principal
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val staging = Account(
+            id = com.cashflow.core.intelligence.AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID,
+            name = "Unassigned Inbox",
+            accountType = AccountType.CUSTOM,
+            openingBalanceMinor = 9_999_900L, // Must NEVER affect assets or net worth
+            ownershipStatus = com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM,
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+
+        val txns = listOf(
+            // ₹5,000 spend on credit card -> CC liability ₹5,000, available credit ₹95,000
+            txn("cc_spend", "2026-12-02", 500_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = "acc_cc"),
+            // Staged transaction on hidden inbox -> counts as 1 pending account confirmation
+            txn("staged_1", "2026-12-03", 100_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = staging.id)
+                .copy(detectedAccountHint = "Axis Bank ••••9988"),
+            txn("staged_2", "2026-12-04", 200_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = staging.id)
+                .copy(detectedAccountHint = "Axis Bank ••••9988"),
+        )
+
+        val snapshot = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(savings, card, loan, staging),
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+
+        assertThat(snapshot.portfolio.ownedAccountCount).isEqualTo(3)
+        assertThat(snapshot.portfolio.totalAssets.amountMinor).isEqualTo(5_000_000L)
+        assertThat(snapshot.portfolio.totalLiabilities.amountMinor).isEqualTo(2_500_000L) // ₹5k CC + ₹20k loan
+        assertThat(snapshot.portfolio.netWorth.amountMinor).isEqualTo(2_500_000L) // ₹50k - ₹25k
+        assertThat(snapshot.portfolio.totalAvailableCreditLimit.amountMinor).isEqualTo(9_500_000L) // ₹95k separate!
+        assertThat(snapshot.pendingAccountConfirmationsCount).isEqualTo(1)
+    }
 }

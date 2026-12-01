@@ -1,8 +1,10 @@
 package com.cashflow.core.finance
 
+import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.intelligence.SubscriptionDetectionEngine
 import com.cashflow.core.intelligence.SubscriptionPortfolioSummary
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.Subscription
@@ -117,6 +119,8 @@ data class FinancialInsightsSnapshot(
     val monthOverMonth: MonthOverMonthComparison,
     val pendingClarificationsCount: Int,
     val insights: List<DeterministicInsight>,
+    val portfolio: PortfolioNetWorthSummary = PortfolioNetWorthSummary(currency = currency),
+    val pendingAccountConfirmationsCount: Int = 0,
 )
 
 /**
@@ -286,6 +290,22 @@ object FinancialInsightsEngine {
             }
             .sortedBy { it.nextDueDateLocal }
 
+        val portfolio = AccountBalanceReconciler.summarizePortfolio(
+            accounts = accounts,
+            transactions = transactions,
+            currency = currency,
+        )
+        val stagedAccountIds = accounts
+            .filter { it.ownershipStatus == AccountOwnershipStatus.UNASSIGNED_SYSTEM }
+            .map { it.id }
+            .toSet() + AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
+        val pendingAccountConfirmationsCount = transactions
+            .asSequence()
+            .filter { it.accountId in stagedAccountIds && it.verificationStatus != VerificationStatus.IGNORED }
+            .map { it.detectedAccountHint?.trim()?.lowercase()?.takeIf { h -> h.isNotEmpty() } ?: it.id }
+            .distinct()
+            .count()
+
         val deterministicInsights = buildDeterministicInsights(
             summary = currentSummary,
             categoryBreakdown = categoryBreakdown,
@@ -316,6 +336,8 @@ object FinancialInsightsEngine {
             monthOverMonth = monthOverMonth,
             pendingClarificationsCount = pendingClarificationsCount,
             insights = deterministicInsights,
+            portfolio = portfolio,
+            pendingAccountConfirmationsCount = pendingAccountConfirmationsCount,
         )
     }
 
