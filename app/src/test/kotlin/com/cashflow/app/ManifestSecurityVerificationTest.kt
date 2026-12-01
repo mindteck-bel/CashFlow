@@ -26,6 +26,7 @@ class ManifestSecurityVerificationTest {
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "android.permission.WAKE_LOCK",
+        "android.permission.FOREGROUND_SERVICE",
     )
 
     @Test
@@ -124,6 +125,35 @@ class ManifestSecurityVerificationTest {
         val flags = activity.window.attributes.flags
         assertThat(flags and WindowManager.LayoutParams.FLAG_SECURE).isNotEqualTo(0)
         controller.destroy()
+    }
+
+    @Test
+    fun `backup_rules, data_extraction_rules, and proguard-rules enforce full exclusion and log stripping`() {
+        val appRoot = locateAppModuleRoot()
+
+        val backupRules = File(appRoot, "src/main/res/xml/backup_rules.xml").readText()
+        assertThat(backupRules).contains("<exclude domain=\"root\" path=\".\"")
+        assertThat(backupRules).contains("<exclude domain=\"database\" path=\".\"")
+        assertThat(backupRules).contains("<exclude domain=\"sharedpref\" path=\".\"")
+        assertThat(backupRules).contains("<exclude domain=\"file\" path=\".\"")
+
+        val dataExtraction = File(appRoot, "src/main/res/xml/data_extraction_rules.xml").readText()
+        assertThat(dataExtraction).contains("<cloud-backup>")
+        assertThat(dataExtraction).contains("<device-transfer>")
+        assertThat(dataExtraction).contains("<exclude domain=\"database\" path=\".\"")
+        assertThat(dataExtraction).contains("<exclude domain=\"sharedpref\" path=\".\"")
+
+        val proguard = File(appRoot, "proguard-rules.pro").readText()
+        assertThat(proguard).contains("-assumenosideeffects class android.util.Log")
+        assertThat(proguard).contains("-assumenosideeffects class kotlin.io.ConsoleKt")
+        assertThat(proguard).contains("net.zetetic.database.sqlcipher.**")
+        assertThat(proguard).contains("org.bouncycastle.crypto.generators.Argon2BytesGenerator")
+    }
+
+    private fun locateAppModuleRoot(): File {
+        val candidates = listOf(File("."), File("app"))
+        return candidates.firstOrNull { File(it, "proguard-rules.pro").exists() }
+            ?: error("Could not locate :app module root from ${File(".").absolutePath}")
     }
 
     private fun locateMergedManifest(): File {

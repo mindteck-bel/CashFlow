@@ -16,7 +16,10 @@ data class WrappedBackupKeySlots(
     val passwordWrappedDek: AesGcmEnvelope,
     val recoverySalt: ByteArray?,
     val recoveryWrappedDek: AesGcmEnvelope?,
-)
+) {
+    override fun toString(): String =
+        "WrappedBackupKeySlots(hasRecoverySlot=${recoveryWrappedDek != null}, slots=[REDACTED])"
+}
 
 /**
  * Strictly domain-separated per-backup key hierarchy.

@@ -64,8 +64,14 @@ class MainActivity : FragmentActivity() {
                         sessionState = sessionState,
                         pendingDeepLink = pendingDeepLinkRoute,
                         onConsumeDeepLink = { pendingDeepLinkRoute = null },
-                        onLockVault = { vaultSessionManager.lock("MANUAL") },
-                        onCancelReauth = { vaultSessionManager.lock("REAUTH_CANCELLED") },
+                        onLockVault = {
+                            pendingDeepLinkRoute = null
+                            vaultSessionManager.lock("MANUAL")
+                        },
+                        onCancelReauth = {
+                            pendingDeepLinkRoute = null
+                            vaultSessionManager.lock("REAUTH_CANCELLED")
+                        },
                     )
                     if (showPrivacyCurtain && sessionState is VaultSessionState.Unlocked) {
                         PrivacyCurtainOverlay()

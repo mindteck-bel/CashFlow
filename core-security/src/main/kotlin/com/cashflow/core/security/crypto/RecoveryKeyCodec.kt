@@ -42,6 +42,9 @@ object RecoveryKeyCodec {
         fun wipeRawBytes() {
             Arrays.fill(rawKeyBytes, 0.toByte())
         }
+
+        override fun toString(): String =
+            "GeneratedRecoveryKey(groupCount=${groups.size}, secret=[REDACTED])"
     }
 
     fun generate(): GeneratedRecoveryKey {

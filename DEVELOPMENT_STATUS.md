@@ -365,15 +365,47 @@
 
 ---
 
+## Phase 17 — Security Audit & Hardening (OWASP MASVS)
+
+**Status:** Completed & Tested on `dev`
+
+### Adversarial OWASP MASVS Audit Findings & Fixes Implemented
+1. **Authentication, Brute-Force Lockout & Session Locking (`MASVS-AUTH`):**
+   - **Fixed brute-force lockout bypass in `VaultManager.changePin()` and `VaultManager.rotateDatabaseKey()`:** Both methods previously unwrapped `currentPin` without checking `BruteForceLockoutPolicy.evaluate()` or recording failed attempts via `recordFailure()`. Both now enforce unlocked-vault guards, exponential backoff lockout, failure persistence, and tamper audit logging.
+   - **Fixed tamper-lockout bypass in `unlockWithBiometric()` & `unlockWithDeviceCredential()`:** Both now evaluate persisted `lockoutState` HMAC integrity before unwrapping and refuse unlock with `LOCKOUT_TAMPER_DETECTED` if disk tampering occurred. `verifyPinForReauth()` now also logs `LOCKOUT_TAMPER_DETECTED` and resets lockout state on successful re-auth.
+   - **Fixed locked-vault security mutation gaps:** `VaultManager.disableBiometric()`, `disableDeviceCredential()`, `updateInactivityTimeout()`, and `changePin()` now strictly require an unlocked vault; `SecuritySettingsViewModel.setBiometricEnabled()` and `setDeviceCredentialEnabled()` now enforce fresh re-authentication (`isReauthFresh()`).
+   - **Fixed monotonic clock rollback fail-open in `VaultSessionManagerImpl`:** `isReauthFresh()` now returns `false` on backward clock deltas instead of `coerceAtLeast(0L)`, and `recordUserActivity()` / `onAppForegrounded()` fail closed by locking immediately (`CLOCK_ANOMALY`).
+   - **Synced inactivity timeout on Recovery Key reset:** `resetPinWithRecoveryKey()` now applies `header.inactivityTimeoutSeconds` to `VaultSessionManager` upon unlock.
+2. **Cryptography, Key Storage & Memory Hygiene (`MASVS-CRYPTO`, `MASVS-STORAGE`):**
+   - **Fixed unzeroed `DB_DEK` heap leaks:** `VaultManager.prepareBiometricEnrollmentCipher()` and `prepareDeviceCredentialEnrollmentCipher()` previously discarded copied `DB_DEK` bytes without zeroing; replaced with `isVaultUnlocked()` wiping the temporary copy immediately. `rotateDatabaseKey()` and `regenerateRecoveryKey()` now guarantee `pinCopy` and `generated.rawKeyBytes` zeroization on all failure/early-return paths.
+   - **Hardened `SqlCipherDatabaseFactory`:** Added strict 32-byte `DB_DEK` validation on both database open and `PRAGMA rekey`, and eliminated intermediate JVM `String` allocations in `encodeHexPassphraseBytes()` by encoding directly into ASCII hex `ByteArray`.
+   - **Added `KdfParameters` upper bounds (Backup DoS protection):** Enforced maximum Argon2id bounds (`256 MiB`, `20` iterations, `8` threads, `128` output bytes) alongside minimum thresholds so untrusted `.cfbk` files cannot trigger OOM or CPU freeze attacks on restore.
+   - **Enforced `0600` file permissions & temp hygiene:** `VaultHeaderStore` (`vault_header.bin` and `rekey_journal.bin`) and `IntakeDropBoxQueue` (`.enc` payloads) enforce owner-only readable/writable/non-executable permissions, zero serialized header buffers after writing, and delete `.tmp` files on error.
+   - **Zeroed SMS intake plaintext buffers:** `SmsBroadcastReceiver.handleCandidates()` now zeroes `payloadBytes` immediately after sealing into `IntakeDropBoxQueue`.
+3. **Sensitive Data Leakage Prevention (`MASVS-STORAGE`, `MASVS-CODE`):**
+   - **Redacted secret-bearing `toString()` implementations:** Overrode `toString()` on `VaultCreationResult`, `RecoveryKeyCodec.GeneratedRecoveryKey`, `IntakeKeyPairMaterial`, `WrappedBackupKeySlots`, `VaultHeader`, `PinWrappedSlot`, `KeystoreWrappedSlot`, `RecoveryWrappedSlot`, and `SealedSmsPayload` so raw secrets/keys/SMS bodies never leak if interpolated.
+   - **Automatic sensitive clipboard wipe on vault lock:** `CashFlowApplication` now invokes `ClipboardSecurityGuard.clearSensitiveClipboardNow()` whenever the vault transitions to `Locked` or `Uninitialized`.
+   - **Deep-link replay hardening:** `MainActivity` clears `pendingDeepLinkRoute` on manual lock or cancelled re-auth.
+   - **Confirmed zero production `android.util.Log` / `println` / `printStackTrace` leaks** (debug logging strictly isolated behind `SafeLogger` / `SensitiveRedactor` and `NoOpSafeLogger` in release builds).
+4. **Manifest, Permissions, Dependencies & Release Hardening (`MASVS-PLATFORM`, `MASVS-RESILIENCE`):**
+   - **Removed transitive `FOREGROUND_SERVICE` permission:** Audit of the merged APK manifest revealed `androidx.work:work-runtime` transitively injecting `android.permission.FOREGROUND_SERVICE`; explicitly stripped via `tools:node="remove"` in `app/src/main/AndroidManifest.xml` and added to `ManifestSecurityVerificationTest` forbidden permissions.
+   - **Verified merged Release `AndroidManifest.xml`:** Confirmed zero forbidden permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `AD_ID`, `SYSTEM_ALERT_WINDOW`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `WAKE_LOCK`, `FOREGROUND_SERVICE`), `allowBackup="false"`, `usesCleartextTraffic="false"`, zero `android:debuggable`, zero `PreviewActivity`, strict `BROADCAST_SMS` protection on `SmsBroadcastReceiver`, `exported="false"` on `ClarificationActionReceiver` and `InitializationProvider`, and non-`BROWSABLE` `cashflow://clarification` intent filter.
+   - **Audited `releaseRuntimeClasspath` dependencies:** Verified zero network, HTTP, analytics, cloud, Firebase, Play Services, Crashlytics, or tracking SDKs in resolved release runtime dependencies.
+   - **Hardened `app/proguard-rules.pro`:** Added `kotlin.io.ConsoleKt` (`print`/`println`) stripping alongside `android.util.Log` stripping, plus explicit R8 keep rules for BouncyCastle Argon2id, SQLCipher JNI, Room databases, Hilt `CoroutineWorker`s, and `kotlinx.serialization`.
+5. **Security Regression Tests Added:**
+   - `:core-security` `Phase17SecurityHardeningRegressionTest` (6 tests), `:app` `ManifestSecurityVerificationTest` (+1 test + `FOREGROUND_SERVICE` ban), `:core-database` `CashFlowDatabaseTest` (+1 test), and `:feature-settings` `SettingsFeatureTest` (+1 test).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 111/111 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 120/120 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.CashFlowEndToEndLifecycleTest` | 2 | 0 |
-| `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
+| `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 4 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
@@ -388,13 +420,14 @@ Result: **BUILD SUCCESSFUL — 111/111 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
-| `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 3 | 0 |
+| `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
 | `:core-database` | `com.cashflow.core.database.SecurityEventAuditPersistenceTest` | 1 | 0 |
 | `:core-security` | `com.cashflow.core.security.Argon2idPasswordKdfTest` | 2 | 0 |
 | `:core-security` | `com.cashflow.core.security.CryptoPrimitivesSecurityTest` | 5 | 0 |
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
+| `:core-security` | `com.cashflow.core.security.Phase17SecurityHardeningRegressionTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
@@ -404,18 +437,18 @@ Result: **BUILD SUCCESSFUL — 111/111 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
-| `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 3 | 0 |
+| `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **37 test suites** | **111** | **0** |
+| **Total** | **38 test suites** | **120** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 111 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 120 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

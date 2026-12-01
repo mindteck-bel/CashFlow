@@ -198,6 +198,12 @@ class SecuritySettingsViewModel @Inject constructor(
     }
 
     fun setBiometricEnabled(enabled: Boolean, activity: FragmentActivity?) {
+        if (!vaultSessionManager.isReauthFresh()) {
+            _uiState.update {
+                it.copy(errorMessage = "Verify your identity first before changing biometric unlock settings.")
+            }
+            return
+        }
         if (!enabled) {
             viewModelScope.launch {
                 val res = withContext(dispatchers.io) { vaultManager.disableBiometric() }
@@ -266,6 +272,12 @@ class SecuritySettingsViewModel @Inject constructor(
     }
 
     fun setDeviceCredentialEnabled(enabled: Boolean, activity: FragmentActivity?) {
+        if (!vaultSessionManager.isReauthFresh()) {
+            _uiState.update {
+                it.copy(errorMessage = "Verify your identity first before changing device credential settings.")
+            }
+            return
+        }
         if (!enabled) {
             viewModelScope.launch {
                 val res = withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }

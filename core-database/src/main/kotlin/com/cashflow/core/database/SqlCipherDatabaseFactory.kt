@@ -29,6 +29,9 @@ class SqlCipherDatabaseFactory @Inject constructor(
     private var nativeLoaded: Boolean = false
 
     fun createSqlCipherOpenHelperFactory(rawDekBytes: ByteArray): SupportSQLiteOpenHelper.Factory {
+        require(rawDekBytes.size == REQUIRED_DEK_BYTES) {
+            "SQLCipher DB_DEK must be exactly $REQUIRED_DEK_BYTES bytes"
+        }
         ensureSqlCipherLibraryLoaded()
         val hexPassphraseBytes = encodeHexPassphraseBytes(rawDekBytes)
         return try {
@@ -84,6 +87,9 @@ class SqlCipherDatabaseFactory @Inject constructor(
         }
 
     fun rekeyDatabase(database: CashFlowDatabase, newRawDekBytes: ByteArray) {
+        require(newRawDekBytes.size == REQUIRED_DEK_BYTES) {
+            "SQLCipher rekey DB_DEK must be exactly $REQUIRED_DEK_BYTES bytes"
+        }
         val hexChars = encodeHexChars(newRawDekBytes)
         try {
             val sql = "PRAGMA rekey = '${String(hexChars)}';"
@@ -107,7 +113,9 @@ class SqlCipherDatabaseFactory @Inject constructor(
     companion object {
         private const val TAG = "CashFlowDb"
         private const val SQLCIPHER_LIB_NAME = "sqlcipher"
+        const val REQUIRED_DEK_BYTES = 32
         private val HEX_DIGITS = "0123456789abcdef".toCharArray()
+        private val HEX_ASCII_BYTES = "0123456789abcdef".toByteArray(StandardCharsets.US_ASCII)
 
         fun encodeHexChars(bytes: ByteArray): CharArray {
             val out = CharArray(bytes.size * 2)
@@ -120,12 +128,13 @@ class SqlCipherDatabaseFactory @Inject constructor(
         }
 
         fun encodeHexPassphraseBytes(bytes: ByteArray): ByteArray {
-            val chars = encodeHexChars(bytes)
-            return try {
-                String(chars).toByteArray(StandardCharsets.UTF_8)
-            } finally {
-                Arrays.fill(chars, '\u0000')
+            val out = ByteArray(bytes.size * 2)
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xFF
+                out[i * 2] = HEX_ASCII_BYTES[v ushr 4]
+                out[i * 2 + 1] = HEX_ASCII_BYTES[v and 0x0F]
             }
+            return out
         }
     }
 }

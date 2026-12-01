@@ -40,14 +40,20 @@ data class PinWrappedSlot(
     val innerBlob: WrappedBlob? = null,
     val outerBlob: WrappedBlob? = null,
     val hardwareBackedOuterWrap: Boolean = true,
-)
+) {
+    override fun toString(): String =
+        "PinWrappedSlot(hardwareBackedOuterWrap=$hardwareBackedOuterWrap, material=[REDACTED])"
+}
 
 @Serializable
 data class KeystoreWrappedSlot(
     val ivBase64: String,
     val ciphertextBase64: String,
     val enrolledAtEpochMs: Long,
-)
+) {
+    override fun toString(): String =
+        "KeystoreWrappedSlot(enrolledAtEpochMs=$enrolledAtEpochMs, material=[REDACTED])"
+}
 
 @Serializable
 data class RecoveryWrappedSlot(
@@ -55,7 +61,10 @@ data class RecoveryWrappedSlot(
     val ivBase64: String,
     val ciphertextBase64: String,
     val createdAtEpochMs: Long,
-)
+) {
+    override fun toString(): String =
+        "RecoveryWrappedSlot(createdAtEpochMs=$createdAtEpochMs, material=[REDACTED])"
+}
 
 @Serializable
 data class PersistedLockoutState(
@@ -86,6 +95,9 @@ data class VaultHeader(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {
+    override fun toString(): String =
+        "VaultHeader(formatVersion=$formatVersion, keyVersion=$keyVersion, biometric=${biometricSlot != null}, deviceCredential=${deviceCredentialSlot != null}, slots=[REDACTED])"
+
     companion object {
         const val CURRENT_FORMAT_VERSION = 1
     }

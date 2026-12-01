@@ -116,7 +116,11 @@ class VaultSessionManagerImpl @Inject constructor(
     @Synchronized
     override fun isReauthFresh(maxAgeSeconds: Long): Boolean {
         val current = _sessionState.value as? VaultSessionState.Unlocked ?: return false
-        val ageMs = (monotonicClock.elapsedRealtimeMs() - current.lastReauthElapsedMs).coerceAtLeast(0L)
+        val now = monotonicClock.elapsedRealtimeMs()
+        if (now < current.lastReauthElapsedMs) {
+            return false
+        }
+        val ageMs = now - current.lastReauthElapsedMs
         return ageMs <= maxAgeSeconds * 1_000L
     }
 
@@ -125,6 +129,10 @@ class VaultSessionManagerImpl @Inject constructor(
         val current = _sessionState.value
         if (current is VaultSessionState.Unlocked) {
             val now = monotonicClock.elapsedRealtimeMs()
+            if (now < current.lastActiveElapsedMs) {
+                lock(reason = "CLOCK_ANOMALY")
+                return
+            }
             val timeoutSeconds = _inactivityTimeoutSeconds.value
             if (timeoutSeconds > 0L && (now - current.lastActiveElapsedMs) / 1_000L >= timeoutSeconds) {
                 lock(reason = "INACTIVITY_TIMEOUT")
@@ -152,7 +160,12 @@ class VaultSessionManagerImpl @Inject constructor(
     override fun onAppForegrounded() {
         val bgAt = backgroundedAtElapsedMs ?: return
         backgroundedAtElapsedMs = null
-        val elapsedSeconds = (monotonicClock.elapsedRealtimeMs() - bgAt) / 1_000L
+        val now = monotonicClock.elapsedRealtimeMs()
+        if (now < bgAt) {
+            lock(reason = "CLOCK_ANOMALY")
+            return
+        }
+        val elapsedSeconds = (now - bgAt) / 1_000L
         if (elapsedSeconds >= _inactivityTimeoutSeconds.value) {
             lock(reason = "INACTIVITY_TIMEOUT")
         } else {

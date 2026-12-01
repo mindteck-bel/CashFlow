@@ -100,4 +100,17 @@ class CashFlowDatabaseTest {
         assertThat(converters.toCurrencyCode(converters.fromCurrencyCode(CurrencyCode.INR)))
             .isEqualTo(CurrencyCode.INR)
     }
+
+    @Test
+    fun `SqlCipherDatabaseFactory encodes hex passphrase directly and rejects non-32-byte keys`() {
+        val dek = ByteArray(32) { i -> (i * 7).toByte() }
+        val chars = SqlCipherDatabaseFactory.encodeHexChars(dek)
+        val bytes = SqlCipherDatabaseFactory.encodeHexPassphraseBytes(dek)
+        assertThat(bytes).hasLength(64)
+        assertThat(String(bytes, Charsets.US_ASCII)).isEqualTo(String(chars))
+
+        val factory = SqlCipherDatabaseFactory(NoOpSafeLogger)
+        assertThat(runCatching { factory.createSqlCipherOpenHelperFactory(ByteArray(16)) }.isFailure).isTrue()
+        assertThat(runCatching { factory.rekeyDatabase(database, ByteArray(16)) }.isFailure).isTrue()
+    }
 }

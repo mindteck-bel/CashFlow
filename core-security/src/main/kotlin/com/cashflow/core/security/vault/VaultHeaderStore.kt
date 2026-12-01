@@ -39,20 +39,18 @@ class VaultHeaderStore(
     }
 
     fun writeAtomic(header: VaultHeader): AppResult<Unit> {
+        val tmpFile = File(vaultDir, "$HEADER_FILENAME.tmp")
+        var bytes: ByteArray? = null
         return try {
             if (!vaultDir.exists()) {
                 vaultDir.mkdirs()
             }
-            val tmpFile = File(vaultDir, "$HEADER_FILENAME.tmp")
-            val bytes = json.encodeToString(header).toByteArray(StandardCharsets.UTF_8)
+            bytes = json.encodeToString(header).toByteArray(StandardCharsets.UTF_8)
             FileOutputStream(tmpFile).use { fos ->
                 fos.write(bytes)
                 fos.fd.sync()
             }
-            tmpFile.setReadable(false, false)
-            tmpFile.setReadable(true, true)
-            tmpFile.setWritable(false, false)
-            tmpFile.setWritable(true, true)
+            enforceOwnerOnlyPermissions(tmpFile)
             if (!tmpFile.renameTo(headerFile)) {
                 // Fallback for filesystems where renameTo does not overwrite existing target
                 headerFile.delete()
@@ -61,9 +59,13 @@ class VaultHeaderStore(
                     return AppResult.Failure(AppError.Storage("Atomic rename failed for vault header"))
                 }
             }
+            enforceOwnerOnlyPermissions(headerFile)
             AppResult.Success(Unit)
         } catch (t: Throwable) {
+            runCatching { if (tmpFile.exists()) tmpFile.delete() }
             AppResult.Failure(AppError.Storage("Failed to persist vault header", t))
+        } finally {
+            bytes?.let { java.util.Arrays.fill(it, 0.toByte()) }
         }
     }
 
@@ -73,9 +75,18 @@ class VaultHeaderStore(
             fos.write("REKEY_IN_PROGRESS:$targetKeyVersion".toByteArray(StandardCharsets.UTF_8))
             fos.fd.sync()
         }
+        enforceOwnerOnlyPermissions(rekeyJournalFile)
         AppResult.Success(Unit)
     } catch (t: Throwable) {
         AppResult.Failure(AppError.Storage("Failed to write rekey journal", t))
+    }
+
+    private fun enforceOwnerOnlyPermissions(file: File) {
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(false, false)
+        file.setWritable(true, true)
+        file.setExecutable(false, false)
     }
 
     fun clearRekeyJournal() {

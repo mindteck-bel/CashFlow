@@ -357,6 +357,41 @@ class SettingsFeatureTest {
             }
         }
 
+    @Test
+    fun `SecuritySettingsViewModel blocks biometric and device credential changes when reauth is stale`() =
+        runBlocking {
+            vaultManager.createVault("84261953".toCharArray()) as AppResult.Success
+            val probe = object : EnvironmentProbe {
+                override fun fileExists(path: String): Boolean = false
+                override fun isPathWritable(path: String): Boolean = false
+                override fun buildTags(): String = "release-keys"
+                override fun isDebuggerConnected(): Boolean = false
+            }
+            val vm = SecuritySettingsViewModel(
+                vaultManager = vaultManager,
+                vaultSessionManager = sessionManager,
+                databaseRekeyHook = DatabaseRekeyHook { AppResult.Success(Unit) },
+                integrityChecker = EnvironmentIntegrityChecker(probe, ignoreDebuggerInDebugBuild = true),
+                securityAuditReader = auditStore,
+                biometricAuthHelper = BiometricAuthHelper(context),
+                dispatchers = testDispatchers,
+            )
+            try {
+                waitUntil { !vm.uiState.value.isLoading && vm.uiState.value.vaultStatus.isInitialized }
+
+                // Expire 5-minute re-auth window
+                nowElapsedMs += 310_000L
+
+                vm.setBiometricEnabled(enabled = false, activity = null)
+                assertThat(vm.uiState.value.errorMessage).contains("Verify your identity")
+
+                vm.setDeviceCredentialEnabled(enabled = true, activity = null)
+                assertThat(vm.uiState.value.errorMessage).contains("Verify your identity")
+            } finally {
+                vm.viewModelScope.cancel()
+            }
+        }
+
     private suspend fun waitUntil(predicate: () -> Boolean) {
         withTimeout(5_000L) {
             while (!predicate()) {

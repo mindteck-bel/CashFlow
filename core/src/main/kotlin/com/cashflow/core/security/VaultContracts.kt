@@ -55,17 +55,32 @@ data class KdfParameters(
     val outputLengthBytes: Int = DEFAULT_OUTPUT_BYTES,
 ) {
     init {
-        require(memoryKiB >= MIN_MEMORY_KIB) { "memoryKiB must be >= $MIN_MEMORY_KIB" }
-        require(iterations >= 2) { "iterations must be >= 2" }
-        require(parallelism >= 1) { "parallelism must be >= 1" }
-        require(outputLengthBytes >= 32) { "outputLengthBytes must be >= 32" }
+        require(memoryKiB in MIN_MEMORY_KIB..MAX_MEMORY_KIB) {
+            "memoryKiB must be within $MIN_MEMORY_KIB..$MAX_MEMORY_KIB"
+        }
+        require(iterations in MIN_ITERATIONS..MAX_ITERATIONS) {
+            "iterations must be within $MIN_ITERATIONS..$MAX_ITERATIONS"
+        }
+        require(parallelism in MIN_PARALLELISM..MAX_PARALLELISM) {
+            "parallelism must be within $MIN_PARALLELISM..$MAX_PARALLELISM"
+        }
+        require(outputLengthBytes in MIN_OUTPUT_BYTES..MAX_OUTPUT_BYTES) {
+            "outputLengthBytes must be within $MIN_OUTPUT_BYTES..$MAX_OUTPUT_BYTES"
+        }
     }
 
     companion object {
         const val MIN_MEMORY_KIB = 8 * 1024
+        const val MAX_MEMORY_KIB = 256 * 1024
         const val DEFAULT_MEMORY_KIB = 48 * 1024
+        const val MIN_ITERATIONS = 2
+        const val MAX_ITERATIONS = 20
         const val DEFAULT_ITERATIONS = 3
+        const val MIN_PARALLELISM = 1
+        const val MAX_PARALLELISM = 8
         const val DEFAULT_PARALLELISM = 1
+        const val MIN_OUTPUT_BYTES = 32
+        const val MAX_OUTPUT_BYTES = 128
         const val DEFAULT_OUTPUT_BYTES = 64
     }
 }

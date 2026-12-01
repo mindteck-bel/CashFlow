@@ -108,10 +108,14 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
                     androidSmsId = candidate.androidSmsId,
                 ),
             )
-            val result = vaultManager.sealPayloadToIntakeDropBox(
-                plaintextPayload = payloadBytes,
-                contextTag = SealedSmsPayload.CONTEXT_TAG,
-            )
+            val result = try {
+                vaultManager.sealPayloadToIntakeDropBox(
+                    plaintextPayload = payloadBytes,
+                    contextTag = SealedSmsPayload.CONTEXT_TAG,
+                )
+            } finally {
+                java.util.Arrays.fill(payloadBytes, 0.toByte())
+            }
             if (result.isSuccess) {
                 sealedCount++
             }

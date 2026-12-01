@@ -18,6 +18,9 @@ data class SealedSmsPayload(
     val receivedAtEpochMs: Long,
     val androidSmsId: Long? = null,
 ) {
+    override fun toString(): String =
+        "SealedSmsPayload(receivedAtEpochMs=$receivedAtEpochMs, body=[REDACTED])"
+
     fun toRawSmsInput(): RawSmsInput = RawSmsInput(
         senderAddress = senderAddress,
         body = body,

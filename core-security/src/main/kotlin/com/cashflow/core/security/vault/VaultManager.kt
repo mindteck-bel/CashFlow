@@ -45,7 +45,10 @@ data class VaultCreationResult(
     val formattedRecoveryKey: String,
     val recoveryGroups: List<String>,
     val keyVersion: Int,
-)
+) {
+    override fun toString(): String =
+        "VaultCreationResult(keyVersion=$keyVersion, recoveryKey=[REDACTED])"
+}
 
 sealed interface VaultAuthResult {
     data object Unlocked : VaultAuthResult
@@ -349,12 +352,27 @@ class VaultManager(
                 keystoreProvider = keystoreProvider,
             )
             if (lockoutEval.isLockedOut) {
+                if (lockoutEval.tamperDetected) {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.LOCKOUT_TAMPER_DETECTED,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        detailCode = "REAUTH_LOCKOUT_MAC_MISMATCH",
+                    )
+                }
                 return VaultAuthResult.LockedOut(lockoutEval.remainingSeconds, lockoutEval.tamperDetected)
             }
 
             return when (val outcome = unwrapPinSlot(pinCopy, header)) {
                 is PinUnwrapOutcome.Success -> {
                     Arrays.fill(outcome.dbDek, 0.toByte())
+                    if (header.lockoutState.failedAttempts > 0 || header.lockoutState.lockoutDurationMs > 0L) {
+                        headerStore.writeAtomic(
+                            header.copy(
+                                lockoutState = BruteForceLockoutPolicy.reset(keystoreProvider),
+                                updatedAtEpochMs = nowEpoch,
+                            ),
+                        )
+                    }
                     vaultSessionManager.markReauthenticated()
                     securityEventLogger.log(
                         eventType = SecurityEventType.REAUTH_SUCCESS,
@@ -389,8 +407,14 @@ class VaultManager(
 
     // --- Slot 2: BIOMETRIC_STRONG ---
 
+    private fun isVaultUnlocked(): Boolean {
+        val copy = vaultKeyProvider.copyActiveDbKeyOrNull() ?: return false
+        Arrays.fill(copy, 0.toByte())
+        return true
+    }
+
     fun prepareBiometricEnrollmentCipher(): BiometricCipherPrepResult {
-        if (vaultKeyProvider.copyActiveDbKeyOrNull() == null) {
+        if (!isVaultUnlocked()) {
             return BiometricCipherPrepResult.Error("Vault must be unlocked to enroll biometrics")
         }
         return when (val res = keystoreProvider.createBiometricEncryptCipher()) {
@@ -460,15 +484,30 @@ class VaultManager(
         val header = (headerStore.read() as? AppResult.Success)?.value
             ?: return VaultAuthResult.Error("Vault is not initialized")
         val slot = header.biometricSlot ?: return VaultAuthResult.Error("Biometrics not enabled")
+        val nowEpoch = wallClock.nowEpochMs()
+        val nowElapsed = monotonicClock.elapsedRealtimeMs()
+        val lockoutEval = BruteForceLockoutPolicy.evaluate(
+            state = header.lockoutState,
+            nowEpochMs = nowEpoch,
+            nowElapsedMs = nowElapsed,
+            keystoreProvider = keystoreProvider,
+        )
+        if (lockoutEval.tamperDetected) {
+            securityEventLogger.log(
+                eventType = SecurityEventType.LOCKOUT_TAMPER_DETECTED,
+                severity = SecurityEventSeverity.CRITICAL,
+                detailCode = "BIOMETRIC_UNLOCK_LOCKOUT_MAC_MISMATCH",
+            )
+            return VaultAuthResult.LockedOut(lockoutEval.remainingSeconds, tamperDetected = true)
+        }
         return try {
             val ciphertext = decoder.decode(slot.ciphertextBase64)
             val dbDek = authenticatedDecryptCipher.doFinal(ciphertext)
             try {
-                val now = wallClock.nowEpochMs()
                 headerStore.writeAtomic(
                     header.copy(
                         lockoutState = BruteForceLockoutPolicy.reset(keystoreProvider),
-                        updatedAtEpochMs = now,
+                        updatedAtEpochMs = nowEpoch,
                     ),
                 )
                 vaultSessionManager.setInactivityTimeoutSeconds(header.inactivityTimeoutSeconds)
@@ -508,6 +547,9 @@ class VaultManager(
     }
 
     suspend fun disableBiometric(): AppResult<Unit> {
+        if (!isVaultUnlocked()) {
+            return AppResult.Failure(AppError.Security("Vault must be unlocked to disable biometrics"))
+        }
         keystoreProvider.deleteBiometricKey()
         val header = when (val readRes = headerStore.read()) {
             is AppResult.Success -> readRes.value
@@ -529,7 +571,7 @@ class VaultManager(
     // --- Slot 3: Opt-In Device Credential Fallback (OFF by default) ---
 
     fun prepareDeviceCredentialEnrollmentCipher(): BiometricCipherPrepResult {
-        if (vaultKeyProvider.copyActiveDbKeyOrNull() == null) {
+        if (!isVaultUnlocked()) {
             return BiometricCipherPrepResult.Error("Vault must be unlocked to enable device credential fallback")
         }
         return when (val res = keystoreProvider.createDeviceCredentialEncryptCipher()) {
@@ -590,15 +632,30 @@ class VaultManager(
             ?: return VaultAuthResult.Error("Vault is not initialized")
         val slot = header.deviceCredentialSlot
             ?: return VaultAuthResult.Error("Device credential fallback is disabled")
+        val nowEpoch = wallClock.nowEpochMs()
+        val nowElapsed = monotonicClock.elapsedRealtimeMs()
+        val lockoutEval = BruteForceLockoutPolicy.evaluate(
+            state = header.lockoutState,
+            nowEpochMs = nowEpoch,
+            nowElapsedMs = nowElapsed,
+            keystoreProvider = keystoreProvider,
+        )
+        if (lockoutEval.tamperDetected) {
+            securityEventLogger.log(
+                eventType = SecurityEventType.LOCKOUT_TAMPER_DETECTED,
+                severity = SecurityEventSeverity.CRITICAL,
+                detailCode = "DEVICE_CRED_UNLOCK_LOCKOUT_MAC_MISMATCH",
+            )
+            return VaultAuthResult.LockedOut(lockoutEval.remainingSeconds, tamperDetected = true)
+        }
         return try {
             val ciphertext = decoder.decode(slot.ciphertextBase64)
             val dbDek = authenticatedDecryptCipher.doFinal(ciphertext)
             try {
-                val now = wallClock.nowEpochMs()
                 headerStore.writeAtomic(
                     header.copy(
                         lockoutState = BruteForceLockoutPolicy.reset(keystoreProvider),
-                        updatedAtEpochMs = now,
+                        updatedAtEpochMs = nowEpoch,
                     ),
                 )
                 vaultSessionManager.setInactivityTimeoutSeconds(header.inactivityTimeoutSeconds)
@@ -618,6 +675,9 @@ class VaultManager(
     }
 
     suspend fun disableDeviceCredential(): AppResult<Unit> {
+        if (!isVaultUnlocked()) {
+            return AppResult.Failure(AppError.Security("Vault must be unlocked to disable device credential fallback"))
+        }
         keystoreProvider.deleteDeviceCredentialKey()
         val header = when (val readRes = headerStore.read()) {
             is AppResult.Success -> readRes.value
@@ -693,6 +753,7 @@ class VaultManager(
             val writeRes = headerStore.writeAtomic(updatedHeader)
             if (writeRes is AppResult.Failure) return writeRes
 
+            vaultSessionManager.setInactivityTimeoutSeconds(updatedHeader.inactivityTimeoutSeconds)
             vaultSessionManager.unlock(dbDek.copyOf())
             securityEventLogger.log(
                 eventType = SecurityEventType.RECOVERY_KEY_USED,
@@ -722,6 +783,9 @@ class VaultManager(
         val newCopy = newPin.copyOf()
         var dbDek: ByteArray? = null
         return try {
+            if (!isVaultUnlocked()) {
+                return AppResult.Failure(AppError.Security("Vault must be unlocked to change PIN"))
+            }
             when (val validation = PinPolicy.validate(newCopy)) {
                 is PinValidationResult.Invalid -> {
                     return AppResult.Failure(AppError.Validation(pinFailureMessage(validation.reason)))
@@ -734,15 +798,52 @@ class VaultManager(
                 is AppResult.Failure -> return readRes
             }
 
+            val nowEpoch = wallClock.nowEpochMs()
+            val nowElapsed = monotonicClock.elapsedRealtimeMs()
+            val lockoutEval = BruteForceLockoutPolicy.evaluate(
+                state = header.lockoutState,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                keystoreProvider = keystoreProvider,
+            )
+            if (lockoutEval.isLockedOut) {
+                if (lockoutEval.tamperDetected) {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.LOCKOUT_TAMPER_DETECTED,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        detailCode = "PIN_CHANGE_LOCKOUT_MAC_MISMATCH",
+                    )
+                }
+                return AppResult.Failure(
+                    AppError.Security("PIN verification temporarily locked (${lockoutEval.remainingSeconds}s remaining)"),
+                )
+            }
+
             val unwrapOutcome = unwrapPinSlot(currentCopy, header)
             dbDek = when (unwrapOutcome) {
                 is PinUnwrapOutcome.Success -> unwrapOutcome.dbDek
                 PinUnwrapOutcome.WrongPin -> {
+                    val updatedLockout = BruteForceLockoutPolicy.recordFailure(
+                        previous = header.lockoutState,
+                        nowEpochMs = nowEpoch,
+                        nowElapsedMs = nowElapsed,
+                        keystoreProvider = keystoreProvider,
+                    )
+                    headerStore.writeAtomic(
+                        header.copy(lockoutState = updatedLockout, updatedAtEpochMs = nowEpoch),
+                    )
                     securityEventLogger.log(
                         eventType = SecurityEventType.AUTH_FAILURE_PIN,
                         severity = SecurityEventSeverity.WARNING,
-                        detailCode = "PIN_CHANGE_WRONG_CURRENT",
+                        detailCode = "PIN_CHANGE_ATTEMPT_${updatedLockout.failedAttempts}",
                     )
+                    if (updatedLockout.lockoutDurationMs > 0L) {
+                        securityEventLogger.log(
+                            eventType = SecurityEventType.AUTH_LOCKOUT,
+                            severity = SecurityEventSeverity.CRITICAL,
+                            detailCode = "PIN_CHANGE_LOCKOUT_${updatedLockout.lockoutDurationMs / 1000L}S",
+                        )
+                    }
                     return AppResult.Failure(AppError.Security("Current PIN is incorrect"))
                 }
                 PinUnwrapOutcome.KeystoreCorrupted -> {
@@ -787,7 +888,7 @@ class VaultManager(
 
     /**
      * Rotates the underlying 256-bit `DB_DEK` with rollback safety:
-     * 1. Verifies unlocked vault, current PIN, and Recovery Key.
+     * 1. Verifies unlocked vault, brute-force lockout integrity, current PIN, and Recovery Key.
      * 2. Generates new `DB_DEK`, re-encrypts intake private key, prepares Slots 1 & 4.
      * 3. Writes rekey journal and runs SQLCipher `PRAGMA rekey` via [rekeyHook].
      * 4. If rekey fails, rolls back cleanly leaving existing header & DEK intact.
@@ -800,23 +901,73 @@ class VaultManager(
         rekeyHook: DatabaseRekeyHook,
     ): AppResult<Int> {
         val pinCopy = currentPin.copyOf()
-        val oldDbDek = vaultKeyProvider.copyActiveDbKeyOrNull()
-            ?: return AppResult.Failure(AppError.Security("Vault must be unlocked to rotate DB key"))
-        val newDbDek = AesGcmCipher.randomBytes(AesGcmCipher.KEY_LENGTH_BYTES)
+        var oldDbDek: ByteArray? = null
+        var newDbDek: ByteArray? = null
         var recoveryBytes: ByteArray? = null
         var intakePrivateKey: ByteArray? = null
 
         return try {
+            oldDbDek = vaultKeyProvider.copyActiveDbKeyOrNull()
+                ?: return AppResult.Failure(AppError.Security("Vault must be unlocked to rotate DB key"))
             val header = when (val readRes = headerStore.read()) {
                 is AppResult.Success -> readRes.value
                 is AppResult.Failure -> return readRes
             }
 
-            val pinCheck = unwrapPinSlot(pinCopy, header)
-            if (pinCheck !is PinUnwrapOutcome.Success) {
-                return AppResult.Failure(AppError.Security("Current PIN verification failed"))
+            val nowEpoch = wallClock.nowEpochMs()
+            val nowElapsed = monotonicClock.elapsedRealtimeMs()
+            val lockoutEval = BruteForceLockoutPolicy.evaluate(
+                state = header.lockoutState,
+                nowEpochMs = nowEpoch,
+                nowElapsedMs = nowElapsed,
+                keystoreProvider = keystoreProvider,
+            )
+            if (lockoutEval.isLockedOut) {
+                if (lockoutEval.tamperDetected) {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.LOCKOUT_TAMPER_DETECTED,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        detailCode = "KEY_ROTATION_LOCKOUT_MAC_MISMATCH",
+                    )
+                }
+                return AppResult.Failure(
+                    AppError.Security("PIN verification temporarily locked (${lockoutEval.remainingSeconds}s remaining)"),
+                )
             }
-            Arrays.fill(pinCheck.dbDek, 0.toByte())
+
+            when (val pinCheck = unwrapPinSlot(pinCopy, header)) {
+                is PinUnwrapOutcome.Success -> Arrays.fill(pinCheck.dbDek, 0.toByte())
+                PinUnwrapOutcome.WrongPin -> {
+                    val updatedLockout = BruteForceLockoutPolicy.recordFailure(
+                        previous = header.lockoutState,
+                        nowEpochMs = nowEpoch,
+                        nowElapsedMs = nowElapsed,
+                        keystoreProvider = keystoreProvider,
+                    )
+                    headerStore.writeAtomic(
+                        header.copy(lockoutState = updatedLockout, updatedAtEpochMs = nowEpoch),
+                    )
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.AUTH_FAILURE_PIN,
+                        severity = SecurityEventSeverity.WARNING,
+                        detailCode = "KEY_ROTATION_ATTEMPT_${updatedLockout.failedAttempts}",
+                    )
+                    if (updatedLockout.lockoutDurationMs > 0L) {
+                        securityEventLogger.log(
+                            eventType = SecurityEventType.AUTH_LOCKOUT,
+                            severity = SecurityEventSeverity.CRITICAL,
+                            detailCode = "KEY_ROTATION_LOCKOUT_${updatedLockout.lockoutDurationMs / 1000L}S",
+                        )
+                    }
+                    return AppResult.Failure(AppError.Security("Current PIN verification failed"))
+                }
+                PinUnwrapOutcome.KeystoreCorrupted -> {
+                    return AppResult.Failure(AppError.Security("Keystore unavailable; use Recovery Key"))
+                }
+                is PinUnwrapOutcome.Failure -> {
+                    return AppResult.Failure(AppError.Security(pinCheck.message))
+                }
+            }
 
             val recDecoded = RecoveryKeyCodec.decode(formattedRecoveryKey)
             recoveryBytes = when (recDecoded) {
@@ -829,6 +980,10 @@ class VaultManager(
                 is AppResult.Failure -> return recCheck
             }
 
+            val candidateNewDek = AesGcmCipher.randomBytes(AesGcmCipher.KEY_LENGTH_BYTES).also {
+                newDbDek = it
+            }
+
             intakePrivateKey = AesGcmCipher.decrypt(
                 key = oldDbDek,
                 envelope = header.wrappedIntakePrivateKey.toEnvelope(),
@@ -837,15 +992,15 @@ class VaultManager(
 
             val nextKeyVersion = header.keyVersion + 1
             val newPinSlot = when (
-                val res = wrapPinSlot(pinCopy, newDbDek, nextKeyVersion, header.kdfParameters.toDomain())
+                val res = wrapPinSlot(pinCopy, candidateNewDek, nextKeyVersion, header.kdfParameters.toDomain())
             ) {
                 is AppResult.Success -> res.value
                 is AppResult.Failure -> return res
             }
             val now = wallClock.nowEpochMs()
-            val newRecoverySlot = wrapRecoverySlot(recoveryBytes, newDbDek, nextKeyVersion, now)
+            val newRecoverySlot = wrapRecoverySlot(recoveryBytes, candidateNewDek, nextKeyVersion, now)
             val newWrappedIntakePriv = AesGcmCipher.encrypt(
-                key = newDbDek,
+                key = candidateNewDek,
                 plaintext = intakePrivateKey,
                 aad = intakePrivateKeyAad(nextKeyVersion),
             )
@@ -864,7 +1019,7 @@ class VaultManager(
             val journalRes = headerStore.writeRekeyJournal(nextKeyVersion)
             if (journalRes is AppResult.Failure) return journalRes
 
-            val rekeyResult = rekeyHook.rekeyActiveDatabase(newDbDek.copyOf())
+            val rekeyResult = rekeyHook.rekeyActiveDatabase(candidateNewDek.copyOf())
             if (rekeyResult is AppResult.Failure) {
                 headerStore.clearRekeyJournal()
                 return rekeyResult
@@ -881,7 +1036,7 @@ class VaultManager(
             keystoreProvider.deleteBiometricKey()
             keystoreProvider.deleteDeviceCredentialKey()
             headerStore.clearRekeyJournal()
-            vaultSessionManager.replaceActiveDbKey(newDbDek.copyOf())
+            vaultSessionManager.replaceActiveDbKey(candidateNewDek.copyOf())
             securityEventLogger.log(
                 eventType = SecurityEventType.KEY_ROTATED,
                 severity = SecurityEventSeverity.INFO,
@@ -893,8 +1048,8 @@ class VaultManager(
             AppResult.Failure(AppError.Security("Database key rotation failed", t))
         } finally {
             Arrays.fill(pinCopy, '\u0000')
-            Arrays.fill(oldDbDek, 0.toByte())
-            Arrays.fill(newDbDek, 0.toByte())
+            oldDbDek?.let { Arrays.fill(it, 0.toByte()) }
+            newDbDek?.let { Arrays.fill(it, 0.toByte()) }
             recoveryBytes?.let { Arrays.fill(it, 0.toByte()) }
             intakePrivateKey?.let { Arrays.fill(it, 0.toByte()) }
         }
@@ -911,6 +1066,7 @@ class VaultManager(
         val dbDek = vaultKeyProvider.copyActiveDbKeyOrNull()
             ?: return AppResult.Failure(AppError.Security("Vault must be unlocked to regenerate the Recovery Key"))
         val generated = RecoveryKeyCodec.generate()
+        var succeeded = false
         return try {
             val header = when (val readRes = headerStore.read()) {
                 is AppResult.Success -> readRes.value
@@ -924,6 +1080,7 @@ class VaultManager(
             )
             when (val writeRes = headerStore.writeAtomic(updatedHeader)) {
                 is AppResult.Success -> {
+                    succeeded = true
                     securityEventLogger.log(
                         eventType = SecurityEventType.RECOVERY_KEY_CREATED,
                         severity = SecurityEventSeverity.INFO,
@@ -937,10 +1094,16 @@ class VaultManager(
             AppResult.Failure(AppError.Security("Recovery Key regeneration failed", t))
         } finally {
             Arrays.fill(dbDek, 0.toByte())
+            if (!succeeded) {
+                generated.wipeRawBytes()
+            }
         }
     }
 
     suspend fun updateInactivityTimeout(seconds: Long): AppResult<Unit> {
+        if (!isVaultUnlocked()) {
+            return AppResult.Failure(AppError.Security("Vault must be unlocked to update auto-lock timeout"))
+        }
         val clamped = seconds.coerceIn(0L, 900L)
         val header = when (val readRes = headerStore.read()) {
             is AppResult.Success -> readRes.value

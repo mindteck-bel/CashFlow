@@ -25,6 +25,9 @@ data class IntakeKeyPairMaterial(
     fun wipePrivateKey() {
         Arrays.fill(privateKeyPkcs8, 0.toByte())
     }
+
+    override fun toString(): String =
+        "IntakeKeyPairMaterial(publicKeyBytes=${publicKeyX509.size}, privateKey=[REDACTED])"
 }
 
 @Serializable
@@ -183,24 +186,36 @@ class IntakeDropBoxQueue(
     private val queueDir: File,
 ) {
     fun enqueueSealed(envelope: SealedDropBoxEnvelope): AppResult<File> {
+        var tmpFile: File? = null
         return try {
             if (!queueDir.exists()) queueDir.mkdirs()
             val id = "${envelope.createdAtEpochMs}_${UUID.randomUUID()}"
-            val tmpFile = File(queueDir, "$id.tmp")
+            val temp = File(queueDir, "$id.tmp").also { tmpFile = it }
             val finalFile = File(queueDir, "$id.enc")
             val serialized = IntakeDropBox.encodeEnvelope(envelope)
-            FileOutputStream(tmpFile).use { fos ->
+            FileOutputStream(temp).use { fos ->
                 fos.write(serialized)
                 fos.fd.sync()
             }
-            if (!tmpFile.renameTo(finalFile)) {
-                tmpFile.delete()
+            enforceOwnerOnlyPermissions(temp)
+            if (!temp.renameTo(finalFile)) {
+                temp.delete()
                 return AppResult.Failure(AppError.Storage("Atomic rename failed for intake drop-box item"))
             }
+            enforceOwnerOnlyPermissions(finalFile)
             AppResult.Success(finalFile)
         } catch (t: Throwable) {
+            runCatching { tmpFile?.takeIf { it.exists() }?.delete() }
             AppResult.Failure(AppError.Storage("Unable to write sealed intake payload", t))
         }
+    }
+
+    private fun enforceOwnerOnlyPermissions(file: File) {
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(false, false)
+        file.setWritable(true, true)
+        file.setExecutable(false, false)
     }
 
     fun listPendingFiles(): List<File> {

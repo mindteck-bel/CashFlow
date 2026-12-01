@@ -18,6 +18,7 @@ import com.cashflow.core.security.SecurityEventSink
 import com.cashflow.core.security.SecurityEventType
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.security.VaultSessionState
+import com.cashflow.core.security.hardening.ClipboardSecurityGuard
 import com.cashflow.core.security.hardening.EnvironmentIntegrityChecker
 import com.cashflow.core.security.hardening.SignatureCheckResult
 import com.cashflow.core.security.hardening.SignatureIntegrityChecker
@@ -64,6 +65,9 @@ class CashFlowApplication : Application(), Configuration.Provider {
     lateinit var signatureIntegrityChecker: SignatureIntegrityChecker
 
     @Inject
+    lateinit var clipboardSecurityGuard: ClipboardSecurityGuard
+
+    @Inject
     lateinit var dispatchers: DispatcherProvider
 
     private val appScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
@@ -102,7 +106,10 @@ class CashFlowApplication : Application(), Configuration.Provider {
                 when (state) {
                     is VaultSessionState.Locked,
                     is VaultSessionState.Uninitialized,
-                    -> vaultDatabaseManager.closeIfOpen()
+                    -> {
+                        vaultDatabaseManager.closeIfOpen()
+                        runCatching { clipboardSecurityGuard.clearSensitiveClipboardNow() }
+                    }
                     is VaultSessionState.Unlocked -> {
                         // Ensure default categories/merchants exist, drain pre-unlock audit events,
                         // and reconcile any EC P-256 sealed SMS captured while locked
