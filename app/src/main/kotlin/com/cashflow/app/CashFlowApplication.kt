@@ -135,7 +135,12 @@ class CashFlowApplication : Application(), Configuration.Provider {
                     detailCode = codes,
                 )
             }
-            val sigResult = signatureIntegrityChecker.verifySigningCertificate()
+            val expectedFingerprints = BuildConfig.EXPECTED_SIGNING_CERT_SHA256
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            val sigResult = signatureIntegrityChecker.verifySigningCertificate(expectedFingerprints)
             if (sigResult is SignatureCheckResult.Mismatch) {
                 securityEventLogger.log(
                     eventType = SecurityEventType.SIGNATURE_WARNING,

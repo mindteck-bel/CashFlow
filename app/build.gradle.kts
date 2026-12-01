@@ -6,6 +6,24 @@ plugins {
     alias(libs.plugins.hilt.android)
 }
 
+fun resolveConfigValue(name: String): String =
+    (providers.gradleProperty(name).orNull ?: System.getenv(name)).orEmpty().trim()
+
+val releaseKeystorePath = resolveConfigValue("CASHFLOW_KEYSTORE_PATH")
+val releaseKeystorePassword = resolveConfigValue("CASHFLOW_KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveConfigValue("CASHFLOW_KEY_ALIAS")
+val releaseKeyPassword = resolveConfigValue("CASHFLOW_KEY_PASSWORD")
+val expectedCertSha256 = resolveConfigValue("CASHFLOW_EXPECTED_CERT_SHA256")
+    .replace("\"", "")
+    .replace("\n", "")
+    .replace("\r", "")
+val resolvedVersionCode = resolveConfigValue("CASHFLOW_VERSION_CODE").toIntOrNull() ?: 100
+val resolvedVersionName = resolveConfigValue("CASHFLOW_VERSION_NAME").ifEmpty { "1.0.0" }
+val hasReleaseSigningConfig = releaseKeystorePath.isNotEmpty() &&
+    releaseKeystorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+
 android {
     namespace = "com.cashflow.app"
     compileSdk = 35
@@ -14,16 +32,35 @@ android {
         applicationId = "com.cashflow.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-phase2"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "EXPECTED_SIGNING_CERT_SHA256", "\"$expectedCertSha256\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigningConfig) {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
+        }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigningConfig) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

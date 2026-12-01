@@ -31,7 +31,8 @@
 | **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` (`e1f6bd0`) | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 19** | Performance & Reliability | Completed & Tested | `dev` (`54f4cba`) | 133/133 unit & Robolectric tests passing across 42 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 20** | UI/UX Polish | Completed & Tested | `dev` (`f304bbf`) | 138/138 unit & Robolectric tests passing across 44 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Phase 21** | Offline Verification & Backup Resilience | Completed & Tested | `dev` | 144/144 unit & Robolectric tests passing across 45 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 21** | Offline Verification & Backup Resilience | Completed & Tested | `dev` (`d6d764e`) | 144/144 unit & Robolectric tests passing across 45 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 22** | Final Testing, Release Build & GitHub Release Workflow | Completed & Verified (Headless/CI) | `dev` | 144/144 tests passing (45 suites); R8 signed release APK/AAB verified via `apksigner` v2/v3 & `aapt2` |
 
 ---
 
@@ -487,7 +488,7 @@
 
 ## Phase 21 — Offline Verification & Backup Resilience
 
-**Status:** Completed & Tested (`dev`)
+**Status:** Completed & Tested (`dev` @ `d6d764e`)
 
 ### Audit Findings, Hardening Fixes & Verification
 1. **Debug & Release Merged Manifest Verification (`app/build.gradle.kts`, `Phase21OfflineAndBackupVerificationTest`):**
@@ -508,6 +509,28 @@
    - Full forgot-PIN recovery workflow via Recovery Key after simulated total Android Keystore wipe, confirming exact `DB_DEK` preservation, old-PIN invalidation, new-PIN unlock, and 100% live DB survival.
    - 17-case adversarial tamper/corruption matrix (empty file, truncated header, wrong magic, unsupported format version, truncated ciphertext, trailing garbage, single bit-flips in header AAD / payload IV / ciphertext / GCM auth tag / wrapped DEK tag, wrong password, wrong recovery keys, validly encrypted invalid JSON payload, unsupported `schemaVersion = 99`, and dangling account FK) proving every case returns `AppResult.Failure` and leaves live Room records 100% intact.
    - Re-authentication & locked-vault refusal verification across all 6 export/restore/wipe entry points (`createEncryptedBackup`, `restoreEncryptedBackupAtomically`, `exportTransactionsCsv`, `exportMonthlyReport`, `wipeAllFinancialDataConfirmed`, `PrivacyAndDataViewModel.wipeAllLocalData`).
+
+---
+
+## Phase 22 — Final Testing, Release Build & GitHub Actions Release Workflow
+
+**Status:** Completed & Verified on `dev` (automated JVM/Robolectric + R8 release packaging & signature/permission verification)
+
+### Implemented & Verified
+1. **Production Release Build & Signing Configuration (`app/build.gradle.kts`, `app/proguard-rules.pro`, `CashFlowApplication.kt`, `gradle.properties`):**
+   - Audited `:app:dependencies --configuration releaseRuntimeClasspath` across all 16 modules confirming zero debug/test/network libraries (`ui-tooling`, `ui-test`, `robolectric`, `junit`, `mockk`, `okhttp`, `retrofit`, `ktor`, `firebase`, etc.) leak into release builds.
+   - Configured `release` build type with `isDebuggable = false`, `isMinifyEnabled = true`, `isShrinkResources = true`, `versionCode = 100` / `versionName = "1.0.0"` (overridable via `CASHFLOW_VERSION_CODE` / `CASHFLOW_VERSION_NAME`), and `signingConfigs.create("release")` reading `CASHFLOW_KEYSTORE_PATH`, `CASHFLOW_KEYSTORE_PASSWORD`, `CASHFLOW_KEY_ALIAS`, `CASHFLOW_KEY_PASSWORD` with `enableV1Signing = false`, `enableV2Signing = true`, `enableV3Signing = true`.
+   - Wired optional `CASHFLOW_EXPECTED_CERT_SHA256` -> `BuildConfig.EXPECTED_SIGNING_CERT_SHA256` -> `SignatureIntegrityChecker.verifySigningCertificate(...)` in `CashFlowApplication`.
+   - Strengthened `app/proguard-rules.pro` with explicit `kotlinx.serialization` serializer/companion keep rules for `com.cashflow.**` and removed the deprecated `android.defaults.buildfeatures.buildconfig=true` flag from `gradle.properties`.
+2. **Ephemeral Local Release R8 + Signing Smoke Test (Keystore Wiped Immediately After Verification):**
+   - Executed full `./gradlew :app:assembleRelease :app:bundleRelease` with an ephemeral `/tmp/cashflow-verify.jks` keystore (deleted immediately on exit): `:app:lintVitalRelease`, `:app:minifyReleaseWithR8`, `app-release.apk` (25 MB), and `app-release.aab` (17 MB) built cleanly.
+   - Verified with `$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs`: `v1=false`, `v2=true`, `v3=true`.
+   - Verified with `$ANDROID_HOME/build-tools/35.0.0/aapt2 dump permissions`: zero `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `AD_ID`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, or `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
+3. **GitHub Actions CI & Release Workflows (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):**
+   - `ci.yml`: builds debug APK, verifies merged release manifest, runs all unit/Robolectric tests on pushes/PRs to `main` and `dev`, and uploads test reports on failure.
+   - `release.yml`: triggered on `v*` tag push or `workflow_dispatch`; enforces that all 4 permanent repository signing secrets (`CASHFLOW_KEYSTORE_BASE64`, `CASHFLOW_KEYSTORE_PASSWORD`, `CASHFLOW_KEY_ALIAS`, `CASHFLOW_KEY_PASSWORD`) are configured (refuses unsigned or ephemeral-key releases), runs all tests, builds signed R8 APK + AAB, verifies v2/v3 signatures via `apksigner` and offline-only permissions via `aapt2`, generates `SHA256SUMS.txt`, wipes the runner keystore in an `always()` step, and publishes a GitHub Release with `RELEASE_NOTES.md`.
+4. **Release & Installation Documentation (`README.md`, `docs/RELEASE_AND_INSTALL.md`, `RELEASE_NOTES.md`):**
+   - Documented permanent 4096-bit RSA PKCS12 keystore generation, Base64 encoding, GitHub secret setup, local signed release build commands, SHA-256 verification, and Android sideloading steps (including Google Play Protect prompts and Android 13+ Restricted Settings for SMS permissions).
 
 ---
 
@@ -575,4 +598,4 @@ All 144 automated tests above are verified on headless JVM and Robolectric (`:co
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.
 3. **SQLCipher Native `.so` Encryption & `PRAGMA rekey` Runtime:** `CashFlowDatabaseTest` and `SecurityEventAuditPersistenceTest` validate Room schema, DAOs, and audit hash chaining using Robolectric's SQLite driver; native SQLCipher file encryption and `PRAGMA rekey` require Android ABI execution (`connectedDebugAndroidTest`).
 4. **Compose UI Pixel / Accessibility / TalkBack Instrumentation Tests:** All 25 screens, ViewModels, navigation routes, and Canvas charts compile cleanly and have ViewModel/use-case coverage, while interactive Jetpack Compose UI instrumentation tests (`createAndroidComposeRule`), screen-reader traversal, and light/dark visual rendering verification require an Android emulator or physical device.
-5. **Release Signing Certificate Pinning (`SignatureIntegrityChecker`):** Release expected SHA-256 certificate digest must be populated when release signing keys are provisioned.
+5. **Permanent Release Keystore Provisioning (GitHub Actions Secrets):** `CASHFLOW_EXPECTED_CERT_SHA256` pinning is wired into `CashFlowApplication` and auto-derived in `.github/workflows/release.yml`; the repository owner still needs to generate a permanent local release keystore and configure the 4 signing secrets (`CASHFLOW_KEYSTORE_BASE64`, `CASHFLOW_KEYSTORE_PASSWORD`, `CASHFLOW_KEY_ALIAS`, `CASHFLOW_KEY_PASSWORD`) before publishing the first signed GitHub Release.

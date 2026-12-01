@@ -24,8 +24,15 @@
 -keep class * extends androidx.work.CoroutineWorker { *; }
 
 # Keep kotlinx.serialization routes & models
--keepattributes *Annotation*, InnerClasses
+-keepattributes *Annotation*, InnerClasses, Signature
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
     *** Companion;
+}
+-keep,includedescriptorclasses class com.cashflow.**$$serializer { *; }
+-keepclassmembers class com.cashflow.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.cashflow.** {
+    kotlinx.serialization.KSerializer serializer(...);
 }
