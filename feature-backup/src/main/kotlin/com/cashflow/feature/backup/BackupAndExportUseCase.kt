@@ -171,7 +171,14 @@ class BackupAndExportUseCase @Inject constructor(
         }
 
         // Only replace live data after complete cryptographic & structural validation succeeds
-        snapshotStore.replaceAllDataAtomically(decrypted.snapshot)
+        val replaceError = runCatching {
+            snapshotStore.replaceAllDataAtomically(decrypted.snapshot)
+        }.exceptionOrNull()
+        if (replaceError != null) {
+            return AppResult.Failure(
+                AppError.Storage("Atomic restore rolled back without modifying live data.", replaceError),
+            )
+        }
 
         backupMetadataRepository.insert(
             BackupMetadataRecord(

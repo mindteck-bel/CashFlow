@@ -102,3 +102,7 @@ dependencies {
     testImplementation(libs.androidx.room.runtime)
     testImplementation(libs.androidx.room.ktx)
 }
+
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
+    dependsOn("processReleaseMainManifest")
+}

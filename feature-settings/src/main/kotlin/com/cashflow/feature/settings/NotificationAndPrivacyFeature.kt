@@ -344,6 +344,7 @@ class PrivacyAndDataViewModel @Inject constructor(
 
     fun wipeAllLocalData(confirmationPhrase: String) {
         if (!vaultSessionManager.isReauthFresh()) {
+            vaultSessionManager.requestReauth("Confirm your identity before wiping local financial data.")
             _uiState.update {
                 it.copy(errorMessage = "Verify your identity first before wiping local financial data.")
             }

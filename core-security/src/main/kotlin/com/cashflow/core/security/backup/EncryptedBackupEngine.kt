@@ -328,8 +328,16 @@ class EncryptedBackupEngine @Inject constructor(
             val snapshot = json.decodeFromString<CashFlowBackupSnapshot>(
                 String(decryptedBytes, StandardCharsets.UTF_8),
             )
+            if (snapshot.schemaVersion !in 1..MAX_SUPPORTED_SCHEMA_VERSION) {
+                return AppResult.Failure(
+                    AppError.Security("Unsupported backup database schema version: ${snapshot.schemaVersion}."),
+                )
+            }
             if (snapshot.recordCounts() != metadataHeader.recordCounts) {
                 return AppResult.Failure(AppError.Security("Backup manifest record counts do not match decrypted payload."))
+            }
+            validateSnapshotIntegrity(snapshot)?.let { errorMessage ->
+                return AppResult.Failure(AppError.Security(errorMessage))
             }
 
             AppResult.Success(
@@ -353,9 +361,33 @@ class EncryptedBackupEngine @Inject constructor(
         }
     }
 
+    private fun validateSnapshotIntegrity(snapshot: CashFlowBackupSnapshot): String? {
+        val accountIds = snapshot.accounts.mapTo(hashSetOf()) { it.id }
+        val categoryIds = snapshot.categories.mapTo(hashSetOf()) { it.id }
+        val transactionIds = snapshot.transactions.mapTo(hashSetOf()) { it.id }
+        for (txn in snapshot.transactions) {
+            if (txn.accountId !in accountIds) {
+                return "Backup payload references missing account (${txn.accountId})."
+            }
+            if (txn.categoryId != null && txn.categoryId !in categoryIds) {
+                return "Backup payload references missing category (${txn.categoryId})."
+            }
+            if (txn.linkedTransactionId != null && txn.linkedTransactionId !in transactionIds) {
+                return "Backup payload references missing linked transaction (${txn.linkedTransactionId})."
+            }
+        }
+        for (budget in snapshot.budgets) {
+            if (budget.categoryId != null && budget.categoryId !in categoryIds) {
+                return "Backup payload references missing budget category (${budget.categoryId})."
+            }
+        }
+        return null
+    }
+
     companion object {
         const val MAGIC = "CFBK"
         const val FORMAT_VERSION = 1
+        const val MAX_SUPPORTED_SCHEMA_VERSION = 2
         const val MIN_BACKUP_PASSWORD_LENGTH = 8
         private val MAGIC_BYTES = MAGIC.toByteArray(StandardCharsets.US_ASCII)
 

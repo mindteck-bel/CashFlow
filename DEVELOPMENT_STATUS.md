@@ -30,7 +30,8 @@
 | **Phase 17** | Security Audit & OWASP MASVS Hardening | Completed & Tested | `dev` (`68f8758`) | 120/120 unit & Robolectric tests passing across 38 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` (`e1f6bd0`) | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 19** | Performance & Reliability | Completed & Tested | `dev` (`54f4cba`) | 133/133 unit & Robolectric tests passing across 42 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Phase 20** | UI/UX Polish | Completed & Tested | `dev` | 138/138 unit & Robolectric tests passing across 44 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 20** | UI/UX Polish | Completed & Tested | `dev` (`f304bbf`) | 138/138 unit & Robolectric tests passing across 44 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 21** | Offline Verification & Backup Resilience | Completed & Tested | `dev` | 144/144 unit & Robolectric tests passing across 45 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -455,7 +456,7 @@
 
 ## Phase 20 — UI/UX Polish
 
-**Status:** Completed & Tested (`dev`)
+**Status:** Completed & Tested (`dev` @ `f304bbf`)
 
 ### Audit Findings & Polish Improvements
 1. **WCAG 2.1 AA Contrast Hardening & On-Hero Semantic Tokens (`:core-design-system`):**
@@ -484,10 +485,36 @@
 
 ---
 
+## Phase 21 — Offline Verification & Backup Resilience
+
+**Status:** Completed & Tested (`dev`)
+
+### Audit Findings, Hardening Fixes & Verification
+1. **Debug & Release Merged Manifest Verification (`app/build.gradle.kts`, `Phase21OfflineAndBackupVerificationTest`):**
+   - Wired `:app:testDebugUnitTest` to depend on `:app:processReleaseMainManifest` so both debug and release merged manifests are always freshly generated and verified on every test run.
+   - Verified both debug and release merged manifests strip all 8 forbidden permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `AD_ID`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), enforce `allowBackup="false"` and `usesCleartextTraffic="false"`, and bind `fullBackupContent="@xml/backup_rules"` & `dataExtractionRules="@xml/data_extraction_rules"`. Verified release manifest also drops `debuggable` and `PreviewActivity`.
+   - Parsed `backup_rules.xml` and `data_extraction_rules.xml` via XML DOM to verify all 5 sensitive domains (`root`, `file`, `database`, `sharedpref`, `external`) are excluded across `<full-backup-content>`, `<cloud-backup>`, and `<device-transfer>` with zero `<include>` rules.
+2. **Zero-Network Static Code & Dependency Audit (`Phase21OfflineAndBackupVerificationTest`):**
+   - Verified across all production Kotlin sources (`src/main/**/*.kt` across all 15 modules), `gradle/libs.versions.toml`, and all `build.gradle.kts` files that zero network/HTTP/Socket/WebView APIs or third-party telemetry/analytics SDKs exist in CashFlow.
+3. **In-Memory Backup Schema & Referential Integrity Hardening (`EncryptedBackupEngine`, `BackupAndExportUseCase`):**
+   - Added strict `schemaVersion` range validation (`1..MAX_SUPPORTED_SCHEMA_VERSION`) and in-memory referential integrity checks (`transaction.accountId`, `transaction.categoryId`, `transaction.linkedTransactionId`, `budget.categoryId`) inside `EncryptedBackupEngine.verifyAndDecrypt(...)` so even a validly encrypted malformed or dangling-FK snapshot is rejected before touching live database tables.
+   - Wrapped `snapshotStore.replaceAllDataAtomically(...)` in `BackupAndExportUseCase.restoreEncryptedBackupAtomically(...)` with `runCatching` returning `AppResult.Failure(AppError.Storage(...))` so any unexpected Room transaction error rolls back cleanly without uncaught exceptions or partial state.
+4. **Consistent Step-Up Re-Auth Trigger on Local Wipe (`NotificationAndPrivacyFeature`):**
+   - Updated `PrivacyAndDataViewModel.wipeAllLocalData(...)` to call `vaultSessionManager.requestReauth(...)` when re-auth is stale, matching `BackupAndExportUseCase` consistently across every export, restore, and wipe entry point.
+5. **Phase 21 Adversarial Backup, Recovery & Offline Verification Suite (`:app` `Phase21OfflineAndBackupVerificationTest`, 6 tests):**
+   - Dual-variant (debug + release) merged manifest & XML backup exclusion verification.
+   - Full-repo production source & Gradle dependency zero-exfiltration verification.
+   - Encrypted `.cfbk` backup & atomic restore round-trip via Password AND via Recovery Key (with Crockford normalization and plaintext non-leakage check).
+   - Full forgot-PIN recovery workflow via Recovery Key after simulated total Android Keystore wipe, confirming exact `DB_DEK` preservation, old-PIN invalidation, new-PIN unlock, and 100% live DB survival.
+   - 17-case adversarial tamper/corruption matrix (empty file, truncated header, wrong magic, unsupported format version, truncated ciphertext, trailing garbage, single bit-flips in header AAD / payload IV / ciphertext / GCM auth tag / wrapped DEK tag, wrong password, wrong recovery keys, validly encrypted invalid JSON payload, unsupported `schemaVersion = 99`, and dangling account FK) proving every case returns `AppResult.Failure` and leaves live Room records 100% intact.
+   - Re-authentication & locked-vault refusal verification across all 6 export/restore/wipe entry points (`createEncryptedBackup`, `restoreEncryptedBackupAtomically`, `exportTransactionsCsv`, `exportMonthlyReport`, `wipeAllFinancialDataConfirmed`, `PrivacyAndDataViewModel.wipeAllLocalData`).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 138/138 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 144/144 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -496,6 +523,7 @@ Result: **BUILD SUCCESSFUL — 138/138 tests passed, 0 failed, 0 errors, 0 skipp
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:app` | `com.cashflow.app.Phase18DataIntegrityIntegrationTest` | 3 | 0 |
 | `:app` | `com.cashflow.app.Phase19ReliabilityAndScaleTest` | 4 | 0 |
+| `:app` | `com.cashflow.app.Phase21OfflineAndBackupVerificationTest` | 6 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
@@ -535,13 +563,13 @@ Result: **BUILD SUCCESSFUL — 138/138 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **44 test suites** | **138** | **0** |
+| **Total** | **45 test suites** | **144** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 138 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 144 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.
