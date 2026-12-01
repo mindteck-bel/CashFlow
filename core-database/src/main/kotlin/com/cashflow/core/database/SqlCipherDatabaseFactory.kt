@@ -1,0 +1,92 @@
+package com.cashflow.core.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.cashflow.core.logging.SafeLogger
+import com.cashflow.core.security.VaultKeyProvider
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.util.Arrays
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Constructs encrypted Room [CashFlowDatabase] instances backed by
+ * `net.zetetic:sqlcipher-android:4.6.1`.
+ *
+ * Production builds NEVER use destructive migration fallback.
+ */
+@Singleton
+class SqlCipherDatabaseFactory @Inject constructor(
+    private val safeLogger: SafeLogger,
+) {
+
+    @Volatile
+    private var nativeLoaded: Boolean = false
+
+    fun createSqlCipherOpenHelperFactory(passphrase: ByteArray): SupportSQLiteOpenHelper.Factory {
+        ensureSqlCipherLibraryLoaded()
+        return SupportOpenHelperFactory(passphrase.copyOf())
+    }
+
+    fun openEncryptedDatabase(
+        context: Context,
+        vaultKeyProvider: VaultKeyProvider,
+        databaseName: String = CashFlowDatabase.DATABASE_NAME,
+    ): CashFlowDatabase {
+        val keyBytes = vaultKeyProvider.copyActiveDbKeyOrNull()
+            ?: error("Cannot open CashFlowDatabase while vault is locked")
+        return try {
+            val openHelperFactory = createSqlCipherOpenHelperFactory(keyBytes)
+            buildDatabase(context, openHelperFactory, databaseName)
+        } finally {
+            Arrays.fill(keyBytes, 0.toByte())
+        }
+    }
+
+    internal fun buildDatabase(
+        context: Context,
+        openHelperFactory: SupportSQLiteOpenHelper.Factory,
+        databaseName: String = CashFlowDatabase.DATABASE_NAME,
+    ): CashFlowDatabase {
+        return Room.databaseBuilder(
+            context.applicationContext,
+            CashFlowDatabase::class.java,
+            databaseName,
+        )
+            .openHelperFactory(openHelperFactory)
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .addCallback(hardeningCallback(isSqlCipher = openHelperFactory is SupportOpenHelperFactory))
+            .build()
+    }
+
+    internal fun hardeningCallback(isSqlCipher: Boolean): RoomDatabase.Callback =
+        object : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                db.execSQL("PRAGMA foreign_keys = ON;")
+                db.query("PRAGMA secure_delete = ON;").use { it.moveToFirst() }
+                if (isSqlCipher) {
+                    db.query("PRAGMA cipher_memory_security = ON;").use { it.moveToFirst() }
+                }
+                safeLogger.debug(TAG, "Database opened with hardening pragmas")
+            }
+        }
+
+    private fun ensureSqlCipherLibraryLoaded() {
+        if (nativeLoaded) return
+        synchronized(this) {
+            if (!nativeLoaded) {
+                System.loadLibrary(SQLCIPHER_LIB_NAME)
+                nativeLoaded = true
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "CashFlowDb"
+        private const val SQLCIPHER_LIB_NAME = "sqlcipher"
+    }
+}
