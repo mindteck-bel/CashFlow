@@ -2,9 +2,6 @@ package com.cashflow.feature.sms
 
 import android.content.Context
 import android.os.Build
-import android.os.SystemClock
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,27 +18,34 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Sms
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,31 +60,26 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.repository.SmsAuditRepository
-import com.cashflow.core.sms.SmsPermissionGuidanceState
-import com.cashflow.core.sms.SmsPermissionStateReducer
-import com.cashflow.core.sms.SmsPermissionUiState
+import com.cashflow.core.settings.AppPreferencesStore
+import com.cashflow.core.sms.FinancialNotificationSourceCatalog
+import com.cashflow.core.sms.NotificationAccessStateReducer
+import com.cashflow.core.sms.NotificationAccessUiState
+import com.cashflow.core.sms.NotificationCapturePreferences
+import com.cashflow.core.sms.NotificationSourceCategory
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.navigation.CashFlowRoute
-import com.cashflow.core.ui.permissions.SmsPermissionAndroidHelper
-import com.cashflow.core.ui.permissions.SmsPermissionStatusRow
-import com.cashflow.core.ui.permissions.SmsRestrictedSettingsCard
-import com.cashflow.feature.sms.worker.HistoricalImportProgress
-import com.cashflow.feature.sms.worker.HistoricalImportRange
-import com.cashflow.feature.sms.worker.HistoricalSmsImportWorker
+import com.cashflow.core.ui.permissions.NotificationAccessAndroidHelper
+import com.cashflow.core.ui.permissions.NotificationAccessRestrictedSettingsCard
+import com.cashflow.core.ui.permissions.NotificationAccessStatusRow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -92,12 +91,9 @@ import java.util.Locale
 import javax.inject.Inject
 
 data class SmsHistoryUiState(
-    val permissionStatus: SmsPermissionStatus = SmsPermissionStatus(false, false),
-    val permissionUiState: SmsPermissionUiState = SmsPermissionStateReducer.initial(
-        permissionStatus.toSnapshot(),
-    ),
-    val selectedRange: HistoricalImportRange = HistoricalImportRange.LAST_90_DAYS,
-    val importProgress: HistoricalImportProgress = HistoricalImportProgress(),
+    val accessStatus: NotificationAccessStatus = NotificationAccessStatus(false),
+    val accessUiState: NotificationAccessUiState = NotificationAccessStateReducer.initial(false),
+    val capturePreferences: NotificationCapturePreferences = NotificationCapturePreferences(),
     val recentMessages: List<SmsMessageRecord> = emptyList(),
     val processingHistory: List<SmsProcessingHistoryRecord> = emptyList(),
     val purgedNotice: String? = null,
@@ -107,172 +103,89 @@ data class SmsHistoryUiState(
 class SmsHistoryViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val smsAuditRepository: SmsAuditRepository,
+    private val appPreferencesStore: AppPreferencesStore,
 ) : ViewModel() {
 
-    private val _selectedRange = MutableStateFlow(HistoricalImportRange.LAST_90_DAYS)
-    private val _permissionUiState = MutableStateFlow(
-        SmsPermissionStateReducer.initial(SmsPermissionAndroidHelper.checkSnapshot(appContext)),
+    private val _accessUiState = MutableStateFlow(
+        NotificationAccessStateReducer.initial(
+            NotificationAccessAndroidHelper.isNotificationAccessEnabled(appContext),
+        ),
     )
-    private val _importProgress = MutableStateFlow(HistoricalImportProgress())
     private val _purgedNotice = MutableStateFlow<String?>(null)
 
-    private val workManager: WorkManager by lazy { WorkManager.getInstance(appContext) }
-
     val uiState: StateFlow<SmsHistoryUiState> = combine(
-        _permissionUiState,
-        _selectedRange,
-        _importProgress,
+        _accessUiState,
+        appPreferencesStore.notificationCapture,
         smsAuditRepository.observeRecentMessages(limit = 100),
         smsAuditRepository.observeProcessingHistory(limit = 100),
-    ) { permState, range, progress, messages, history ->
+        _purgedNotice,
+    ) { accessState, capturePrefs, messages, history, notice ->
         SmsHistoryUiState(
-            permissionStatus = SmsPermissionStatus.fromSnapshot(permState.snapshot),
-            permissionUiState = permState,
-            selectedRange = range,
-            importProgress = progress,
+            accessStatus = NotificationAccessStatus(accessState.isEnabled),
+            accessUiState = accessState,
+            capturePreferences = capturePrefs,
             recentMessages = messages,
             processingHistory = history,
-            purgedNotice = _purgedNotice.value,
+            purgedNotice = notice,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = run {
-            val initialPerm = SmsPermissionStateReducer.initial(
-                SmsPermissionAndroidHelper.checkSnapshot(appContext),
+            val initialAccess = NotificationAccessStateReducer.initial(
+                NotificationAccessAndroidHelper.isNotificationAccessEnabled(appContext),
             )
             SmsHistoryUiState(
-                permissionStatus = SmsPermissionStatus.fromSnapshot(initialPerm.snapshot),
-                permissionUiState = initialPerm,
+                accessStatus = NotificationAccessStatus(initialAccess.isEnabled),
+                accessUiState = initialAccess,
+                capturePreferences = appPreferencesStore.notificationCapture.value,
             )
         },
     )
 
-    init {
-        observeHistoricalImportWork()
-    }
-
-    fun refreshPermissions() {
-        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
-        _permissionUiState.update { current ->
-            SmsPermissionStateReducer.onLifecycleResume(current, latest)
-        }
-    }
-
-    fun onPermissionRequestLaunched(
-        nowElapsedMs: Long,
-        shouldShowRationaleBefore: Boolean,
-    ) {
-        _permissionUiState.update { current ->
-            SmsPermissionStateReducer.onRequestLaunched(
+    fun refreshAccessStatus(sdkInt: Int = Build.VERSION.SDK_INT) {
+        val enabled = NotificationAccessAndroidHelper.isNotificationAccessEnabled(appContext)
+        _accessUiState.update { current ->
+            NotificationAccessStateReducer.onLifecycleResume(
                 state = current,
-                nowElapsedMs = nowElapsedMs,
-                shouldShowRationaleBefore = shouldShowRationaleBefore,
-            )
-        }
-    }
-
-    fun onPermissionRequestResult(
-        shouldShowRationaleAfter: Boolean,
-        nowElapsedMs: Long,
-        sdkInt: Int = Build.VERSION.SDK_INT,
-    ) {
-        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
-        _permissionUiState.update { current ->
-            SmsPermissionStateReducer.onRequestResult(
-                state = current,
-                snapshot = latest,
-                shouldShowRationaleAfter = shouldShowRationaleAfter,
-                nowElapsedMs = nowElapsedMs,
+                isEnabled = enabled,
                 sdkInt = sdkInt,
             )
         }
     }
 
-    fun onOpenedAppSettings() {
-        _permissionUiState.update { current ->
-            SmsPermissionStateReducer.onOpenedAppSettings(current)
+    fun onOpenedNotificationSettings() {
+        _accessUiState.update { current ->
+            NotificationAccessStateReducer.onOpenedNotificationSettings(current)
         }
     }
 
-    fun onLifecycleResume() {
-        refreshPermissions()
-    }
-
-    fun selectRange(range: HistoricalImportRange) {
-        _selectedRange.value = range
-    }
-
-    fun startHistoricalImport() {
-        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
-        _permissionUiState.update { current ->
-            SmsPermissionStateReducer.onLifecycleResume(current, latest)
+    fun onOpenedAppInfoSettings() {
+        _accessUiState.update { current ->
+            NotificationAccessStateReducer.onOpenedAppInfoSettings(current)
         }
-        val status = SmsPermissionStatus.fromSnapshot(latest)
-        if (!status.readSmsGranted) {
-            _importProgress.update {
-                it.copy(errorMessage = "Grant Read SMS permission to run read-only historical import.")
-            }
-            return
-        }
-        val request = OneTimeWorkRequestBuilder<HistoricalSmsImportWorker>()
-            .setInputData(HistoricalSmsImportWorker.inputData(_selectedRange.value))
-            .build()
-        workManager.enqueueUniqueWork(
-            HistoricalSmsImportWorker.UNIQUE_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
     }
 
-    fun cancelHistoricalImport() {
-        workManager.cancelUniqueWork(HistoricalSmsImportWorker.UNIQUE_WORK_NAME)
+    fun onLifecycleResume(sdkInt: Int = Build.VERSION.SDK_INT) {
+        refreshAccessStatus(sdkInt)
+    }
+
+    fun setCategoryEnabled(category: NotificationSourceCategory, enabled: Boolean) {
+        appPreferencesStore.setNotificationCategoryEnabled(category, enabled)
+    }
+
+    fun setPackageEnabled(packageName: String, enabled: Boolean) {
+        appPreferencesStore.setNotificationPackageEnabled(packageName, enabled)
+    }
+
+    fun resetSourceDefaults() {
+        appPreferencesStore.resetNotificationCaptureDefaults()
     }
 
     fun purgeRedactedSnippets() {
         viewModelScope.launch {
             val count = smsAuditRepository.purgeRedactedSnippets()
-            _purgedNotice.value = "Purged $count redacted SMS snippet(s); audit hashes retained."
-        }
-    }
-
-    private fun observeHistoricalImportWork() {
-        viewModelScope.launch {
-            workManager.getWorkInfosForUniqueWorkFlow(HistoricalSmsImportWorker.UNIQUE_WORK_NAME)
-                .collect { infos ->
-                    val info = infos.firstOrNull() ?: return@collect
-                    when (info.state) {
-                        WorkInfo.State.ENQUEUED,
-                        WorkInfo.State.RUNNING,
-                        -> {
-                            _importProgress.value = HistoricalSmsImportWorker.parseProgress(
-                                data = info.progress,
-                                isRunning = true,
-                                completed = false,
-                            )
-                        }
-                        WorkInfo.State.SUCCEEDED -> {
-                            _importProgress.value = HistoricalSmsImportWorker.parseProgress(
-                                data = info.outputData,
-                                isRunning = false,
-                                completed = true,
-                            )
-                        }
-                        WorkInfo.State.FAILED -> {
-                            _importProgress.value = HistoricalSmsImportWorker.parseProgress(
-                                data = info.outputData,
-                                isRunning = false,
-                                completed = false,
-                            )
-                        }
-                        WorkInfo.State.CANCELLED -> {
-                            _importProgress.update {
-                                it.copy(isRunning = false, errorMessage = "Historical import cancelled.")
-                            }
-                        }
-                        WorkInfo.State.BLOCKED -> Unit
-                    }
-                }
+            _purgedNotice.value = "Purged $count redacted alert snippet(s); audit hashes retained."
         }
     }
 }
@@ -286,32 +199,20 @@ fun SmsProcessingHistoryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var expandedCategory by remember { mutableStateOf<NotificationSourceCategory?>(null) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
-        viewModel.onPermissionRequestResult(
-            shouldShowRationaleAfter = SmsPermissionAndroidHelper.shouldShowRationale(context),
-            nowElapsedMs = SystemClock.elapsedRealtime(),
-            sdkInt = Build.VERSION.SDK_INT,
-        )
-    }
-
-    val launchPermissionRequest: () -> Unit = {
-        viewModel.onPermissionRequestLaunched(
-            nowElapsedMs = SystemClock.elapsedRealtime(),
-            shouldShowRationaleBefore = SmsPermissionAndroidHelper.shouldShowRationale(context),
-        )
-        permissionLauncher.launch(SmsPermissionAndroidHelper.REQUIRED_PERMISSIONS)
+    val openNotificationSettings: () -> Unit = {
+        viewModel.onOpenedNotificationSettings()
+        NotificationAccessAndroidHelper.openNotificationListenerSettings(context)
     }
 
     val openAppInfoSettings: () -> Unit = {
-        viewModel.onOpenedAppSettings()
-        SmsPermissionAndroidHelper.openAppDetailsSettings(context)
+        viewModel.onOpenedAppInfoSettings()
+        NotificationAccessAndroidHelper.openAppDetailsSettings(context)
     }
 
     LaunchedEffect(context) {
-        viewModel.refreshPermissions()
+        viewModel.refreshAccessStatus()
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -331,7 +232,7 @@ fun SmsProcessingHistoryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("SMS Processing & Import") },
+                title = { Text("Alert Capture & Audit") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -352,76 +253,16 @@ fun SmsProcessingHistoryScreen(
                 .padding(horizontal = CashFlowTheme.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
-            if (!state.permissionStatus.fullyEnabled) {
-                item(key = "sms_permission_banner", contentType = "sms_permission_banner") {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(CashFlowTheme.spacing.lg),
-                            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Rounded.WarningAmber, contentDescription = null)
-                                Text(
-                                    text = if (state.permissionStatus.manualOnlyMode) {
-                                        "Automatic SMS tracking is off"
-                                    } else {
-                                        "Partial SMS access enabled"
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                            Text(
-                                text = "Manual entry, accounts, budgets, insights, and encrypted backups continue working normally. Grant RECEIVE_SMS and READ_SMS for local on-device detection.",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            SmsPermissionStatusRow(
-                                label = "Real-time SMS Intake (RECEIVE_SMS)",
-                                granted = state.permissionStatus.receiveSmsGranted,
-                            )
-                            SmsPermissionStatusRow(
-                                label = "Historical SMS Import (READ_SMS)",
-                                granted = state.permissionStatus.readSmsGranted,
-                            )
-                            if (state.permissionUiState.guidanceState == SmsPermissionGuidanceState.DENIED_CAN_RETRY) {
-                                Text(
-                                    text = "SMS permissions were declined. Tap below to request them again whenever you are ready.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                            if (!state.permissionUiState.returnedFromSettingsStillDenied) {
-                                Button(onClick = launchPermissionRequest) {
-                                    Text("Grant SMS Permissions")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (state.permissionUiState.showAppInfoRecoveryCard) {
-                item(key = "sms_restricted_settings_card", contentType = "sms_restricted_settings_card") {
-                    SmsRestrictedSettingsCard(
-                        state = state.permissionUiState,
-                        onOpenAppInfo = openAppInfoSettings,
-                        onRequestPermissions = launchPermissionRequest,
-                    )
-                }
-            }
-
-            item {
+            item(key = "notification_access_banner", contentType = "notification_access_banner") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (state.accessStatus.notificationAccessEnabled) {
+                            MaterialTheme.colorScheme.surface
+                        } else {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        },
+                    ),
                 ) {
                     Column(
                         modifier = Modifier
@@ -433,70 +274,188 @@ fun SmsProcessingHistoryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null)
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null)
                             Text(
-                                text = "Read-Only Historical SMS Import",
+                                text = if (state.accessStatus.notificationAccessEnabled) {
+                                    "Notification Access Active"
+                                } else {
+                                    "Automatic Transaction Capture is Off"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                         Text(
-                            text = "Scans existing inbox messages locally without modifying or deleting any SMS.",
+                            text = "CashFlow listens only to allowlisted bank, UPI, wallet, and SMS app transaction notifications completely offline on your device. Personal chat apps are never inspected, and the app uses zero SMS or internet permissions.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            HistoricalImportRange.entries.forEach { range ->
-                                FilterChip(
-                                    selected = state.selectedRange == range,
-                                    onClick = { viewModel.selectRange(range) },
-                                    label = { Text(range.label) },
-                                )
-                            }
-                        }
-                        val progress = state.importProgress
-                        if (progress.isRunning) {
-                            val fraction = if (progress.totalEstimate > 0) {
-                                progress.scanned.toFloat() / progress.totalEstimate.toFloat()
-                            } else {
-                                0f
-                            }
-                            LinearProgressIndicator(
-                                progress = { fraction.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                        NotificationAccessStatusRow(
+                            label = "Financial Notification Access",
+                            enabled = state.accessStatus.notificationAccessEnabled,
+                        )
+                        Button(onClick = openNotificationSettings) {
                             Text(
-                                text = "Scanned ${progress.scanned}/${progress.totalEstimate} • Imported ${progress.imported} • Duplicates ${progress.duplicatesSkipped}",
-                                style = MaterialTheme.typography.bodySmall,
+                                if (state.accessStatus.notificationAccessEnabled) {
+                                    "Manage Notification Access"
+                                } else {
+                                    "Open Notification Access"
+                                },
                             )
-                            OutlinedButton(onClick = viewModel::cancelHistoricalImport) {
-                                Text("Cancel Import")
-                            }
-                        } else {
-                            Button(
-                                onClick = viewModel::startHistoricalImport,
-                                enabled = state.permissionStatus.readSmsGranted,
+                        }
+                    }
+                }
+            }
+
+            if (state.accessUiState.showRestrictedSettingsCard) {
+                item(key = "notification_restricted_settings_card", contentType = "notification_restricted_settings_card") {
+                    NotificationAccessRestrictedSettingsCard(
+                        state = state.accessUiState,
+                        onOpenAppInfo = openAppInfoSettings,
+                        onOpenNotificationSettings = openNotificationSettings,
+                    )
+                }
+            }
+
+            item(key = "allowed_sources_card", contentType = "allowed_sources_card") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CashFlowTheme.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("Start Historical Import")
-                            }
-                            if (progress.completed) {
+                                Icon(Icons.Rounded.Tune, contentDescription = null)
                                 Text(
-                                    text = "Last run: ${progress.scanned} scanned, ${progress.imported} transactions imported, ${progress.duplicatesSkipped} duplicates skipped, ${progress.ignored} ignored.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    text = "Allowed Notification Sources",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            progress.errorMessage?.let { err ->
-                                Text(
-                                    text = err,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                            TextButton(onClick = viewModel::resetSourceDefaults) {
+                                Text("Reset")
                             }
                         }
+                        Text(
+                            text = "Choose which financial & SMS app categories CashFlow may parse. Personal chat and social apps (WhatsApp, Telegram, Signal, Instagram) are permanently excluded.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        NotificationSourceCategory.entries.forEachIndexed { index, category ->
+                            if (index > 0) HorizontalDivider()
+                            val categoryEnabled = category in state.capturePreferences.enabledCategories
+                            val sourcesInCategory = remember(category) {
+                                FinancialNotificationSourceCatalog.sourcesByCategory(category)
+                            }
+                            val enabledCount = sourcesInCategory.count { src ->
+                                state.capturePreferences.isPackageAllowed(src.packageName)
+                            }
+                            val isExpanded = expandedCategory == category
+
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = category.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "${category.description} ($enabledCount/${sourcesInCategory.size} apps)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            expandedCategory = if (isExpanded) null else category
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isExpanded) {
+                                                Icons.Rounded.ExpandLess
+                                            } else {
+                                                Icons.Rounded.ExpandMore
+                                            },
+                                            contentDescription = if (isExpanded) "Collapse apps" else "Expand apps",
+                                        )
+                                    }
+                                    Switch(
+                                        checked = categoryEnabled,
+                                        onCheckedChange = { checked ->
+                                            viewModel.setCategoryEnabled(category, checked)
+                                        },
+                                    )
+                                }
+
+                                if (isExpanded) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        sourcesInCategory.forEach { source ->
+                                            val pkgEnabled = source.packageName !in state.capturePreferences.disabledPackages
+                                            FilterChip(
+                                                selected = categoryEnabled && pkgEnabled,
+                                                enabled = categoryEnabled,
+                                                onClick = {
+                                                    viewModel.setPackageEnabled(source.packageName, !pkgEnabled)
+                                                },
+                                                label = { Text(source.displayName) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "capture_modes_info_card", contentType = "capture_modes_info_card") {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(CashFlowTheme.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = null)
+                            Text(
+                                text = "Real-Time Capture, Manual Entry & Backups",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            text = "To protect your privacy and avoid invasive SMS inbox permissions, CashFlow does not read past SMS threads. New bank and UPI alerts are captured in real time via Notification Access, older entries can be logged manually anytime, and existing CashFlow data can be restored from an encrypted .cfbk backup in Settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -522,8 +481,8 @@ fun SmsProcessingHistoryScreen(
             if (state.recentMessages.isEmpty()) {
                 item {
                     CashFlowEmptyView(
-                        title = "No SMS messages audited yet",
-                        subtitle = "Incoming financial SMS and read-only historical imports appear here with minimal redacted metadata.",
+                        title = "No financial alerts audited yet",
+                        subtitle = "Allowlisted bank, UPI, and SMS transaction alerts processed on-device appear here with minimal redacted metadata.",
                     )
                 }
             } else {
@@ -570,7 +529,7 @@ private fun SmsAuditRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(Icons.Rounded.Sms, contentDescription = null)
+                    Icon(Icons.Rounded.Security, contentDescription = null)
                     Text(
                         text = buildString {
                             append(message.senderAddress)

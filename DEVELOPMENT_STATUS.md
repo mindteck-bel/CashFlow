@@ -34,7 +34,8 @@
 | **Phase 21** | Offline Verification & Backup Resilience | Completed & Tested | `dev` (`d6d764e`) | 144/144 unit & Robolectric tests passing across 45 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 22** | Final Testing, Release Build & GitHub Release Workflow | Completed & Verified (Headless/CI) | `dev` (`a9c015b`) | 144/144 tests passing (45 suites); R8 signed release APK/AAB verified via `apksigner` v2/v3 & `aapt2` |
 | **Phase 23** | Final Review | Completed | `dev` (`b446902`) | Final audit complete; release-candidate ready for physical-device QA & permanent signing secret setup |
-| **Post-RC Update** | Android 13+ SMS Permission Onboarding & Restricted Settings Flow | Completed & Tested | `dev` | 153/153 tests passing across 47 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Post-RC Update 1** | Android 13+ SMS Permission Onboarding & Restricted Settings Flow (Superseded) | Superseded | `dev` | 153/153 tests passing across 47 suites (superseded by zero-SMS `NotificationListenerService` migration) |
+| **Post-RC Update 2** | Zero-SMS Privacy-First `NotificationListenerService` Migration | Completed & Tested | `dev` | 157/157 tests passing across 47 suites; R8 APK verified zero `RECEIVE_SMS`/`READ_SMS`/`INTERNET` via `aapt2` |
 
 ---
 
@@ -564,10 +565,32 @@
 
 ---
 
+## Post-RC Update 2 — Zero-SMS Privacy-First `NotificationListenerService` Migration
+
+**Status:** Completed & Tested on `dev`
+
+- **Removed All SMS Permissions & Telephony Dependencies:** Removed `RECEIVE_SMS`, `READ_SMS`, `android.hardware.telephony`, `SmsBroadcastReceiver`, `HistoricalSmsImportWorker`, and all `Telephony.Sms` / `content://sms` reads. Added explicit `tools:node="remove"` entries for `RECEIVE_SMS` and `READ_SMS` in `app/src/main/AndroidManifest.xml` and added both to the `.github/workflows/release.yml` `aapt2 dump permissions` gate, `ManifestSecurityVerificationTest`, and `Phase21OfflineAndBackupVerificationTest`.
+- **Implemented `CashFlowNotificationListenerService` (`BIND_NOTIFICATION_LISTENER_SERVICE`):**
+  - Strictly ignores self notifications (`packageName == applicationContext.packageName`), ongoing (`FLAG_ONGOING_EVENT`), foreground-service (`FLAG_FOREGROUND_SERVICE`), and group-summary (`FLAG_GROUP_SUMMARY`) alerts.
+  - Enforces a curated on-device **Financial & SMS Source Allowlist** (`FinancialNotificationSourceCatalog`: standard Android/OEM SMS apps plus major Indian UPI, bank, card, and wallet apps) with per-category and per-app local toggles persisted in `AppPreferencesStore`. Personal chat/social apps (WhatsApp, Telegram, Signal, Instagram, etc.), OTPs, promos, and payment requests are discarded immediately in memory without persistence or logging.
+  - Seals financial candidates into the existing EC P-256 `IntakeDropBoxQueue` when the vault is locked (zeroing plaintext bytes immediately) and processes through the 8-stage pipeline when unlocked.
+- **Direct UPI / Bank Push Parsing & Cross-Channel Deduplication:**
+  - Added `NotificationAlertNormalizer` (`EXTRA_TITLE`, `EXTRA_TEXT`, `EXTRA_BIG_TEXT`, `EXTRA_SUB_TEXT`) and extended `SmsSenderClassifier`, `SmsPreFilter`, and `SmsParserRules` for direct UPI/bank app push alerts (GPay, PhonePe, Paytm, CRED, Amazon Pay, bank push alerts).
+  - Added Layer 3b cross-channel deduplication (`DeduplicationVerdict.MergeCrossChannel`) in `DeduplicationEngine` / `DefaultSmsPipelineProcessor` so simultaneous bank SMS notifications and UPI app push alerts within ±120s merge cleanly into a single enriched transaction.
+- **Onboarding, Alert Capture & Settings/Privacy UX:**
+  - Replaced `SmsPermissionSetup` with `NotificationAccessSetup` after Recovery Key verification (`Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS`, transparent offline privacy copy, skippable manual mode, `ON_RESUME` re-check via `NotificationManagerCompat.getEnabledListenerPackages`, and Android 13+ Restricted Settings guidance card opening `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`).
+  - Updated `SmsFeature` ("Alert Capture & Audit") with Notification Access status, Allowed Notification Sources category/package toggles, and real-time capture + manual entry + `.cfbk` restore guidance (replacing old `READ_SMS` historical inbox import UI), plus updated `NotificationPreferencesScreen` and `PrivacyAndDataManagementScreen`.
+- **Tests & R8 Release Smoke Verification:**
+  - Added `NotificationAccessAndFilterTest` (10 JVM tests) and `NotificationListenerPipelineTest` (3 Robolectric + Room integration tests), and updated `ManifestSecurityVerificationTest` & `Phase21OfflineAndBackupVerificationTest`.
+  - Full build & tests: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain` — **157/157 passed across 47 suites, 0 failures, 0 Kotlin compiler warnings**.
+  - R8 release smoke test (`:app:assembleRelease :app:bundleRelease :app:lintVitalRelease`) with ephemeral `/tmp` keystore (deleted immediately afterward): `app-release.apk` (25 MB) and `app-release.aab` (17 MB) built cleanly, `apksigner` verified v2/v3, and `aapt2 dump permissions` confirmed ZERO `RECEIVE_SMS`, ZERO `READ_SMS`, and ZERO `INTERNET`/forbidden permissions.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 153/153 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
+Result: **BUILD SUCCESSFUL — 157/157 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -591,8 +614,8 @@ Result: **BUILD SUCCESSFUL — 153/153 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.sms.NotificationAccessAndFilterTest` | 10 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
-| `:core` | `com.cashflow.core.sms.SmsPermissionStateMachineTest` | 7 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
@@ -613,18 +636,18 @@ Result: **BUILD SUCCESSFUL — 153/153 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
 | `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
-| `:feature-sms` | `com.cashflow.feature.sms.SmsPermissionFlowTest` | 2 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **47 test suites** | **153** | **0** |
+| **Total** | **47 test suites** | **157** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 153 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 157 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

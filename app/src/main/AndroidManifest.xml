@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Zero-network, zero-overlay, zero-battery-exemption hard enforcement -->
+    <!-- Zero-network, zero-SMS, zero-overlay, zero-battery-exemption hard enforcement -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
@@ -11,17 +11,13 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
 
-    <!-- Direct/personal APK approved permissions -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Minimal Play-Store-compatible offline permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
 
     <application
         android:name=".CashFlowApplication"
@@ -49,15 +45,16 @@
             </intent-filter>
         </activity>
 
-        <!-- Event-driven SMS receiver strictly guarded by BROADCAST_SMS permission (zero persistent services) -->
-        <receiver
-            android:name="com.cashflow.feature.sms.receiver.SmsBroadcastReceiver"
+        <!-- Privacy-first NotificationListenerService for allowlisted financial & SMS alerts (zero SMS or network permissions) -->
+        <service
+            android:name="com.cashflow.feature.sms.notification.CashFlowNotificationListenerService"
             android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
+            android:label="@string/notification_listener_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+                <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
-        </receiver>
+        </service>
 
         <!-- Hardened internal receiver for Smart Transaction Assistant notification quick actions -->
         <receiver

@@ -28,11 +28,11 @@ interface SmsParserRule {
 internal object SmsRuleExtractors {
 
     private val CREDIT_VERB_REGEX = Regex(
-        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|cashback\s+credited|payment\s+received|upi/cr|(?:upi|imps|neft|rtgs)\s+credit)\b""",
+        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|cashback\s+credited|payment\s+received|money\s+received|upi/cr|(?:upi|imps|neft|rtgs)\s+credit)\b""",
     )
 
     private val DEBIT_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|purchased|sent|transferred|auto[- ]?debited|upi/dr|(?:upi|imps|neft|rtgs)\s+debit|emi\s+of|bill\s+payment)\b""",
+        """(?i)\b(?:debited|spent|paid|withdrawn|deducted|charged|purchased|sent|transferred|auto[- ]?debited|auto[- ]?paid|upi/dr|(?:upi|imps|neft|rtgs)\s+debit|emi\s+of|bill\s+payment|payment\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
     )
 
     private val REFUND_REGEX = Regex("""(?i)\b(?:refund(?:ed)?|chargeback|returned)\b""")
@@ -60,12 +60,14 @@ internal object SmsRuleExtractors {
         Regex("""(?i)\b(?:to|from)\s+VPA\s+[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\s*\(([^)]{2,45})\)"""),
         // "Info: SWIGGY BANGALORE" / "Merchant: ZOMATO" / "Payee: UBER"
         Regex("""(?i)\b(?:merchant|payee|beneficiary|info)\s*[:;-]\s*([A-Za-z0-9 .&*'/@_-]{2,48}?)(?=\s*(?:\.|,|;|\b(?:on|via|ref|utr|rrn|avl|bal|not\s+you|call|if)\b|$))"""),
-        // "at SWIGGY on 01-Dec" / "spent on card ... at AMAZON INDIA on"
-        Regex("""(?i)\bat\s+([A-Za-z0-9 .&*'_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|for|via|ref|utr|rrn|avl|bal|using|through|not\s+you|if\s+not|call)\b|$))"""),
-        // "paid to ZOMATO" / "trf to UBER" / "sent to RAHUL SHARMA" / "towards NETFLIX"
-        Regex("""(?i)\b(?:paid\s+to|trf\s+to|transferred\s+to|sent\s+to|debited\s+(?:for|towards)|towards|to)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|ref|utr|rrn|avl|bal|using|through|from|a/c|acct|account|upi\s+ref|not\s+you|if\s+not|call)\b|$))"""),
+        // "at SWIGGY on 01-Dec" / "Paid Rs. 250 at Uber from HDFC Bank"
+        Regex("""(?i)\bat\s+([A-Za-z0-9 .&*'_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|for|via|from|ref|utr|rrn|avl|bal|using|through|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
+        // "paid to ZOMATO" / "Payment of ₹1,200 to Zomato successful" / "sent to RAHUL SHARMA" / "towards NETFLIX"
+        Regex("""(?i)\b(?:paid\s+to|trf\s+to|transferred\s+to|sent\s+to|debited\s+(?:for|towards)|towards|to)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|ref|utr|rrn|avl|bal|using|through|from|a/c|acct|account|upi\s+ref|successful|succeeded|completed|confirmed|not\s+you|if\s+not|call)\b|$))"""),
         // Credit source: "received from ACME CORP" / "credited by EMPLOYER"
-        Regex("""(?i)\b(?:received\s+from|credited\s+by|refund\s+from|from)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|to|in|into|ref|utr|rrn|avl|bal|a/c|acct|account)\b|$))"""),
+        Regex("""(?i)\b(?:received\s+from|credited\s+by|refund\s+from|from)\s+([A-Za-z0-9 .&*'@_-]{2,45}?)(?=\s*(?:\.|,|;|\b(?:on|via|to|in|into|ref|utr|rrn|avl|bal|a/c|acct|account|successful|succeeded|completed)\b|$))"""),
+        // Push notification title prefix: "Swiggy: You paid ₹450" / "Zomato: Payment of ₹320 successful"
+        Regex("""(?i)^([A-Za-z0-9 .&*'_-]{2,40}?)\s*:\s*(?:you\s+)?(?:paid|sent|received|refunded|debited|credited|payment\s+of)\b"""),
     )
 
     private val MERCHANT_NOISE_PREFIX_REGEX = Regex("""(?i)^(?:vpa\s+|upi[-/]|imps[-/]|neft[-/]|pos\s+|ecom\s+)""")

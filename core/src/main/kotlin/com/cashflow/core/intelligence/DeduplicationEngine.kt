@@ -8,10 +8,20 @@ sealed interface DeduplicationVerdict {
     data object Unique : DeduplicationVerdict
 
     /**
-     * Layer 2 (UTR/RRN) match: same transaction reported by two alerts (e.g. Bank SMS + UPI SMS).
+     * Layer 2 (UTR/RRN) match: same transaction reported by two alerts (e.g. Bank SMS + UPI app).
      * Merge complementary fields into [existing] rather than creating a second transaction.
      */
     data class MergeByReference(
+        val existing: FinancialTransaction,
+        val merged: FinancialTransaction,
+    ) : DeduplicationVerdict
+
+    /**
+     * Layer 3b cross-channel match: same transaction reported by both an SMS notification and a
+     * UPI/wallet/bank app push notification within ±120s with identical amount, direction, and
+     * compatible merchant across different source accounts.
+     */
+    data class MergeCrossChannel(
         val existing: FinancialTransaction,
         val merged: FinancialTransaction,
     ) : DeduplicationVerdict
@@ -97,6 +107,38 @@ object DeduplicationEngine {
             }
         }
 
+        // Layer 3b: Cross-channel SMS + UPI/wallet app push deduplication within ±120 seconds.
+        // Handles the common case where a Bank SMS alert resolves to "HDFC Bank ••••4821" with a UTR
+        // and a Google Pay/PhonePe/Paytm push notification resolves to a UPI app account without UTR.
+        val candidateNorm = MerchantNormalizer.normalizeDescriptor(candidate.rawMerchantText)
+        if (candidateNorm.isNotEmpty()) {
+            val crossChannelMatch = recentWindowTransactions.firstOrNull { existing ->
+                val existingRef = existing.referenceNumber?.trim()?.takeIf { it.length >= 6 }
+                val hasConflictingReference =
+                    ref != null && existingRef != null && !existingRef.equals(ref, ignoreCase = true)
+                val existingNorm = MerchantNormalizer.normalizeDescriptor(existing.rawMerchantText)
+                val merchantsCompatible = existingNorm.isNotEmpty() && (
+                    existingNorm == candidateNorm ||
+                        existingNorm.contains(candidateNorm) ||
+                        candidateNorm.contains(existingNorm)
+                    )
+                !hasConflictingReference &&
+                    existing.accountId != resolvedAccountId &&
+                    existing.currency == candidate.currency &&
+                    existing.amountMinor == candidate.amountMinor &&
+                    existing.direction == candidate.direction &&
+                    abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs) <= FUZZY_WINDOW_MS &&
+                    merchantsCompatible
+            }
+            if (crossChannelMatch != null) {
+                val merged = mergeComplementaryFields(crossChannelMatch, candidate, nowEpochMs)
+                return DeduplicationVerdict.MergeCrossChannel(
+                    existing = crossChannelMatch,
+                    merged = merged,
+                )
+            }
+        }
+
         return DeduplicationVerdict.Unique
     }
 
@@ -113,10 +155,12 @@ object DeduplicationEngine {
             else -> existing.rawMerchantText
         }
         val betterVpa = existing.recipientUpiVpa ?: candidate.upiVpa
+        val betterReference = existing.referenceNumber ?: candidate.referenceNumber
         val betterDescription = existing.description ?: candidate.description
         return existing.copy(
             rawMerchantText = betterRawMerchant,
             recipientUpiVpa = betterVpa,
+            referenceNumber = betterReference,
             description = betterDescription,
             updatedAtEpochMs = nowEpochMs,
         )

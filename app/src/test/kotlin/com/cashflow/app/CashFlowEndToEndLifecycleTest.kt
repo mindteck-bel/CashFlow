@@ -67,7 +67,7 @@ import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.core.ui.navigation.TopLevelTab
 import com.cashflow.feature.backup.BackupAndExportUseCase
 import com.cashflow.feature.clarification.domain.ClarificationResolutionUseCase
-import com.cashflow.feature.sms.SmsPermissionHelper
+import com.cashflow.feature.sms.NotificationAccessHelper
 import com.cashflow.feature.sms.ingestion.DefaultSmsPipelineProcessor
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -468,7 +468,7 @@ class CashFlowEndToEndLifecycleTest {
             CashFlowRoute.PinCreation,
             CashFlowRoute.BiometricConfig,
             CashFlowRoute.RecoveryKeySetup,
-            CashFlowRoute.SmsPermissionSetup,
+            CashFlowRoute.NotificationAccessSetup,
             CashFlowRoute.VaultLock,
             CashFlowRoute.HomeDashboard,
             CashFlowRoute.TransactionList(),
@@ -519,11 +519,10 @@ class CashFlowEndToEndLifecycleTest {
             ),
         ).isInstanceOf(ValidatedAppIntent.Rejected::class.java)
 
-        // Revoked SMS & Notification permissions never throw or crash
-        val smsStatus = SmsPermissionHelper.checkStatus(context)
-        assertThat(smsStatus.receiveSmsGranted).isFalse()
-        assertThat(smsStatus.readSmsGranted).isFalse()
-        assertThat(smsStatus.manualOnlyMode).isTrue()
+        // Disabled Notification Access & revoked Notification permission never throw or crash
+        val accessStatus = NotificationAccessHelper.checkStatus(context)
+        assertThat(accessStatus.notificationAccessEnabled).isFalse()
+        assertThat(accessStatus.manualOnlyMode).isTrue()
 
         val prefs = SharedPrefsAppPreferencesStore(context)
         val session = VaultSessionManagerImpl(monotonicClock, NoOpSafeLogger)

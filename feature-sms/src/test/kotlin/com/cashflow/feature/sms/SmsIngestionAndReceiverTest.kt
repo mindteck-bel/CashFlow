@@ -24,14 +24,15 @@ import com.cashflow.core.security.crypto.InMemoryKeystoreProvider
 import com.cashflow.core.security.crypto.IntakeDropBoxQueue
 import com.cashflow.core.security.vault.VaultHeaderStore
 import com.cashflow.core.security.vault.VaultManager
+import com.cashflow.core.sms.IncomingNotificationEvent
+import com.cashflow.core.sms.NotificationFilterDecision
 import com.cashflow.core.sms.RawSmsInput
 import com.cashflow.core.sms.SmsParsingEngine
-import com.cashflow.core.sms.SmsPreFilter
 import com.cashflow.core.time.MonotonicClock
 import com.cashflow.core.time.WallClock
 import com.cashflow.feature.sms.ingestion.DefaultSmsPipelineProcessor
 import com.cashflow.feature.sms.ingestion.IntakeDropBoxDrainCoordinator
-import com.cashflow.feature.sms.receiver.SmsBroadcastReceiver
+import com.cashflow.feature.sms.notification.CashFlowNotificationListenerService
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -125,41 +126,46 @@ class SmsIngestionAndReceiverTest {
     }
 
     @Test
-    fun `receiver seals financial SMS into encrypted drop-box while locked and drains cleanly on unlock`() = runTest {
+    fun `notification listener seals financial SMS alert into encrypted drop-box while locked and drains cleanly on unlock`() = runTest {
         // Initialize vault and lock it
         val created = vaultManager.createVault("19283746".toCharArray())
         assertThat(created.isSuccess).isTrue()
         vaultSessionManager.lock("TEST_LOCK")
 
-        val receiver = SmsBroadcastReceiver()
+        val listener = CashFlowNotificationListenerService()
         var workerEnqueued = 0
 
-        val incoming = listOf(
-            RawSmsInput(
-                senderAddress = "VM-HDFCBK",
-                body = "482910 is your OTP for Rs. 5,000 at AMAZON. Do not share.",
-                receivedAtEpochMs = nowEpochMs,
-            ),
-            RawSmsInput(
-                senderAddress = "VM-HDFCBK",
-                body = "Sent Rs.350.00 From HDFC Bank A/C *1234 To SWIGGY On 01/12/26 Ref 433512345678 Avl Bal Rs.45,120.00",
-                receivedAtEpochMs = nowEpochMs,
-            ),
-        ).filter { SmsPreFilter.isLikelyFinancialCandidate(it.senderAddress, it.body) }
-
-        assertThat(incoming).hasSize(1)
-
-        val sealed = receiver.handleCandidates(
+        val otpDecision = listener.handleIncomingNotification(
             context = context,
-            candidates = incoming,
+            event = IncomingNotificationEvent(
+                packageName = "com.google.android.apps.messaging",
+                postTimeEpochMs = nowEpochMs,
+                title = "VM-HDFCBK",
+                text = "482910 is your OTP for Rs. 5,000 at AMAZON. Do not share.",
+            ),
             vaultManager = vaultManager,
             vaultSessionManager = vaultSessionManager,
             safeLogger = NoOpSafeLogger,
             enqueueWork = { workerEnqueued++ },
         )
+        assertThat(otpDecision).isInstanceOf(NotificationFilterDecision.Ignored::class.java)
+
+        val txnDecision = listener.handleIncomingNotification(
+            context = context,
+            event = IncomingNotificationEvent(
+                packageName = "com.google.android.apps.messaging",
+                postTimeEpochMs = nowEpochMs,
+                title = "VM-HDFCBK",
+                text = "Sent Rs.350.00 From HDFC Bank A/C *1234 To SWIGGY On 01/12/26 Ref 433512345678 Avl Bal Rs.45,120.00",
+            ),
+            vaultManager = vaultManager,
+            vaultSessionManager = vaultSessionManager,
+            safeLogger = NoOpSafeLogger,
+            enqueueWork = { workerEnqueued++ },
+        )
+        assertThat(txnDecision).isInstanceOf(NotificationFilterDecision.Accepted::class.java)
 
         // While locked: sealed to intake_queue/*.enc, zero worker enqueued, zero plaintext on disk
-        assertThat(sealed).isEqualTo(1)
         assertThat(workerEnqueued).isEqualTo(0)
         val encFiles = intakeQueue.listPendingFiles()
         assertThat(encFiles).hasSize(1)
@@ -225,10 +231,9 @@ class SmsIngestionAndReceiverTest {
     }
 
     @Test
-    fun `permission helper reports manual fallback mode cleanly when SMS permissions are not granted`() {
-        val status = SmsPermissionHelper.checkStatus(context)
-        assertThat(status.receiveSmsGranted).isFalse()
-        assertThat(status.readSmsGranted).isFalse()
+    fun `notification access helper reports manual fallback mode cleanly when listener access is disabled`() {
+        val status = NotificationAccessHelper.checkStatus(context)
+        assertThat(status.notificationAccessEnabled).isFalse()
         assertThat(status.manualOnlyMode).isTrue()
     }
 }

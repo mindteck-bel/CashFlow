@@ -70,15 +70,15 @@ private val financialWorkspaceLinks = listOf(
     SettingsLink("Categories", "Organize income and expense categories", CashFlowRoute.CategoryManagement),
     SettingsLink("Merchants & Rules", "Review learned aliases and deterministic rules", CashFlowRoute.MerchantManagement),
     SettingsLink("Budgets & Goals", "Track monthly spending caps and savings milestones", CashFlowRoute.BudgetsAndGoals),
-    SettingsLink("SMS Processing History", "SMS permissions, local parsing audit, and historical import", CashFlowRoute.SmsProcessingHistory),
+    SettingsLink("Alert Capture & Audit", "Notification Access, allowed bank/UPI/SMS apps, and capture log", CashFlowRoute.SmsProcessingHistory),
     SettingsLink("Pending Clarifications", "Review transactions awaiting your input", CashFlowRoute.PendingClarifications),
 )
 
 private val securityAndPrivacyLinks = listOf(
-    SettingsLink("Notification Preferences", "Smart Assistant mode, reminder channels, lock-screen redaction", CashFlowRoute.NotificationPreferences),
+    SettingsLink("Notification Preferences", "Allowed capture sources, Smart Assistant mode, lock-screen redaction", CashFlowRoute.NotificationPreferences),
     SettingsLink("Security Settings", "PIN, Strong Biometrics, inactivity timeout, key rotation, audit log", CashFlowRoute.SecuritySettings),
     SettingsLink("Backup & Restore", "Encrypted local .cfbk backups, CSV export, monthly report", CashFlowRoute.BackupAndRestore),
-    SettingsLink("Privacy & Data Management", "Offline guarantees, SMS permissions, local wipe controls", CashFlowRoute.PrivacyAndData),
+    SettingsLink("Privacy & Data Management", "Offline guarantees, Notification Access, local wipe controls", CashFlowRoute.PrivacyAndData),
 )
 
 fun NavGraphBuilder.settingsNavGraph(

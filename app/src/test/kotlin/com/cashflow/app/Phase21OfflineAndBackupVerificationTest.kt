@@ -176,6 +176,8 @@ class Phase21OfflineAndBackupVerificationTest {
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.WAKE_LOCK",
         "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS",
     )
 
     @Before
@@ -318,7 +320,7 @@ class Phase21OfflineAndBackupVerificationTest {
     fun `production codebase and Gradle definitions contain zero network APIs or third-party telemetry SDKs`() {
         val repoRoot = locateRepoRoot()
         val forbiddenCodeRegex = Regex(
-            """\b(java\.net\.|javax\.net\.|android\.net\.http|ConnectivityManager|HttpURLConnection|URLConnection|okhttp3|retrofit2|io\.ktor|com\.google\.firebase|android\.webkit\.WebView|SocketChannel|DatagramSocket|ServerSocket)\b""",
+            """\b(java\.net\.|javax\.net\.|android\.net\.http|ConnectivityManager|HttpURLConnection|URLConnection|okhttp3|retrofit2|io\.ktor|com\.google\.firebase|android\.webkit\.WebView|SocketChannel|DatagramSocket|ServerSocket|Telephony\.Sms|SmsBroadcastReceiver)\b|content://sms""",
         )
 
         val mainKotlinFiles = repoRoot.walkTopDown()

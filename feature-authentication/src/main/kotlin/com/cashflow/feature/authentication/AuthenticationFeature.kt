@@ -11,7 +11,7 @@ import com.cashflow.core.ui.navigation.CashFlowRoute
 /**
  * Self-contained onboarding navigation flow sharing a single [OnboardingViewModel]
  * across Welcome -> Security Setup -> PIN Creation -> Biometric Config -> Recovery Key Setup
- * -> SMS Permission Setup.
+ * -> Notification Access Setup.
  */
 @Composable
 fun OnboardingFlowHost(
@@ -70,11 +70,11 @@ fun NavGraphBuilder.authenticationNavGraph(
         val vm = onboardingViewModel ?: hiltViewModel()
         RecoveryKeySetupScreen(
             viewModel = vm,
-            onCompleted = { onNavigate(CashFlowRoute.SmsPermissionSetup) },
+            onCompleted = { onNavigate(CashFlowRoute.NotificationAccessSetup) },
         )
     }
-    composable<CashFlowRoute.SmsPermissionSetup> {
-        SmsPermissionSetupScreen(
+    composable<CashFlowRoute.NotificationAccessSetup> {
+        NotificationAccessSetupScreen(
             onFinished = onOnboardingCompleted,
         )
     }

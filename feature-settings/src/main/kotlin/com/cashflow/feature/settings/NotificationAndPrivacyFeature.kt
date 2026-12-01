@@ -42,11 +42,13 @@ import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.settings.NotificationPreferencesState
 import com.cashflow.core.settings.SmartAssistantMode
+import com.cashflow.core.sms.NotificationCapturePreferences
+import com.cashflow.core.sms.NotificationSourceCategory
 import com.cashflow.core.time.DispatcherProvider
 import com.cashflow.core.ui.components.FeatureShellScreen
-import com.cashflow.core.ui.permissions.SmsPermissionStatusRow
-import com.cashflow.core.ui.permissions.SmsRestrictedSettingsCard
-import com.cashflow.core.ui.permissions.rememberSmsPermissionController
+import com.cashflow.core.ui.permissions.NotificationAccessRestrictedSettingsCard
+import com.cashflow.core.ui.permissions.NotificationAccessStatusRow
+import com.cashflow.core.ui.permissions.rememberNotificationAccessController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +66,11 @@ class NotificationPreferencesViewModel @Inject constructor(
 ) : ViewModel() {
 
     val state: StateFlow<NotificationPreferencesState> = appPreferencesStore.notifications
+    val capturePreferences: StateFlow<NotificationCapturePreferences> = appPreferencesStore.notificationCapture
+
+    fun setCaptureCategoryEnabled(category: NotificationSourceCategory, enabled: Boolean) {
+        appPreferencesStore.setNotificationCategoryEnabled(category, enabled)
+    }
 
     fun selectSmartAssistantMode(mode: SmartAssistantMode) {
         appPreferencesStore.setSmartAssistantMode(mode)
@@ -100,6 +107,9 @@ fun NotificationPreferencesScreen(
     viewModel: NotificationPreferencesViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.state.collectAsStateWithLifecycle()
+    val capturePrefs by viewModel.capturePreferences.collectAsStateWithLifecycle()
+    val notificationAccessController = rememberNotificationAccessController()
+    val accessState = notificationAccessController.state
     val context = LocalContext.current
     val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(
@@ -172,6 +182,58 @@ fun NotificationPreferencesScreen(
             }
         }
 
+        item(key = "capture_access_header") {
+            CashFlowSectionHeader(title = "Financial Notification Capture")
+        }
+
+        item(key = "capture_access_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    NotificationAccessStatusRow(
+                        label = "Financial Notification Access",
+                        enabled = accessState.isEnabled,
+                    )
+                    Text(
+                        text = "CashFlow listens only to allowlisted bank, UPI, wallet, and SMS app notifications locally on-device. Personal chat apps are never inspected.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = notificationAccessController.openNotificationAccessSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (accessState.isEnabled) {
+                                "Manage Notification Access"
+                            } else {
+                                "Open Notification Access Settings"
+                            },
+                        )
+                    }
+                    NotificationSourceCategory.entries.forEach { category ->
+                        NotificationToggleRow(
+                            title = category.title,
+                            subtitle = category.description,
+                            checked = category in capturePrefs.enabledCategories,
+                            onCheckedChange = { enabled ->
+                                viewModel.setCaptureCategoryEnabled(category, enabled)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (accessState.showRestrictedSettingsCard) {
+            item(key = "capture_restricted_settings_card") {
+                NotificationAccessRestrictedSettingsCard(
+                    state = accessState,
+                    onOpenAppInfo = notificationAccessController.openAppInfoSettings,
+                    onOpenNotificationSettings = notificationAccessController.openNotificationAccessSettings,
+                )
+            }
+        }
+
         item(key = "assistant_mode_header") {
             CashFlowSectionHeader(title = "Smart Assistant Interaction Mode")
         }
@@ -215,7 +277,7 @@ fun NotificationPreferencesScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md)) {
                     NotificationToggleRow(
                         title = "New Transactions",
-                        subtitle = "Alert when an SMS transaction is parsed and recorded locally",
+                        subtitle = "Alert when a financial transaction notification is parsed and recorded locally",
                         checked = prefs.newTransactionAlerts,
                         onCheckedChange = viewModel::setNewTransactionAlerts,
                     )
@@ -402,18 +464,18 @@ fun PrivacyAndDataManagementScreen(
     viewModel: PrivacyAndDataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val smsController = rememberSmsPermissionController()
-    val smsState = smsController.state
+    val notificationAccessController = rememberNotificationAccessController()
+    val accessState = notificationAccessController.state
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
-        smsController.refresh()
+        notificationAccessController.refresh()
     }
 
     FeatureShellScreen(
         title = "Privacy & Data Management",
-        subtitle = "100% offline architecture. Inspect local storage, purge SMS snippets, or securely wipe financial data.",
+        subtitle = "100% offline architecture. Inspect local storage, manage Notification Access, purge alert snippets, or securely wipe financial data.",
         badgeLabel = "Screen 25 • Privacy",
         onBack = onBack,
     ) {
@@ -459,7 +521,7 @@ fun PrivacyAndDataManagementScreen(
                         )
                     }
                     Text(
-                        text = "CashFlow declares no INTERNET or ACCESS_NETWORK_STATE permissions, bundles zero analytics " +
+                        text = "CashFlow declares zero INTERNET, ACCESS_NETWORK_STATE, RECEIVE_SMS, or READ_SMS permissions, bundles zero analytics " +
                             "or cloud SDKs, and encrypts all local financial tables with SQLCipher AES-256.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -468,45 +530,45 @@ fun PrivacyAndDataManagementScreen(
             }
         }
 
-        item(key = "sms_permissions_card") {
+        item(key = "notification_access_card") {
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "SMS Access & Read-Only Disclosure",
+                        text = "Notification Access & Privacy Disclosure",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    SmsPermissionStatusRow(
-                        label = "Real-time SMS Intake (RECEIVE_SMS)",
-                        granted = smsState.snapshot.receiveSmsGranted,
-                    )
-                    SmsPermissionStatusRow(
-                        label = "Historical SMS Import (READ_SMS)",
-                        granted = smsState.snapshot.readSmsGranted,
+                    NotificationAccessStatusRow(
+                        label = "Financial Notification Access",
+                        enabled = accessState.isEnabled,
                     )
                     Text(
-                        text = "CashFlow processes financial SMS strictly on-device in read-only mode. " +
-                            "Raw unredacted SMS bodies and OTPs are never persisted to disk.",
+                        text = "CashFlow uses Android Notification Access instead of invasive SMS inbox permissions. " +
+                            "Only allowlisted bank, UPI, wallet, and SMS app notifications are inspected in memory; personal chat apps, OTPs, and promos are discarded immediately and never persisted or logged.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!smsState.isFullyGranted && !smsState.returnedFromSettingsStillDenied) {
-                        Button(
-                            onClick = smsController.requestPermissions,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Grant SMS Permissions")
-                        }
+                    Button(
+                        onClick = notificationAccessController.openNotificationAccessSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (accessState.isEnabled) {
+                                "Manage Notification Access"
+                            } else {
+                                "Open Notification Access Settings"
+                            },
+                        )
                     }
                 }
             }
         }
 
-        if (smsState.showAppInfoRecoveryCard) {
-            item(key = "sms_restricted_settings_card") {
-                SmsRestrictedSettingsCard(
-                    state = smsState,
-                    onOpenAppInfo = smsController.openAppInfo,
-                    onRequestPermissions = smsController.requestPermissions,
+        if (accessState.showRestrictedSettingsCard) {
+            item(key = "notification_restricted_settings_card") {
+                NotificationAccessRestrictedSettingsCard(
+                    state = accessState,
+                    onOpenAppInfo = notificationAccessController.openAppInfoSettings,
+                    onOpenNotificationSettings = notificationAccessController.openNotificationAccessSettings,
                 )
             }
         }

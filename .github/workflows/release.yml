@@ -175,7 +175,9 @@ jobs:
             "android.permission.SYSTEM_ALERT_WINDOW" \
             "android.permission.FOREGROUND_SERVICE" \
             "android.permission.WAKE_LOCK" \
-            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"; do
+            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" \
+            "android.permission.RECEIVE_SMS" \
+            "android.permission.READ_SMS"; do
             if echo "$PERMS" | grep -q "$FORBIDDEN"; then
               echo "::error::Forbidden permission found in release APK: $FORBIDDEN"
               exit 1

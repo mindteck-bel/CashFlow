@@ -64,11 +64,10 @@ import com.cashflow.core.sms.RawSmsInput
 import com.cashflow.core.sms.SmsParsingEngine
 import com.cashflow.core.time.MonotonicClock
 import com.cashflow.core.time.WallClock
-import com.cashflow.feature.sms.SmsPermissionHelper
+import com.cashflow.feature.sms.NotificationAccessHelper
 import com.cashflow.feature.sms.ingestion.DefaultSmsPipelineProcessor
 import com.cashflow.feature.sms.ingestion.IntakeDropBoxDrainCoordinator
 import com.cashflow.feature.sms.ingestion.SealedSmsPayload
-import com.cashflow.feature.sms.worker.HistoricalSmsImportWorker
 import com.cashflow.feature.transactions.domain.TransactionManagementUseCase
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.async
@@ -92,7 +91,7 @@ import kotlin.system.measureTimeMillis
  * 1. 2,500-SMS mixed batch import & cross-channel deduplication throughput + accuracy in Room
  * 2. 5,000-transaction Room ledger query, indexed subscription lookup, duplicate detection, and encrypted .cfbk backup/restore integrity
  * 3. Process death / app restart / locked-vault EC P-256 intake drop-box recovery & concurrent drain mutex safety
- * 4. Permission revocation (`READ_SMS`, `POST_NOTIFICATIONS`), `BootCompletedReschedulerReceiver`, and WorkManager unique-work idempotency
+ * 4. Permission revocation (`POST_NOTIFICATIONS` + disabled Notification Access), `BootCompletedReschedulerReceiver`, and WorkManager unique-work idempotency
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -507,34 +506,21 @@ class Phase19ReliabilityAndScaleTest {
     @Test
     fun `permission revocation degrades safely and boot receiver plus WorkManager enforce unique-work idempotency`() =
         runBlocking {
-            // 1. Revoke READ_SMS, RECEIVE_SMS & POST_NOTIFICATIONS
+            // 1. Revoke POST_NOTIFICATIONS & verify disabled Notification Access degrades safely to manual-only mode
             shadowOf(app).denyPermissions(
-                Manifest.permission.READ_SMS,
-                Manifest.permission.RECEIVE_SMS,
                 Manifest.permission.POST_NOTIFICATIONS,
             )
             val keyguard = app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             shadowOf(keyguard).setIsDeviceLocked(false)
 
-            val permStatus = SmsPermissionHelper.checkStatus(app)
-            assertThat(permStatus.manualOnlyMode).isTrue()
-            assertThat(permStatus.fullyEnabled).isFalse()
+            val accessStatus = NotificationAccessHelper.checkStatus(app)
+            assertThat(accessStatus.notificationAccessEnabled).isFalse()
+            assertThat(accessStatus.manualOnlyMode).isTrue()
 
             val session = VaultSessionManagerImpl(monoClock, NoOpSafeLogger).apply {
                 initializeFromVaultStatus(true)
                 unlock(ByteArray(32) { 0x11 })
             }
-
-            // HistoricalSmsImportWorker precondition MUST fail cleanly when READ_SMS is revoked (and when vault is locked)
-            val revokedError = HistoricalSmsImportWorker.checkImportPrecondition(app, session)
-            assertThat(revokedError).isNotNull()
-            assertThat(revokedError).contains("READ_SMS")
-
-            shadowOf(app).grantPermissions(Manifest.permission.READ_SMS)
-            assertThat(HistoricalSmsImportWorker.checkImportPrecondition(app, session)).isNull()
-            session.lock("test_locked")
-            assertThat(HistoricalSmsImportWorker.checkImportPrecondition(app, session)).contains("Vault")
-            session.unlock(ByteArray(32) { 0x11 })
 
             // CashFlowNotificationCenter must degrade cleanly when POST_NOTIFICATIONS is revoked
             val prefsStore = SharedPrefsAppPreferencesStore(app)

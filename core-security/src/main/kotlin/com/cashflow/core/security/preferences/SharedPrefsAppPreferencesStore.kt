@@ -7,6 +7,8 @@ import com.cashflow.core.settings.AppearancePreferences
 import com.cashflow.core.settings.NotificationPreferencesState
 import com.cashflow.core.settings.SmartAssistantMode
 import com.cashflow.core.settings.ThemeMode
+import com.cashflow.core.sms.NotificationCapturePreferences
+import com.cashflow.core.sms.NotificationSourceCategory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,9 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
 
     private val _notifications = MutableStateFlow(readNotifications())
     override val notifications: StateFlow<NotificationPreferencesState> = _notifications.asStateFlow()
+
+    private val _notificationCapture = MutableStateFlow(readNotificationCapture())
+    override val notificationCapture: StateFlow<NotificationCapturePreferences> = _notificationCapture.asStateFlow()
 
     override fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
@@ -62,6 +67,67 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
             .apply()
         clarificationPrefs.edit().putString(KEY_CLARIFICATION_MODE, updated.smartAssistantMode.name).apply()
         _notifications.value = updated
+    }
+
+    override fun setNotificationCategoryEnabled(
+        category: NotificationSourceCategory,
+        enabled: Boolean,
+    ) {
+        val current = _notificationCapture.value
+        val updatedCategories = if (enabled) {
+            current.enabledCategories + category
+        } else {
+            current.enabledCategories - category
+        }
+        val updated = current.copy(enabledCategories = updatedCategories)
+        persistNotificationCapture(updated)
+        _notificationCapture.value = updated
+    }
+
+    override fun setNotificationPackageEnabled(
+        packageName: String,
+        enabled: Boolean,
+    ) {
+        val current = _notificationCapture.value
+        val updatedDisabled = if (enabled) {
+            current.disabledPackages - packageName
+        } else {
+            current.disabledPackages + packageName
+        }
+        val updated = current.copy(disabledPackages = updatedDisabled)
+        persistNotificationCapture(updated)
+        _notificationCapture.value = updated
+    }
+
+    override fun resetNotificationCaptureDefaults() {
+        val defaults = NotificationCapturePreferences()
+        persistNotificationCapture(defaults)
+        _notificationCapture.value = defaults
+    }
+
+    private fun persistNotificationCapture(state: NotificationCapturePreferences) {
+        prefs.edit()
+            .putStringSet(
+                KEY_CAPTURE_DISABLED_CATEGORIES,
+                (NotificationSourceCategory.entries.toSet() - state.enabledCategories)
+                    .map { it.name }
+                    .toSet(),
+            )
+            .putStringSet(KEY_CAPTURE_DISABLED_PACKAGES, state.disabledPackages.toSet())
+            .apply()
+    }
+
+    private fun readNotificationCapture(): NotificationCapturePreferences {
+        val disabledCategoryNames = prefs.getStringSet(KEY_CAPTURE_DISABLED_CATEGORIES, emptySet()).orEmpty()
+        val disabledCategories = disabledCategoryNames.mapNotNull { name ->
+            runCatching { NotificationSourceCategory.valueOf(name) }.getOrNull()
+        }.toSet()
+        val enabledCategories = NotificationSourceCategory.entries.toSet() - disabledCategories
+        val disabledPackages = prefs.getStringSet(KEY_CAPTURE_DISABLED_PACKAGES, emptySet()).orEmpty().toSet()
+        return NotificationCapturePreferences(
+            enabledCategories = enabledCategories,
+            disabledPackages = disabledPackages,
+        )
     }
 
     private fun readAppearance(): AppearancePreferences {
@@ -100,5 +166,7 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         private const val KEY_EMI_REMINDER = "notif_emi_reminder"
         private const val KEY_BUDGET_WARN = "notif_budget_warn"
         private const val KEY_MONTHLY_SUMMARY = "notif_monthly_summary"
+        private const val KEY_CAPTURE_DISABLED_CATEGORIES = "notif_capture_disabled_categories"
+        private const val KEY_CAPTURE_DISABLED_PACKAGES = "notif_capture_disabled_packages"
     }
 }

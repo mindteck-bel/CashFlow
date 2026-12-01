@@ -315,10 +315,17 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     )
 
                     when (dedupVerdict) {
-                        is DeduplicationVerdict.MergeByReference -> {
+                        is DeduplicationVerdict.MergeByReference,
+                        is DeduplicationVerdict.MergeCrossChannel,
+                        -> {
+                            val mergedTarget = when (dedupVerdict) {
+                                is DeduplicationVerdict.MergeByReference -> dedupVerdict.merged
+                                is DeduplicationVerdict.MergeCrossChannel -> dedupVerdict.merged
+                                else -> error("Unexpected dedup verdict")
+                            }
                             // Re-classify merged transaction if merchant/VPA improved and wasn't user-verified
                             val merged = enrichMergedTransactionIfHelpful(
-                                merged = dedupVerdict.merged,
+                                merged = mergedTarget,
                                 candidate = candidate,
                                 senderCode = senderKey,
                                 enabledRules = enabledRules,

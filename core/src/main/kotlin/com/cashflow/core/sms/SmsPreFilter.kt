@@ -15,8 +15,8 @@ sealed interface PreFilterDecision {
  * Stage 2: Stateless fast non-transaction rejection gate.
  *
  * Guarantees zero false-positive transactions from OTPs, verification codes, promotional offers,
- * declined/failed attempts, and balance-only alerts. Safe to execute in RAM inside
- * `SmsBroadcastReceiver` within milliseconds with zero disk/DB I/O.
+ * payment requests, declined/failed attempts, and balance-only alerts. Safe to execute in RAM inside
+ * `CashFlowNotificationListenerService` within milliseconds with zero disk/DB I/O.
  */
 object SmsPreFilter {
 
@@ -25,7 +25,11 @@ object SmsPreFilter {
     )
 
     private val PROMO_REGEX = Regex(
-        """(?i)\b(?:pre[- ]?approved|apply\s+now|cashback\s+up\s+to|avail\s+(?:up\s+to|now|instant)|exclusive\s+offer|special\s+offer|flat\s+\d+%\s+off|win\s+up\s+to|reward\s+points\s+expir|upgrade\s+your\s+card|instant\s+loan|personal\s+loan\s+offer|click\s+here|tap\s+here|t&c\s+apply|limited\s+period\s+offer|get\s+up\s+to\s+\d+%|voucher\s+worth|congratulations!?\s+you\s+(?:have\s+won|are\s+eligible))\b""",
+        """(?i)\b(?:pre[- ]?approved|apply\s+now|cashback\s+up\s+to|avail\s+(?:up\s+to|now|instant)|exclusive\s+offer|special\s+offer|flat\s+\d+%\s+off|win\s+up\s+to|reward\s+points\s+expir|upgrade\s+your\s+card|instant\s+loan|personal\s+loan\s+offer|click\s+here|tap\s+here|t&c\s+apply|limited\s+period\s+offer|get\s+up\s+to\s+\d+%|voucher\s+worth|congratulations!?\s+you\s+(?:have\s+won|are\s+eligible)|refer\s+(?:and|&)\s+earn|invite\s+friends|earn\s+(?:up\s+to\s+)?(?:rs\.?|inr|₹)|scratch\s+card|spin\s+and\s+win)\b""",
+    )
+
+    private val PAYMENT_REQUEST_OR_REMINDER_REGEX = Regex(
+        """(?i)\b(?:has\s+requested|requested\s+(?:you\s+)?(?:rs\.?|inr|₹|\$|€)|payment\s+request\s+of|collect\s+request|bill\s+(?:is\s+)?due|payment\s+reminder|upcoming\s+bill|pay\s+before)\b""",
     )
 
     private val FAILED_TXN_REGEX = Regex(
@@ -33,7 +37,7 @@ object SmsPreFilter {
     )
 
     private val SETTLED_TXN_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|payment\s+of\s+(?:rs|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of|emi\s+of)\b""",
+        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|money\s+received|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|payment\s+of\s+(?:rs\.?|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of|emi\s+of)\b""",
     )
 
     private val BALANCE_ONLY_HEADER_REGEX = Regex(
@@ -45,13 +49,14 @@ object SmsPreFilter {
     )
 
     /**
-     * Ultra-fast RAM check for `SmsBroadcastReceiver` before deciding whether to seal/enqueue work.
-     * Drops obvious personal chats, OTPs, and promos in memory without touching storage.
+     * Ultra-fast RAM check before deciding whether to seal/enqueue a financial notification.
+     * Drops obvious personal chats, OTPs, payment requests, and promos in memory without touching storage.
      */
     fun isLikelyFinancialCandidate(rawSender: String, body: String): Boolean {
         if (body.isBlank()) return false
         val normalized = SmsAmountAndDateExtractor.normalizeWhitespace(body)
         if (OTP_REGEX.containsMatchIn(normalized)) return false
+        if (PAYMENT_REQUEST_OR_REMINDER_REGEX.containsMatchIn(normalized)) return false
         if (PROMO_REGEX.containsMatchIn(normalized) && !SETTLED_TXN_VERB_REGEX.containsMatchIn(normalized)) {
             return false
         }
@@ -71,16 +76,21 @@ object SmsPreFilter {
             return PreFilterDecision.Reject(SmsClassificationOutcome.OTP_IGNORED, "OTP or verification code detected")
         }
 
-        // 2. Failed / declined transaction rejection
+        // 2. Payment requests / bill due reminders are not settled transactions
+        if (PAYMENT_REQUEST_OR_REMINDER_REGEX.containsMatchIn(normalizedBody)) {
+            return PreFilterDecision.Reject(SmsClassificationOutcome.PROMO_IGNORED, "Payment request or reminder alert")
+        }
+
+        // 3. Failed / declined transaction rejection
         if (FAILED_TXN_REGEX.containsMatchIn(normalizedBody)) {
             return PreFilterDecision.Reject(SmsClassificationOutcome.FAILED_TXN, "Failed or declined transaction alert")
         }
 
         val hasSettledVerb = SETTLED_TXN_VERB_REGEX.containsMatchIn(normalizedBody)
 
-        // 3. Promotional / marketing offer rejection
+        // 4. Promotional / marketing offer rejection
         if (PROMO_REGEX.containsMatchIn(normalizedBody) && !hasSettledVerb) {
-            return PreFilterDecision.Reject(SmsClassificationOutcome.PROMO_IGNORED, "Promotional or marketing SMS")
+            return PreFilterDecision.Reject(SmsClassificationOutcome.PROMO_IGNORED, "Promotional or marketing alert")
         }
 
         val amounts = SmsAmountAndDateExtractor.extractAllAmounts(normalizedBody)

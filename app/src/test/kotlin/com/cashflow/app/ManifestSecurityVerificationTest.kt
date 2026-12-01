@@ -27,10 +27,12 @@ class ManifestSecurityVerificationTest {
         "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "android.permission.WAKE_LOCK",
         "android.permission.FOREGROUND_SERVICE",
+        "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS",
     )
 
     @Test
-    fun `merged debug AndroidManifest contains zero forbidden permissions, disables backup, and minimizes exported components`() {
+    fun `merged debug AndroidManifest contains zero forbidden or SMS permissions, disables backup, and registers NotificationListenerService safely`() {
         val mergedManifest = locateMergedManifest()
         assertThat(mergedManifest.exists()).isTrue()
 
@@ -47,16 +49,28 @@ class ManifestSecurityVerificationTest {
         for (forbidden in forbiddenPermissions) {
             assertThat(permissions).doesNotContain(forbidden)
         }
-        assertThat(permissions).contains("android.permission.RECEIVE_SMS")
-        assertThat(permissions).contains("android.permission.READ_SMS")
+        assertThat(permissions).contains("android.permission.POST_NOTIFICATIONS")
+        assertThat(permissions).contains("android.permission.USE_BIOMETRIC")
         assertThat(permissions).contains("android.permission.RECEIVE_BOOT_COMPLETED")
 
-        // Verify zero custom CashFlow background/foreground services exist in merged manifest
+        // Verify the ONLY custom CashFlow service is CashFlowNotificationListenerService,
+        // strictly guarded by BIND_NOTIFICATION_LISTENER_SERVICE with zero foreground service attributes.
         val serviceNodes = doc.getElementsByTagName("service")
+        var foundNotificationListener = false
         for (i in 0 until serviceNodes.length) {
-            val name = serviceNodes.item(i).attributes.getNamedItem("android:name")?.nodeValue.orEmpty()
-            assertThat(name).doesNotContain("com.cashflow.")
+            val node = serviceNodes.item(i)
+            val attrs = node.attributes
+            val name = attrs.getNamedItem("android:name")?.nodeValue.orEmpty()
+            if (name.contains("com.cashflow.")) {
+                assertThat(name).isEqualTo("com.cashflow.feature.sms.notification.CashFlowNotificationListenerService")
+                assertThat(attrs.getNamedItem("android:permission")?.nodeValue)
+                    .isEqualTo("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE")
+                assertThat(attrs.getNamedItem("android:exported")?.nodeValue).isEqualTo("true")
+                assertThat(attrs.getNamedItem("android:foregroundServiceType")).isNull()
+                foundNotificationListener = true
+            }
         }
+        assertThat(foundNotificationListener).isTrue()
 
         val appNode = doc.getElementsByTagName("application").item(0)
         assertThat(appNode.attributes.getNamedItem("android:allowBackup")?.nodeValue).isEqualTo("false")
@@ -66,7 +80,7 @@ class ManifestSecurityVerificationTest {
         assertThat(appNode.attributes.getNamedItem("android:fullBackupContent")?.nodeValue)
             .isEqualTo("@xml/backup_rules")
 
-        // Verify no custom CashFlow services or providers are exported
+        // Verify no custom CashFlow providers are exported
         val providerNodes = doc.getElementsByTagName("provider")
         for (i in 0 until providerNodes.length) {
             val attrs = providerNodes.item(i).attributes
@@ -74,8 +88,8 @@ class ManifestSecurityVerificationTest {
             assertThat(exported).isEqualTo("false")
         }
 
-        // Verify SmsBroadcastReceiver is strictly protected by BROADCAST_SMS permission,
-        // ClarificationActionReceiver is non-exported, and BootCompletedReschedulerReceiver exists
+        // Verify SmsBroadcastReceiver is completely removed, ClarificationActionReceiver is non-exported,
+        // and BootCompletedReschedulerReceiver exists
         val receiverNodes = doc.getElementsByTagName("receiver")
         var foundSmsReceiver = false
         var foundClarificationReceiver = false
@@ -85,8 +99,6 @@ class ManifestSecurityVerificationTest {
             val name = attrs.getNamedItem("android:name")?.nodeValue.orEmpty()
             if (name.endsWith("SmsBroadcastReceiver")) {
                 foundSmsReceiver = true
-                assertThat(attrs.getNamedItem("android:permission")?.nodeValue)
-                    .isEqualTo("android.permission.BROADCAST_SMS")
             }
             if (name.endsWith("ClarificationActionReceiver")) {
                 foundClarificationReceiver = true
@@ -99,7 +111,7 @@ class ManifestSecurityVerificationTest {
                     .isEqualTo("true")
             }
         }
-        assertThat(foundSmsReceiver).isTrue()
+        assertThat(foundSmsReceiver).isFalse()
         assertThat(foundClarificationReceiver).isTrue()
         assertThat(foundBootReceiver).isTrue()
     }

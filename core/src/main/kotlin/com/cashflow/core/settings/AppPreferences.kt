@@ -1,5 +1,7 @@
 package com.cashflow.core.settings
 
+import com.cashflow.core.sms.NotificationCapturePreferences
+import com.cashflow.core.sms.NotificationSourceCategory
 import kotlinx.coroutines.flow.StateFlow
 
 enum class ThemeMode {
@@ -48,9 +50,13 @@ data class NotificationPreferencesState(
 interface AppPreferencesStore {
     val appearance: StateFlow<AppearancePreferences>
     val notifications: StateFlow<NotificationPreferencesState>
+    val notificationCapture: StateFlow<NotificationCapturePreferences>
 
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColorEnabled(enabled: Boolean)
     fun setSmartAssistantMode(mode: SmartAssistantMode)
     fun updateNotifications(transform: (NotificationPreferencesState) -> NotificationPreferencesState)
+    fun setNotificationCategoryEnabled(category: NotificationSourceCategory, enabled: Boolean)
+    fun setNotificationPackageEnabled(packageName: String, enabled: Boolean)
+    fun resetNotificationCaptureDefaults()
 }

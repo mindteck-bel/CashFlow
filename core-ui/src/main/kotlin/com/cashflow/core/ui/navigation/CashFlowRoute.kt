@@ -8,13 +8,13 @@ import kotlinx.serialization.Serializable
  */
 sealed interface CashFlowRoute {
 
-    // Onboarding & Security Setup (Screens 1-5 + SMS Permission Setup) + Lock Gate
+    // Onboarding & Security Setup (Screens 1-5 + Notification Access Setup) + Lock Gate
     @Serializable data object Welcome : CashFlowRoute
     @Serializable data object SecuritySetup : CashFlowRoute
     @Serializable data object PinCreation : CashFlowRoute
     @Serializable data object BiometricConfig : CashFlowRoute
     @Serializable data object RecoveryKeySetup : CashFlowRoute
-    @Serializable data object SmsPermissionSetup : CashFlowRoute
+    @Serializable data object NotificationAccessSetup : CashFlowRoute
     @Serializable data object VaultLock : CashFlowRoute
 
     // Tab 1: Home (Screen 6)
