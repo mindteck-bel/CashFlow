@@ -2,9 +2,12 @@ package com.cashflow.feature.clarification
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.intelligence.TransactionClassificationEngine
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
@@ -38,9 +41,6 @@ data class QuickCategoryOption(
 )
 
 object SmartQuickCategories {
-    /**
-     * Exact 8 quick category options mandated for the Smart Clarification Sheet.
-     */
     val ALL_EIGHT: List<QuickCategoryOption> = listOf(
         QuickCategoryOption(TransactionClassificationEngine.CAT_FOOD_DINING, "Food & Dining"),
         QuickCategoryOption(TransactionClassificationEngine.CAT_SHOPPING, "Shopping"),
@@ -59,6 +59,7 @@ data class PendingClarificationItemUi(
     val formattedAmount: String,
     val directionLabel: String,
     val accountLabel: String,
+    val detectedAccountHint: String?,
     val merchantOrRawText: String,
     val upiVpa: String?,
     val confidenceLevel: ConfidenceLevel,
@@ -113,7 +114,7 @@ class PendingClarificationsViewModel @Inject constructor(
 
     fun setInteractionMode(mode: ClarificationInteractionMode) {
         settingsStore.setInteractionMode(mode)
-        feedback.value = "Assistant mode set to ${mode.displayName}"
+        feedback.value = "Alert mode set to ${mode.displayName}"
     }
 
     fun quickCategorize(clarificationId: String, categoryId: String, categoryLabel: String) {
@@ -134,7 +135,7 @@ class PendingClarificationsViewModel @Inject constructor(
         viewModelScope.launch {
             if (resolutionUseCase.remindLater(clarificationId)) {
                 notifier.cancelNotification(clarificationId)
-                feedback.value = "Snoozed — still waiting in Pending Clarifications"
+                feedback.value = "Snoozed — still waiting in Needs Review"
             }
         }
     }
@@ -148,19 +149,35 @@ class PendingClarificationsViewModel @Inject constructor(
         }
     }
 
+    fun ignoreAccountOwnership(clarificationId: String) {
+        viewModelScope.launch {
+            val outcome = resolutionUseCase.resolveAccountOwnershipByIgnoring(clarificationId)
+            if (outcome.resolved) {
+                notifier.cancelNotification(clarificationId)
+                feedback.value = "Marked as not your account"
+            }
+        }
+    }
+
     private fun toItemUi(
         clarification: PendingClarification,
         txn: FinancialTransaction,
         account: Account?,
     ): PendingClarificationItemUi {
-        val bank = account?.institutionName?.takeIf { it.isNotBlank() } ?: account?.name ?: "Account"
-        val mask = account?.maskedNumber?.takeIf { it.isNotBlank() }?.let { " ••••$it" }.orEmpty()
+        val accountLabel = if (txn.accountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID || account == null) {
+            txn.detectedAccountHint ?: "Unconfirmed account"
+        } else {
+            val bank = account.institutionName?.takeIf { it.isNotBlank() } ?: account.name
+            val mask = account.maskedNumber?.takeIf { it.isNotBlank() }?.let { " ••••$it" }.orEmpty()
+            "$bank$mask"
+        }
         return PendingClarificationItemUi(
             clarificationId = clarification.id,
             transactionId = txn.id,
             formattedAmount = Money(txn.amountMinor, txn.currency).formatDisplay(),
             directionLabel = if (txn.direction == TransactionDirection.DEBIT) "spent" else "received",
-            accountLabel = "$bank$mask",
+            accountLabel = accountLabel,
+            detectedAccountHint = txn.detectedAccountHint,
             merchantOrRawText = txn.recipientName ?: txn.rawMerchantText ?: "Unknown Merchant",
             upiVpa = txn.recipientUpiVpa,
             confidenceLevel = txn.confidenceLevel,
@@ -176,8 +193,16 @@ data class SmartClarificationSheetUiState(
     val isLoading: Boolean = true,
     val notFound: Boolean = false,
     val clarificationId: String = "",
+    val promptReason: ClarificationPromptReason = ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY,
     val formattedAmountHeader: String = "",
     val accountDisplay: String = "",
+    val detectedAccountHint: String? = null,
+    val confirmedAccounts: List<Account> = emptyList(),
+    val selectedLinkAccountId: String? = null,
+    val newAccountName: String = "",
+    val newAccountInstitution: String = "",
+    val newAccountMask: String = "",
+    val newAccountType: AccountType = AccountType.SAVINGS,
     val confidenceLevel: ConfidenceLevel = ConfidenceLevel.MEDIUM,
     val confidenceScore: Int = 50,
     val selectedCategoryId: String? = null,
@@ -216,6 +241,9 @@ class SmartClarificationSheetViewModel @Inject constructor(
                 return@launch
             }
             val account = accountRepository.getById(txn.accountId)
+            val confirmedAccounts = accountRepository.getAll().filter {
+                !it.isArchived && it.ownershipStatus == AccountOwnershipStatus.CONFIRMED
+            }
             val categories = categoryRepository.getAll().filterNot { it.isArchived }
             val eligibility = resolutionUseCase.evaluateLearningEligibility(txn)
             val defaultRemember = when (eligibility) {
@@ -224,15 +252,33 @@ class SmartClarificationSheetViewModel @Inject constructor(
             }
             val formattedMoney = Money(txn.amountMinor, txn.currency).formatDisplay()
             val verb = if (txn.direction == TransactionDirection.DEBIT) "spent" else "received"
-            val bank = account?.institutionName?.takeIf { it.isNotBlank() } ?: account?.name ?: "Account"
-            val mask = account?.maskedNumber?.takeIf { it.isNotBlank() }?.let { " ••••$it" }.orEmpty()
+            val parsedHint = AccountIdentityResolver.parseDetectedAccountHint(txn.detectedAccountHint)
+            val accountDisplay = if (txn.accountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID || account == null) {
+                txn.detectedAccountHint ?: "Unconfirmed account"
+            } else {
+                val bank = account.institutionName?.takeIf { it.isNotBlank() } ?: account.name
+                val mask = account.maskedNumber?.takeIf { it.isNotBlank() }?.let { " ••••$it" }.orEmpty()
+                "$bank$mask"
+            }
+            val suggestedName = buildString {
+                append(parsedHint?.institutionName ?: "My Account")
+                parsedHint?.maskedNumber?.let { append(" ••••$it") }
+            }
 
             _uiState.value = SmartClarificationSheetUiState(
                 isLoading = false,
                 notFound = false,
                 clarificationId = clarification.id,
+                promptReason = clarification.promptReason,
                 formattedAmountHeader = "$formattedMoney $verb",
-                accountDisplay = "$bank$mask",
+                accountDisplay = accountDisplay,
+                detectedAccountHint = txn.detectedAccountHint,
+                confirmedAccounts = confirmedAccounts,
+                selectedLinkAccountId = confirmedAccounts.firstOrNull()?.id,
+                newAccountName = suggestedName,
+                newAccountInstitution = parsedHint?.institutionName.orEmpty(),
+                newAccountMask = parsedHint?.maskedNumber.orEmpty(),
+                newAccountType = parsedHint?.accountType ?: AccountType.SAVINGS,
                 confidenceLevel = txn.confidenceLevel,
                 confidenceScore = txn.confidenceScore,
                 selectedCategoryId = txn.categoryId ?: clarification.suggestedCategoryIds.firstOrNull(),
@@ -243,6 +289,83 @@ class SmartClarificationSheetViewModel @Inject constructor(
                 learningEligibility = eligibility,
                 rememberLocally = defaultRemember,
             )
+        }
+    }
+
+    fun selectLinkAccount(accountId: String) {
+        _uiState.update { it.copy(selectedLinkAccountId = accountId) }
+    }
+
+    fun updateNewAccountName(value: String) {
+        _uiState.update { it.copy(newAccountName = value) }
+    }
+
+    fun updateNewAccountInstitution(value: String) {
+        _uiState.update { it.copy(newAccountInstitution = value) }
+    }
+
+    fun updateNewAccountMask(value: String) {
+        _uiState.update { it.copy(newAccountMask = value) }
+    }
+
+    fun selectNewAccountType(type: AccountType) {
+        _uiState.update { it.copy(newAccountType = type) }
+    }
+
+    fun confirmOwnershipByLinking() {
+        val current = _uiState.value
+        val targetId = current.selectedLinkAccountId ?: return
+        viewModelScope.launch {
+            val outcome = resolutionUseCase.resolveAccountOwnershipByLinking(
+                clarificationId = current.clarificationId,
+                targetAccountId = targetId,
+            )
+            if (outcome.resolved) {
+                notifier.cancelNotification(current.clarificationId)
+                _uiState.update {
+                    it.copy(
+                        completed = true,
+                        statusMessage = "Linked to ${outcome.confirmedAccount?.name ?: "your account"}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmOwnershipByCreatingAccount() {
+        val current = _uiState.value
+        if (current.newAccountName.trim().length < 2) return
+        viewModelScope.launch {
+            val outcome = resolutionUseCase.resolveAccountOwnershipByCreatingAccount(
+                clarificationId = current.clarificationId,
+                accountName = current.newAccountName,
+                accountType = current.newAccountType,
+                institutionName = current.newAccountInstitution,
+                maskedSuffix = current.newAccountMask,
+            )
+            if (outcome.resolved) {
+                notifier.cancelNotification(current.clarificationId)
+                _uiState.update {
+                    it.copy(
+                        completed = true,
+                        statusMessage = "Added '${outcome.confirmedAccount?.name ?: current.newAccountName}'",
+                    )
+                }
+            }
+        }
+    }
+
+    fun confirmOwnershipNotMyAccount() {
+        val id = _uiState.value.clarificationId
+        if (id.isBlank()) return
+        viewModelScope.launch {
+            val outcome = resolutionUseCase.resolveAccountOwnershipByIgnoring(id)
+            if (outcome.resolved) {
+                notifier.cancelNotification(id)
+                _uiState.update {
+                    it.copy(completed = true, statusMessage = "Ignored — future alerts for this account will be skipped")
+                }
+            }
         }
     }
 
@@ -287,9 +410,9 @@ class SmartClarificationSheetViewModel @Inject constructor(
                     it.copy(
                         completed = true,
                         statusMessage = if (outcome.learningResult?.createdRule != null) {
-                            "Saved & remembered locally"
+                            "Saved & remembered"
                         } else {
-                            "Saved transaction category"
+                            "Saved category"
                         },
                     )
                 }
@@ -303,7 +426,7 @@ class SmartClarificationSheetViewModel @Inject constructor(
         viewModelScope.launch {
             resolutionUseCase.remindLater(id)
             notifier.cancelNotification(id)
-            _uiState.update { it.copy(completed = true, statusMessage = "Kept in Pending Clarifications") }
+            _uiState.update { it.copy(completed = true, statusMessage = "Kept in Needs Review") }
         }
     }
 

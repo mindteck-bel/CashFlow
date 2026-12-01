@@ -10,6 +10,7 @@ import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
@@ -94,6 +95,18 @@ class NotificationListenerPipelineTest {
         val clarificationRepo = RoomClarificationRepository { database }
         runBlocking {
             DatabaseSeeder(testWallClock).seedIfNeeded(database, nowEpochMs)
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_hdfc_4821",
+                    name = "HDFC Bank ••••4821",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "HDFC Bank",
+                    canonicalInstitutionKey = "hdfc_bank",
+                    maskedNumber = "4821",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
         }
 
         vaultSessionManager = VaultSessionManagerImpl(testMonoClock, NoOpSafeLogger)
@@ -125,6 +138,7 @@ class NotificationListenerPipelineTest {
             balanceSnapshotRepository = snapshotRepo,
             clarificationDispatcher = ClarificationNotificationDispatcher.NoOp,
             wallClock = testWallClock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { database },
         )
         prefsStore = SharedPrefsAppPreferencesStore(context)
     }

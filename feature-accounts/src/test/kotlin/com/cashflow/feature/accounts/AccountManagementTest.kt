@@ -4,8 +4,11 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
+import com.cashflow.core.database.repository.RoomAccountMaintenanceStore
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
+import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.seed.DatabaseSeeder
 import com.cashflow.core.error.AppResult
@@ -56,7 +59,15 @@ class AccountManagementTest {
         accountRepo = RoomAccountRepository { db }
         txnRepo = RoomTransactionRepository { db }
         snapshotRepo = RoomBalanceSnapshotRepository { db }
-        useCase = AccountManagementUseCase(accountRepo, txnRepo, snapshotRepo, clock)
+        useCase = AccountManagementUseCase(
+            accountRepository = accountRepo,
+            transactionRepository = txnRepo,
+            balanceSnapshotRepository = snapshotRepo,
+            accountMaintenanceStore = RoomAccountMaintenanceStore { db },
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { db },
+            clarificationRepository = RoomClarificationRepository { db },
+            wallClock = clock,
+        )
     }
 
     @After

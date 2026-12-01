@@ -181,3 +181,37 @@ interface IgnoredAccountReferenceRepository {
     suspend fun upsert(reference: IgnoredAccountReference)
     suspend fun deleteById(id: String)
 }
+
+data class AccountMergeResult(
+    val mergedTarget: Account,
+    val movedTransactionCount: Int,
+    val deletedSourceAccountId: String,
+)
+
+/**
+ * Atomic multi-table persistence operations for account consolidation and staging-inbox reassignment.
+ */
+interface AccountMaintenanceStore {
+    /**
+     * Atomically merges [sourceAccountId] into [targetAccountId], reassigning all transactions,
+     * counterparty references (nulling self-references), balance snapshots, subscriptions,
+     * recurring payment patterns, and linked financial goals, preserving missing metadata on the
+     * target, recomputing target balances, and deleting [sourceAccountId].
+     */
+    suspend fun mergeAccountsAtomic(
+        sourceAccountId: String,
+        targetAccountId: String,
+        nowEpochMs: Long,
+    ): AccountMergeResult?
+
+    /**
+     * Atomically moves staged transactions from the unassigned staging account to [targetAccountId],
+     * optionally updates [updatedTargetAccount] metadata, and recomputes the target's balance.
+     */
+    suspend fun reassignStagedTransactionsAtomic(
+        transactionIds: List<String>,
+        targetAccountId: String,
+        updatedTargetAccount: Account?,
+        nowEpochMs: Long,
+    ): Int
+}

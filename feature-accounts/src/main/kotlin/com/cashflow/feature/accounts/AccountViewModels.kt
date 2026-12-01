@@ -6,6 +6,7 @@ import com.cashflow.core.error.AppResult
 import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.FinancialTransaction
@@ -19,6 +20,7 @@ import com.cashflow.feature.accounts.domain.AccountInput
 import com.cashflow.feature.accounts.domain.AccountManagementUseCase
 import com.cashflow.feature.accounts.domain.AccountPortfolioSummary
 import com.cashflow.feature.accounts.domain.ManualAdjustmentMode
+import com.cashflow.feature.accounts.domain.PendingDetectedAccountGroup
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,7 @@ import javax.inject.Inject
 data class AccountManagementUiState(
     val activeAccounts: List<Account> = emptyList(),
     val archivedAccounts: List<Account> = emptyList(),
+    val pendingDetectedAccounts: List<PendingDetectedAccountGroup> = emptyList(),
     val reconciliationsByAccountId: Map<String, AccountReconciliationResult> = emptyMap(),
     val portfolioSummary: AccountPortfolioSummary = AccountPortfolioSummary(
         currency = CurrencyCode.INR,
@@ -63,16 +66,19 @@ class AccountManagementViewModel @Inject constructor(
         transactionRepository.observeTransactions(TransactionQueryFilter()),
         messageFlow,
     ) { allAccounts, allTxns, msg ->
-        val reconciliations = AccountBalanceReconciler.reconcileAll(allAccounts, allTxns)
+        val ownedAccounts = allAccounts.filter { it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM }
+        val reconciliations = AccountBalanceReconciler.reconcileAll(ownedAccounts, allTxns)
             .associateBy { it.accountId }
         val summary = AccountManagementUseCase.summarizePortfolio(
-            accounts = allAccounts,
+            accounts = ownedAccounts,
             transactions = allTxns,
             reconciliationsByAccountId = reconciliations,
         )
+        val pendingGroups = AccountManagementUseCase.buildPendingDetectedAccountGroups(allTxns)
         AccountManagementUiState(
-            activeAccounts = allAccounts.filterNot { it.isArchived },
-            archivedAccounts = allAccounts.filter { it.isArchived },
+            activeAccounts = ownedAccounts.filterNot { it.isArchived },
+            archivedAccounts = ownedAccounts.filter { it.isArchived },
+            pendingDetectedAccounts = pendingGroups,
             reconciliationsByAccountId = reconciliations,
             portfolioSummary = summary,
             statusMessage = msg,
@@ -86,7 +92,7 @@ class AccountManagementViewModel @Inject constructor(
     fun createAccount(input: AccountInput) {
         viewModelScope.launch {
             when (val res = useCase.createAccount(input)) {
-                is AppResult.Success -> messageFlow.value = "Added account '${res.value.name}'"
+                is AppResult.Success -> messageFlow.value = "Added '${res.value.name}'"
                 is AppResult.Failure -> messageFlow.value = res.error.message
             }
         }
@@ -98,6 +104,33 @@ class AccountManagementViewModel @Inject constructor(
             messageFlow.value = if (archived) "Account archived" else "Account restored"
         }
     }
+
+    fun linkPendingToExisting(detectedAccountHint: String, targetAccountId: String) {
+        viewModelScope.launch {
+            when (val res = useCase.linkStagedAccountToExisting(detectedAccountHint, targetAccountId = targetAccountId)) {
+                is AppResult.Success -> messageFlow.value = "Linked ${res.value} transaction(s) to your account"
+                is AppResult.Failure -> messageFlow.value = res.error.message
+            }
+        }
+    }
+
+    fun confirmNewAccountFromPending(detectedAccountHint: String, input: AccountInput) {
+        viewModelScope.launch {
+            when (val res = useCase.confirmNewOwnedAccountFromStaged(detectedAccountHint, input = input)) {
+                is AppResult.Success -> messageFlow.value = "Added '${res.value.name}' and moved pending transactions"
+                is AppResult.Failure -> messageFlow.value = res.error.message
+            }
+        }
+    }
+
+    fun ignorePendingAccount(detectedAccountHint: String) {
+        viewModelScope.launch {
+            when (val res = useCase.ignoreUnownedAccountReference(detectedAccountHint)) {
+                is AppResult.Success -> messageFlow.value = "Ignored — future alerts for this account will be skipped"
+                is AppResult.Failure -> messageFlow.value = res.error.message
+            }
+        }
+    }
 }
 
 data class AccountDetailUiState(
@@ -106,6 +139,8 @@ data class AccountDetailUiState(
     val reconciliation: AccountReconciliationResult? = null,
     val snapshots: List<BalanceSnapshot> = emptyList(),
     val transactions: List<FinancialTransaction> = emptyList(),
+    val mergeTargetCandidates: List<Account> = emptyList(),
+    val mergedAndDeleted: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -131,12 +166,19 @@ class AccountDetailViewModel @Inject constructor(
             val txns = transactionRepository.getByAccountId(accountId)
             val snapshots = balanceSnapshotRepository.observeForAccount(accountId).first()
             val rec = AccountBalanceReconciler.reconcile(account, txns, snapshots.firstOrNull())
+            val candidates = accountRepository.getAll().filter { other ->
+                other.id != accountId &&
+                    !other.isArchived &&
+                    other.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM &&
+                    other.currency == account.currency
+            }
             _uiState.value = AccountDetailUiState(
                 isLoading = false,
                 account = account,
                 reconciliation = rec,
                 snapshots = snapshots,
                 transactions = txns,
+                mergeTargetCandidates = candidates,
             )
         }
     }
@@ -147,7 +189,7 @@ class AccountDetailViewModel @Inject constructor(
             when (val res = useCase.applyManualBalanceAdjustment(id, targetBalanceInput, mode)) {
                 is AppResult.Success -> {
                     load(id)
-                    _uiState.update { it.copy(statusMessage = "Manual balance adjustment recorded") }
+                    _uiState.update { it.copy(statusMessage = "Balance updated") }
                 }
                 is AppResult.Failure -> _uiState.update { it.copy(statusMessage = res.error.message) }
             }
@@ -160,7 +202,12 @@ class AccountDetailViewModel @Inject constructor(
         institutionName: String,
         maskedSuffix: String,
         openingBalanceInput: String,
-        trackCardPurchasesIndividually: Boolean,
+        creditLimitInput: String? = null,
+        trackCardPurchasesIndividually: Boolean = true,
+        loanOriginalPrincipalInput: String? = null,
+        loanInterestRateInput: String? = null,
+        loanEmiAmountInput: String? = null,
+        loanEmiDay: Int? = null,
     ) {
         val existing = _uiState.value.account ?: return
         viewModelScope.launch {
@@ -174,15 +221,35 @@ class AccountDetailViewModel @Inject constructor(
                     upiHandleSuffix = existing.upiHandleSuffix,
                     currency = existing.currency,
                     openingBalanceInput = openingBalanceInput,
-                    creditLimitInput = existing.creditLimitMinor?.let { Money(it, existing.currency).toBigDecimal().toPlainString() },
+                    creditLimitInput = creditLimitInput
+                        ?: existing.creditLimitMinor?.let { Money(it, existing.currency).toBigDecimal().toPlainString() },
                     trackCardPurchasesIndividually = trackCardPurchasesIndividually,
                     billingCycleDay = existing.billingCycleDay,
+                    loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                    loanInterestRateInput = loanInterestRateInput,
+                    loanEmiAmountInput = loanEmiAmountInput,
+                    loanEmiDay = loanEmiDay ?: existing.loanEmiDay,
                 ),
             )
             when (res) {
                 is AppResult.Success -> {
                     load(existing.id)
-                    _uiState.update { it.copy(statusMessage = "Account settings updated") }
+                    _uiState.update { it.copy(statusMessage = "Account details saved") }
+                }
+                is AppResult.Failure -> _uiState.update { it.copy(statusMessage = res.error.message) }
+            }
+        }
+    }
+
+    fun mergeInto(targetAccountId: String) {
+        val sourceId = _uiState.value.account?.id ?: return
+        viewModelScope.launch {
+            when (val res = useCase.mergeAccounts(sourceId, targetAccountId)) {
+                is AppResult.Success -> _uiState.update {
+                    it.copy(
+                        mergedAndDeleted = true,
+                        statusMessage = "Merged ${res.value.movedTransactionCount} transaction(s) into ${res.value.mergedTarget.name}",
+                    )
                 }
                 is AppResult.Failure -> _uiState.update { it.copy(statusMessage = res.error.message) }
             }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -39,6 +41,8 @@ import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.intelligence.LearningEligibility
+import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.ui.components.CashFlowEmptyView
@@ -148,7 +152,13 @@ fun PendingClarificationsScreen(
                         viewModel.quickCategorize(item.clarificationId, catId, label)
                     },
                     onRemindLater = { viewModel.remindLater(item.clarificationId) },
-                    onIgnore = { viewModel.ignoreTransaction(item.clarificationId) },
+                    onIgnore = {
+                        if (item.promptReason == ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP) {
+                            viewModel.ignoreAccountOwnership(item.clarificationId)
+                        } else {
+                            viewModel.ignoreTransaction(item.clarificationId)
+                        }
+                    },
                 )
             }
         }
@@ -164,6 +174,7 @@ private fun PendingClarificationCard(
     onRemindLater: () -> Unit,
     onIgnore: () -> Unit,
 ) {
+    val isAccountOwnership = item.promptReason == ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -197,7 +208,21 @@ private fun PendingClarificationCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ConfidenceBadge(level = item.confidenceLevel, score = item.confidenceScore, status = item.status)
+                if (isAccountOwnership) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(
+                            text = "Confirm account",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                } else {
+                    ConfidenceBadge(level = item.confidenceLevel, score = item.confidenceScore, status = item.status)
+                }
             }
 
             Text(
@@ -208,38 +233,62 @@ private fun PendingClarificationCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Text(
-                text = "Tap a category",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SmartQuickCategories.ALL_EIGHT.take(4).forEach { cat ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { onQuickCategorize(cat.id, cat.label) },
-                        label = { Text(cat.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(onClick = onOpenDetails) {
-                    Text("Edit")
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onRemindLater) {
-                        Text("Later")
+            if (isAccountOwnership) {
+                Text(
+                    text = "Is ${item.accountLabel} one of your accounts?",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Button(onClick = onOpenDetails) {
+                        Text("Confirm account")
                     }
-                    TextButton(onClick = onIgnore) {
-                        Text("Ignore", color = MaterialTheme.colorScheme.error)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = onRemindLater) {
+                            Text("Later")
+                        }
+                        TextButton(onClick = onIgnore) {
+                            Text("Not mine", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "Tap a category",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SmartQuickCategories.ALL_EIGHT.take(4).forEach { cat ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onQuickCategorize(cat.id, cat.label) },
+                            label = { Text(cat.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton(onClick = onOpenDetails) {
+                        Text("Edit")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = onRemindLater) {
+                            Text("Later")
+                        }
+                        TextButton(onClick = onIgnore) {
+                            Text("Ignore", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
@@ -278,12 +327,6 @@ private fun ConfidenceBadge(
     }
 }
 
-/**
- * Screen 12: Expressive Material 3 Smart Clarification Sheet.
- * Presents formatted amount, bank + `••••1234`, `"What was this payment for?"`,
- * the 8 quick category options, merchant/recipient & description fields, full category picker,
- * opt-in local learning toggle respecting aggregator/P2P guards, Remind Later, and Ignore.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SmartClarificationSheetScreen(
@@ -303,10 +346,10 @@ fun SmartClarificationSheetScreen(
         }
     }
 
+    val isOwnershipFlow = state.promptReason == ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP
+
     FeatureShellScreen(
-        title = "Clarify Transaction",
-        subtitle = "100% local learning — zero cloud AI or overlays.",
-        badgeLabel = "NEW TRANSACTION",
+        title = if (isOwnershipFlow) "Confirm Account" else "Review Transaction",
         onBack = {
             viewModel.dismissKeepingInQueue()
             onBack()
@@ -315,9 +358,9 @@ fun SmartClarificationSheetScreen(
         if (state.notFound) {
             item {
                 CashFlowEmptyView(
-                    title = "Transaction already handled",
-                    subtitle = "This pending clarification is no longer open.",
-                    actionLabel = "Back to Queue",
+                    title = "Already handled",
+                    subtitle = "This item is no longer waiting for review.",
+                    actionLabel = "Back",
                     onAction = onBack,
                 )
             }
@@ -326,7 +369,164 @@ fun SmartClarificationSheetScreen(
 
         if (state.isLoading) {
             item(key = "clarification_loading") {
-                CashFlowLoadingView(message = "Loading transaction details...")
+                CashFlowLoadingView(message = "Loading details...")
+            }
+        } else if (isOwnershipFlow) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(CashFlowTheme.spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "DETECTED ACCOUNT",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = state.accountDisplay,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        Text(
+                            text = "${state.formattedAmountHeader} • ${state.merchantOrRecipient.ifBlank { "Transaction" }}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        )
+                    }
+                }
+            }
+
+            if (state.confirmedAccounts.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Link to an existing account",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                state.confirmedAccounts.forEach { acc ->
+                                    FilterChip(
+                                        selected = state.selectedLinkAccountId == acc.id,
+                                        onClick = { viewModel.selectLinkAccount(acc.id) },
+                                        label = { Text(acc.name) },
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = viewModel::confirmOwnershipByLinking,
+                                enabled = state.selectedLinkAccountId != null,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Link to selected account")
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Add as a new account",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        OutlinedTextField(
+                            value = state.newAccountName,
+                            onValueChange = viewModel::updateNewAccountName,
+                            label = { Text("Account name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                AccountType.SAVINGS to "Savings",
+                                AccountType.SALARY to "Salary",
+                                AccountType.CREDIT_CARD to "Credit Card",
+                                AccountType.LOAN to "Loan",
+                                AccountType.WALLET to "Wallet",
+                            ).forEach { (type, label) ->
+                                FilterChip(
+                                    selected = state.newAccountType == type,
+                                    onClick = { viewModel.selectNewAccountType(type) },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = state.newAccountInstitution,
+                            onValueChange = viewModel::updateNewAccountInstitution,
+                            label = { Text("Bank / lender name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = state.newAccountMask,
+                            onValueChange = viewModel::updateNewAccountMask,
+                            label = { Text("Last 4 digits") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = viewModel::confirmOwnershipByCreatingAccount,
+                            enabled = state.newAccountName.trim().length >= 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Confirm & add my account")
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = viewModel::remindLater,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Later")
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::confirmOwnershipNotMyAccount,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Not my account", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
         } else {
             item {
@@ -421,7 +621,7 @@ fun SmartClarificationSheetScreen(
                     OutlinedTextField(
                         value = state.description,
                         onValueChange = viewModel::updateDescription,
-                        label = { Text("Description / Notes (optional)") },
+                        label = { Text("Notes (optional)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -455,13 +655,13 @@ fun SmartClarificationSheetScreen(
                             onClick = viewModel::remindLater,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Remind me later")
+                            Text("Later")
                         }
                         OutlinedButton(
                             onClick = viewModel::ignoreTransaction,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Ignore transaction", color = MaterialTheme.colorScheme.error)
+                            Text("Ignore", color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -479,12 +679,12 @@ private fun LocalLearningCard(
     val canToggle = eligibility is LearningEligibility.Eligible || eligibility is LearningEligibility.OptInScopedOnly
     val title = when (eligibility) {
         is LearningEligibility.Eligible -> "Remember for ${eligibility.displayLabel}"
-        is LearningEligibility.OptInScopedOnly -> "Remember for ${eligibility.normalizedVpa} (opt-in)"
-        is LearningEligibility.BlockedAggregator -> "Auto-learning disabled for ${eligibility.aggregatorName}"
-        is LearningEligibility.NotEligible, null -> "Local merchant learning unavailable"
+        is LearningEligibility.OptInScopedOnly -> "Remember for ${eligibility.normalizedVpa}"
+        is LearningEligibility.BlockedAggregator -> "Rule skipped for ${eligibility.aggregatorName}"
+        is LearningEligibility.NotEligible, null -> "Don't save a rule for this payment"
     }
     val subtitle = when (eligibility) {
-        is LearningEligibility.Eligible -> "Use this category for future payments from this merchant."
+        is LearningEligibility.Eligible -> "Use this category for future payments to this merchant."
         is LearningEligibility.OptInScopedOnly -> eligibility.reason
         is LearningEligibility.BlockedAggregator -> eligibility.reason
         is LearningEligibility.NotEligible -> eligibility.reason

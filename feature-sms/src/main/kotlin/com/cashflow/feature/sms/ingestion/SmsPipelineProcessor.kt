@@ -1,6 +1,8 @@
 package com.cashflow.feature.sms.ingestion
 
 import com.cashflow.core.finance.AccountBalanceReconciler
+import com.cashflow.core.intelligence.AccountIdentityResolver
+import com.cashflow.core.intelligence.AccountResolutionResult
 import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
 import com.cashflow.core.intelligence.DeduplicationEngine
 import com.cashflow.core.intelligence.DeduplicationVerdict
@@ -16,6 +18,7 @@ import com.cashflow.core.model.ClarificationChannel
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.SmsClassificationOutcome
 import com.cashflow.core.model.SmsMessageRecord
@@ -25,10 +28,12 @@ import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.TransactionRepository
@@ -98,6 +103,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
     private val balanceSnapshotRepository: BalanceSnapshotRepository,
     private val clarificationDispatcher: ClarificationNotificationDispatcher,
     private val wallClock: WallClock,
+    private val ignoredAccountReferenceRepository: IgnoredAccountReferenceRepository,
 ) : SmsPipelineProcessor {
 
     private class BatchCatalogCache(
@@ -105,15 +111,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         val aliasesByKey: Map<String, com.cashflow.core.model.MerchantAlias>,
         val merchantsById: Map<String, com.cashflow.core.model.Merchant>,
         val accountsById: MutableMap<String, Account>,
+        val ignoredReferences: List<IgnoredAccountReference>,
     ) {
-        fun findAccount(institutionName: String, maskedNumber: String, accountType: AccountType): Account? =
-            accountsById.values.firstOrNull {
-                !it.isArchived &&
-                    it.institutionName.equals(institutionName, ignoreCase = true) &&
-                    it.maskedNumber == maskedNumber &&
-                    it.accountType == accountType
-            }
-
         fun putAccount(account: Account) {
             accountsById[account.id] = account
         }
@@ -131,6 +130,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
             aliasesByKey = merchantRepository.getAllAliases().associateBy { it.normalizedAlias },
             merchantsById = merchantRepository.getAllMerchants().associateBy { it.id },
             accountsById = accountRepository.getAll().associateByTo(LinkedHashMap()) { it.id },
+            ignoredReferences = ignoredAccountReferenceRepository.getAll(),
         )
         val results = ArrayList<SmsIngestionResult>(inputs.size)
         for ((index, input) in inputs.withIndex()) {
@@ -227,32 +227,41 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         createdAtEpochMs = now,
                     ),
                 )
-                val account = resolveOrCreateAccount(
+                val resolution = resolveAccountIdentity(
                     institutionName = outcome.senderInfo.bankName,
+                    canonicalInstitutionKey = outcome.senderInfo.canonicalInstitutionKey,
                     maskedSuffix = outcome.maskedAccountSuffix,
                     accountType = outcome.accountTypeHint,
-                    currency = outcome.currency,
-                    now = now,
                     batchCache = batchCache,
                 )
                 var snapshotRecorded = false
-                if (outcome.isCreditLimitAlert) {
-                    val updatedLimitAccount = account.copy(
-                        availableCreditLimitMinor = outcome.reportedBalanceMinor,
-                        updatedAtEpochMs = now,
-                    )
-                    accountRepository.upsert(updatedLimitAccount)
-                    batchCache?.putAccount(updatedLimitAccount)
-                } else {
-                    recordBalanceSnapshot(
-                        account = account,
-                        reportedBalanceMinor = outcome.reportedBalanceMinor,
-                        sourceSmsId = smsId,
-                        recordedAtEpochMs = input.receivedAtEpochMs,
-                        now = now,
-                        batchCache = batchCache,
-                    )
-                    snapshotRecorded = true
+                val finalBalanceStatus = when (resolution) {
+                    is AccountResolutionResult.MatchedConfirmed -> {
+                        val account = resolution.account
+                        if (outcome.isCreditLimitAlert) {
+                            val updatedLimitAccount = account.copy(
+                                availableCreditLimitMinor = outcome.reportedBalanceMinor,
+                                updatedAtEpochMs = now,
+                            )
+                            accountRepository.upsert(updatedLimitAccount)
+                            batchCache?.putAccount(updatedLimitAccount)
+                        } else {
+                            recordBalanceSnapshot(
+                                account = account,
+                                reportedBalanceMinor = outcome.reportedBalanceMinor,
+                                sourceSmsId = smsId,
+                                recordedAtEpochMs = input.receivedAtEpochMs,
+                                now = now,
+                                batchCache = batchCache,
+                            )
+                            snapshotRecorded = true
+                        }
+                        SmsProcessingStatus.PARSED
+                    }
+
+                    is AccountResolutionResult.SuppressedIgnored,
+                    is AccountResolutionResult.UnconfirmedNeedsStaging,
+                    -> SmsProcessingStatus.IGNORED
                 }
                 smsAuditRepository.insertProcessingHistory(
                     SmsProcessingHistoryRecord(
@@ -262,13 +271,13 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         triggerSource = triggerSource,
                         parserRuleId = if (outcome.isCreditLimitAlert) "IN_CREDIT_LIMIT_ALERT_V2" else "IN_BALANCE_ALERT_V2",
                         parserVersion = SmsParsingEngine.PARSER_VERSION,
-                        status = SmsProcessingStatus.PARSED,
+                        status = finalBalanceStatus,
                         extractedTxnCount = 0,
-                        confidenceScore = 90,
+                        confidenceScore = if (finalBalanceStatus == SmsProcessingStatus.PARSED) 90 else 50,
                         processedAtEpochMs = now,
                     ),
                 )
-                SmsIngestionResult(status = SmsProcessingStatus.PARSED, updatedBalanceSnapshot = snapshotRecorded)
+                SmsIngestionResult(status = finalBalanceStatus, updatedBalanceSnapshot = snapshotRecorded)
             }
 
             is SmsParseOutcome.ParsedTransactions -> {
@@ -298,6 +307,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 val pendingClarificationIds = mutableListOf<String>()
                 var updatedBalance = false
                 var duplicateCount = 0
+                var ignoredByAccountRuleCount = 0
                 var minConfidence = 100
 
                 val sourceType = if (triggerSource == SmsProcessingTriggerSource.HISTORICAL_IMPORT) {
@@ -307,14 +317,30 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 }
 
                 for (candidate in outcome.candidates) {
-                    val account = resolveOrCreateAccount(
+                    val resolution = resolveAccountIdentity(
                         institutionName = candidate.bankName ?: outcome.senderInfo.bankName,
+                        canonicalInstitutionKey = outcome.senderInfo.canonicalInstitutionKey,
                         maskedSuffix = candidate.maskedAccountSuffix ?: outcome.maskedAccountSuffix,
                         accountType = candidate.accountTypeHint,
-                        currency = candidate.currency,
-                        now = now,
                         batchCache = batchCache,
                     )
+
+                    val (account, isStagedUnconfirmed, detectedHint) = when (resolution) {
+                        is AccountResolutionResult.MatchedConfirmed ->
+                            Triple(resolution.account, false, candidate.detectedAccountHint)
+                        is AccountResolutionResult.SuppressedIgnored -> {
+                            ignoredByAccountRuleCount++
+                            continue
+                        }
+                        is AccountResolutionResult.UnconfirmedNeedsStaging -> {
+                            val staging = getOrCreateUnassignedStagingAccount(
+                                currency = candidate.currency,
+                                now = now,
+                                batchCache = batchCache,
+                            )
+                            Triple(staging, true, resolution.reference.displayHint)
+                        }
+                    }
 
                     // Stage 6: Layer 2 (UTR/RRN) & Layer 3 (fuzzy + cross-channel window) deduplication
                     val existingByRef = candidate.referenceNumber
@@ -355,9 +381,9 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                             transactionRepository.upsert(merged)
                             mergedIds += merged.id
                             duplicateCount++
-                            // Still record balance snapshot if this second alert carries an available balance
+                            // Still record balance snapshot if this second alert carries an available balance for a confirmed account
                             val reportedBal = candidate.availableBalanceMinor ?: outcome.reportedBalanceMinor
-                            if (reportedBal != null && !updatedBalance) {
+                            if (!isStagedUnconfirmed && reportedBal != null && !updatedBalance) {
                                 recordBalanceSnapshot(
                                     account = account,
                                     reportedBalanceMinor = reportedBal,
@@ -435,6 +461,18 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     val fingerprint = SmsAmountAndDateExtractor.sha256Hex(
                         "${account.id}|${candidate.amountMinor}|${candidate.direction}|${candidate.localDate}|${candidate.referenceNumber ?: smsId}",
                     )
+                    val effectiveVerificationStatus = if (isStagedUnconfirmed) {
+                        VerificationStatus.PENDING_CLARIFICATION
+                    } else {
+                        decision.verificationStatus
+                    }
+                    val needsClarification = isStagedUnconfirmed || decision.needsClarification
+                    val clarificationReason = if (isStagedUnconfirmed) {
+                        ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP
+                    } else {
+                        decision.clarificationReason ?: ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY
+                    }
+
                     val transaction = FinancialTransaction(
                         id = txnId,
                         amountMinor = candidate.amountMinor,
@@ -456,7 +494,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         sourceType = sourceType,
                         confidenceLevel = decision.confidenceLevel,
                         confidenceScore = decision.confidenceScore,
-                        verificationStatus = decision.verificationStatus,
+                        verificationStatus = effectiveVerificationStatus,
                         linkedTransactionId = linkedTxnId,
                         dedupFingerprint = fingerprint,
                         isExcludedFromTotals = decision.isExcludedFromTotals,
@@ -464,7 +502,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         upiNarration = candidate.upiNarration,
                         principalMinor = candidate.principalMinor,
                         interestMinor = candidate.interestMinor,
-                        detectedAccountHint = candidate.detectedAccountHint,
+                        detectedAccountHint = detectedHint,
                         messageCategory = candidate.messageCategory,
                         createdAtEpochMs = now,
                         updatedAtEpochMs = now,
@@ -473,40 +511,47 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     createdIds += txnId
 
                     // Bidirectional link & reclassification for paired counterparty transaction
-                    applyCounterpartyLink(transferMatch, transaction, now)
+                    if (!isStagedUnconfirmed) {
+                        applyCounterpartyLink(transferMatch, transaction, now)
+                    }
 
                     // Update matched merchant rule hit count
                     decision.matchedRuleId?.let { ruleId ->
                         merchantRepository.incrementRuleHitCount(ruleId, now)
                     }
 
-                    // Update account calculated balance authoritatively via AccountBalanceReconciler
-                    val reconciledAccount = AccountBalanceReconciler.reconcileAndPersistAccountBalance(
-                        accountId = account.id,
-                        accountRepository = accountRepository,
-                        transactionRepository = transactionRepository,
-                        nowEpochMs = now,
-                    ) ?: account
-                    val updatedAccount = if (candidate.availableCreditLimitMinor != null &&
-                        reconciledAccount.accountType == AccountType.CREDIT_CARD
-                    ) {
-                        val withLimit = reconciledAccount.copy(
-                            availableCreditLimitMinor = candidate.availableCreditLimitMinor,
-                            updatedAtEpochMs = now,
-                        )
-                        accountRepository.upsert(withLimit)
-                        withLimit
+                    // Update confirmed account calculated balance authoritatively via AccountBalanceReconciler
+                    val updatedAccount = if (isStagedUnconfirmed) {
+                        account
                     } else {
-                        reconciledAccount
+                        val reconciledAccount = AccountBalanceReconciler.reconcileAndPersistAccountBalance(
+                            accountId = account.id,
+                            accountRepository = accountRepository,
+                            transactionRepository = transactionRepository,
+                            nowEpochMs = now,
+                        ) ?: account
+                        val withLimit = if (candidate.availableCreditLimitMinor != null &&
+                            reconciledAccount.accountType == AccountType.CREDIT_CARD
+                        ) {
+                            val updatedLimit = reconciledAccount.copy(
+                                availableCreditLimitMinor = candidate.availableCreditLimitMinor,
+                                updatedAtEpochMs = now,
+                            )
+                            accountRepository.upsert(updatedLimit)
+                            updatedLimit
+                        } else {
+                            reconciledAccount
+                        }
+                        batchCache?.putAccount(withLimit)
+                        withLimit
                     }
-                    batchCache?.putAccount(updatedAccount)
 
-                    // Create PendingClarification for Medium/Low confidence or Possible Duplicate
-                    if (decision.needsClarification) {
+                    // Create PendingClarification for Unconfirmed Account Ownership, Medium/Low confidence, or Possible Duplicate
+                    if (needsClarification) {
                         val clarification = PendingClarification(
                             id = UUID.randomUUID().toString(),
                             transactionId = txnId,
-                            promptReason = decision.clarificationReason ?: ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY,
+                            promptReason = clarificationReason,
                             suggestedCategoryIds = decision.suggestedCategoryIds,
                             status = ClarificationStatus.OPEN,
                             interactionChannel = if (triggerSource == SmsProcessingTriggerSource.HISTORICAL_IMPORT) {
@@ -529,9 +574,9 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         }
                     }
 
-                    // Update balance snapshot if trailing available balance was parsed
+                    // Update balance snapshot if trailing available balance was parsed for a confirmed owned account
                     val reportedBal = candidate.availableBalanceMinor ?: outcome.reportedBalanceMinor
-                    if (reportedBal != null && !updatedBalance) {
+                    if (!isStagedUnconfirmed && reportedBal != null && !updatedBalance) {
                         recordBalanceSnapshot(
                             account = updatedAccount,
                             reportedBalanceMinor = reportedBal,
@@ -546,6 +591,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
 
                 val finalStatus = when {
                     createdIds.isEmpty() && duplicateCount > 0 -> SmsProcessingStatus.DUPLICATE
+                    createdIds.isEmpty() && ignoredByAccountRuleCount > 0 -> SmsProcessingStatus.IGNORED
                     createdIds.isNotEmpty() -> SmsProcessingStatus.PARSED
                     else -> SmsProcessingStatus.PARTIAL
                 }
@@ -694,58 +740,38 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         )
     }
 
-    private suspend fun resolveOrCreateAccount(
+    private suspend fun resolveAccountIdentity(
         institutionName: String?,
+        canonicalInstitutionKey: String?,
         maskedSuffix: String?,
         accountType: AccountType,
+        batchCache: BatchCatalogCache? = null,
+    ): AccountResolutionResult {
+        val accounts = batchCache?.accountsById?.values ?: accountRepository.getAll()
+        val ignoredReferences = batchCache?.ignoredReferences ?: ignoredAccountReferenceRepository.getAll()
+        return AccountIdentityResolver.resolve(
+            institutionName = institutionName,
+            canonicalInstitutionKey = canonicalInstitutionKey,
+            maskedSuffix = maskedSuffix,
+            accountTypeHint = accountType,
+            accounts = accounts,
+            ignoredReferences = ignoredReferences,
+        )
+    }
+
+    private suspend fun getOrCreateUnassignedStagingAccount(
         currency: CurrencyCode,
         now: Long,
         batchCache: BatchCatalogCache? = null,
     ): Account {
-        val normalizedInstitution = institutionName?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown Bank"
-        val normalizedMask = maskedSuffix?.trim()?.take(4)?.takeIf { it.isNotEmpty() }
-
-        if (normalizedMask != null) {
-            val cached = batchCache?.findAccount(normalizedInstitution, normalizedMask, accountType)
-            if (cached != null) return cached
-            val exact = accountRepository.findByInstitutionAndMask(
-                institutionName = normalizedInstitution,
-                maskedNumber = normalizedMask,
-                accountType = accountType,
-            )
-            if (exact != null) {
-                batchCache?.putAccount(exact)
-                return exact
-            }
+        batchCache?.accountsById?.get(AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID)?.let { return it }
+        accountRepository.getById(AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID)?.let { existing ->
+            batchCache?.putAccount(existing)
+            return existing
         }
-
-        val fallbackMask = normalizedMask ?: "0000"
-        val cachedFallback = batchCache?.findAccount(normalizedInstitution, fallbackMask, accountType)
-        if (cachedFallback != null) return cachedFallback
-        val fallbackExisting = accountRepository.findByInstitutionAndMask(
-            institutionName = normalizedInstitution,
-            maskedNumber = fallbackMask,
-            accountType = accountType,
-        )
-        if (fallbackExisting != null) {
-            batchCache?.putAccount(fallbackExisting)
-            return fallbackExisting
-        }
-
-        val displayName = if (normalizedMask != null) {
-            "$normalizedInstitution ••••$normalizedMask"
-        } else {
-            "$normalizedInstitution ${accountType.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }}"
-        }
-        val created = Account(
-            id = "acc_${UUID.randomUUID().toString().take(12)}",
-            name = displayName,
-            accountType = accountType,
-            institutionName = normalizedInstitution,
-            maskedNumber = fallbackMask,
+        val created = AccountIdentityResolver.createUnassignedStagingAccount(
             currency = currency,
-            createdAtEpochMs = now,
-            updatedAtEpochMs = now,
+            nowEpochMs = now,
         )
         accountRepository.upsert(created)
         batchCache?.putAccount(created)

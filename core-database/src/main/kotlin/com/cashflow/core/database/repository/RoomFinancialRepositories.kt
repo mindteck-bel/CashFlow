@@ -6,7 +6,10 @@ import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.di.VaultDatabaseManager
 import com.cashflow.core.database.mapper.EntityMappers.toDomain
 import com.cashflow.core.database.mapper.EntityMappers.toEntity
+import com.cashflow.core.finance.AccountBalanceReconciler
+import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BackupMetadataRecord
 import com.cashflow.core.model.BalanceSnapshot
@@ -30,6 +33,8 @@ import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.model.TransactionCategory
 import com.cashflow.core.model.TransactionQueryFilter
 import com.cashflow.core.model.UserSecurityProfile
+import com.cashflow.core.repository.AccountMaintenanceStore
+import com.cashflow.core.repository.AccountMergeResult
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BackupMetadataRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
@@ -570,5 +575,154 @@ class RoomIgnoredAccountReferenceRepository constructor(
 
     override suspend fun deleteById(id: String) {
         dbProvider().ignoredAccountReferenceDao().deleteById(id)
+    }
+}
+
+@Singleton
+class RoomAccountMaintenanceStore constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : AccountMaintenanceStore {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override suspend fun mergeAccountsAtomic(
+        sourceAccountId: String,
+        targetAccountId: String,
+        nowEpochMs: Long,
+    ): AccountMergeResult? {
+        if (sourceAccountId == targetAccountId) return null
+        if (sourceAccountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID ||
+            targetAccountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
+        ) {
+            return null
+        }
+
+        val db = dbProvider()
+        return db.withTransaction {
+            val accountDao = db.accountDao()
+            val maintenanceDao = db.accountMaintenanceDao()
+            val txnDao = db.transactionDao()
+            val snapshotDao = db.balanceSnapshotDao()
+
+            val source = accountDao.getById(sourceAccountId)?.toDomain() ?: return@withTransaction null
+            val target = accountDao.getById(targetAccountId)?.toDomain() ?: return@withTransaction null
+
+            val movedCount = maintenanceDao.reassignTransactionsAccount(sourceAccountId, targetAccountId, nowEpochMs)
+            maintenanceDao.clearSelfCounterpartyReferences(sourceAccountId, targetAccountId, nowEpochMs)
+            maintenanceDao.reassignCounterpartyAccount(sourceAccountId, targetAccountId, nowEpochMs)
+            maintenanceDao.reassignBalanceSnapshots(sourceAccountId, targetAccountId)
+            maintenanceDao.reassignSubscriptions(sourceAccountId, targetAccountId, nowEpochMs)
+            maintenanceDao.reassignRecurringPatterns(sourceAccountId, targetAccountId, nowEpochMs)
+            maintenanceDao.reassignGoalLinkedAccounts(sourceAccountId, targetAccountId, nowEpochMs)
+
+            // Preserve missing metadata on target from source
+            val mergedMetadataTarget = target.copy(
+                institutionName = target.institutionName?.takeIf { it.isNotBlank() } ?: source.institutionName,
+                canonicalInstitutionKey = target.canonicalInstitutionKey?.takeIf { it.isNotBlank() }
+                    ?: source.canonicalInstitutionKey
+                    ?: AccountIdentityResolver.canonicalKeyForAccount(target)
+                    ?: AccountIdentityResolver.canonicalKeyForAccount(source),
+                maskedNumber = target.maskedNumber?.takeIf { it.isNotBlank() } ?: source.maskedNumber,
+                upiHandleSuffix = target.upiHandleSuffix?.takeIf { it.isNotBlank() } ?: source.upiHandleSuffix,
+                creditLimitMinor = target.creditLimitMinor ?: source.creditLimitMinor,
+                availableCreditLimitMinor = target.availableCreditLimitMinor ?: source.availableCreditLimitMinor,
+                billingCycleDay = target.billingCycleDay ?: source.billingCycleDay,
+                loanOriginalPrincipalMinor = target.loanOriginalPrincipalMinor ?: source.loanOriginalPrincipalMinor,
+                loanInterestRateBps = target.loanInterestRateBps ?: source.loanInterestRateBps,
+                loanEmiAmountMinor = target.loanEmiAmountMinor ?: source.loanEmiAmountMinor,
+                loanEmiDay = target.loanEmiDay ?: source.loanEmiDay,
+                ownershipStatus = AccountOwnershipStatus.CONFIRMED,
+                isArchived = false,
+                updatedAtEpochMs = nowEpochMs,
+            )
+
+            // Recompute balances from full merged ledger + latest merged snapshot
+            val mergedTxns = txnDao.getByAccountId(targetAccountId).map { it.toDomain() }
+            val latestSnapshot = snapshotDao.getLatestForAccount(targetAccountId)?.toDomain()
+            val rec = AccountBalanceReconciler.reconcile(mergedMetadataTarget, mergedTxns, latestSnapshot)
+
+            val finalTarget = mergedMetadataTarget.copy(
+                calculatedBalanceMinor = rec.calculatedBalance.amountMinor,
+                creditCardOutstandingMinor = if (mergedMetadataTarget.accountType == AccountType.CREDIT_CARD) {
+                    rec.outstandingLiability?.amountMinor
+                } else {
+                    mergedMetadataTarget.creditCardOutstandingMinor
+                },
+                availableCreditLimitMinor = if (mergedMetadataTarget.accountType == AccountType.CREDIT_CARD &&
+                    mergedMetadataTarget.creditLimitMinor != null
+                ) {
+                    rec.availableCreditLimit?.amountMinor
+                } else {
+                    mergedMetadataTarget.availableCreditLimitMinor
+                },
+                lastReportedBalanceMinor = latestSnapshot?.reportedBalanceMinor
+                    ?: mergedMetadataTarget.lastReportedBalanceMinor
+                    ?: source.lastReportedBalanceMinor,
+                lastReportedBalanceAtEpochMs = latestSnapshot?.recordedAtEpochMs
+                    ?: mergedMetadataTarget.lastReportedBalanceAtEpochMs
+                    ?: source.lastReportedBalanceAtEpochMs,
+                updatedAtEpochMs = nowEpochMs,
+            )
+
+            accountDao.upsert(finalTarget.toEntity())
+            accountDao.deleteById(sourceAccountId)
+
+            AccountMergeResult(
+                mergedTarget = finalTarget,
+                movedTransactionCount = movedCount,
+                deletedSourceAccountId = sourceAccountId,
+            )
+        }
+    }
+
+    override suspend fun reassignStagedTransactionsAtomic(
+        transactionIds: List<String>,
+        targetAccountId: String,
+        updatedTargetAccount: Account?,
+        nowEpochMs: Long,
+    ): Int {
+        if (transactionIds.isEmpty()) return 0
+        val db = dbProvider()
+        return db.withTransaction {
+            val accountDao = db.accountDao()
+            val maintenanceDao = db.accountMaintenanceDao()
+            val txnDao = db.transactionDao()
+            val snapshotDao = db.balanceSnapshotDao()
+
+            if (updatedTargetAccount != null) {
+                accountDao.upsert(updatedTargetAccount.toEntity())
+            }
+            val target = updatedTargetAccount ?: accountDao.getById(targetAccountId)?.toDomain()
+                ?: return@withTransaction 0
+
+            val moved = maintenanceDao.reassignSpecificTransactions(
+                transactionIds = transactionIds,
+                targetAccountId = targetAccountId,
+                updatedAtEpochMs = nowEpochMs,
+            )
+
+            val allTargetTxns = txnDao.getByAccountId(targetAccountId).map { it.toDomain() }
+            val latestSnapshot = snapshotDao.getLatestForAccount(targetAccountId)?.toDomain()
+            val rec = AccountBalanceReconciler.reconcile(target, allTargetTxns, latestSnapshot)
+
+            val reconciled = target.copy(
+                calculatedBalanceMinor = rec.calculatedBalance.amountMinor,
+                creditCardOutstandingMinor = if (target.accountType == AccountType.CREDIT_CARD) {
+                    rec.outstandingLiability?.amountMinor
+                } else {
+                    target.creditCardOutstandingMinor
+                },
+                availableCreditLimitMinor = if (target.accountType == AccountType.CREDIT_CARD &&
+                    target.creditLimitMinor != null
+                ) {
+                    rec.availableCreditLimit?.amountMinor
+                } else {
+                    target.availableCreditLimitMinor
+                },
+                updatedAtEpochMs = nowEpochMs,
+            )
+            accountDao.upsert(reconciled.toEntity())
+            moved
+        }
     }
 }

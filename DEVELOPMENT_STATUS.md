@@ -40,7 +40,8 @@
 | **Post-RC Update 4** | On-Demand Historical SMS Inbox Import (`READ_SMS`) Alongside Live Notification Access | Completed & Tested | `dev` | 172/172 tests passing across 50 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Overhaul Phase 1** | Schema v3, Non-Destructive `MIGRATION_2_3`, Domain Extensions & v2/v3 `.cfbk` Backup Compatibility | Completed & Tested | `dev` (`63480dd`) | 178/178 tests passing across 51 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Overhaul Phase 2** | Unified Indian Financial Classifier & Extraction Engine | Completed & Tested | `dev` (`b5f69f2`) | 191/191 tests passing across 52 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Overhaul Phase 3** | Ledger Accounting Accuracy, Credit Card & Loan Modeling, Transfers & Cross-Channel Dedup | Completed & Tested | `dev` | 197/197 tests passing across 54 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 3** | Ledger Accounting Accuracy, Credit Card & Loan Modeling, Transfers & Cross-Channel Dedup | Completed & Tested | `dev` (`081dc2b`) | 197/197 tests passing across 54 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 4** | Account Identity Resolution, Pending Ownership Confirmation & Atomic Account Merge | Completed & Tested | `dev` | 211/211 tests passing across 56 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -721,13 +722,45 @@
 
 ---
 
+## Overhaul Phase 4 — Account Identity Resolution, Pending Ownership Confirmation & Atomic Account Merge
+
+**Status:** Completed & Tested on `dev`
+
+- **Canonical Institution Normalization & Deterministic Account Identity Resolver (`:core` — `SmsSenderClassifier`, `AccountIdentityResolver`):**
+  - Expanded `SmsSenderClassifier.canonicalizeInstitutionKey(...)` with canonical Indian bank, card, lender, and wallet aliases (e.g., `"HDFC"`, `"HDFC Bank"`, `"HDFCBK"`, `"HDFC Bank MobileBanking"` → `"hdfc_bank"`; `"SBI"`, `"State Bank of India"`, `"SBIINB"`, `"YONO SBI"` → `"sbi"`; `"SBI Card"` → `"sbi_card"`; `"ICICI"`, `"ICICI Bank"`, `"iMobile"` → `"icici_bank"`).
+  - Added pure-Kotlin `AccountIdentityResolver` with `AccountMatchClass` (`BANK` grouping `BANK`/`SAVINGS`/`SALARY`/`UPI_LINKED`, while keeping `CREDIT_CARD`, `LOAN`, `WALLET`, `CASH`, and `CUSTOM` isolated) and a strict deterministic resolution hierarchy:
+    1. Exact `(canonicalInstitutionKey, exact4DigitMask, compatibleClass)` match against active `CONFIRMED` accounts.
+    2. Unique exact 4-digit mask in compatible class (for accounts created before institution metadata was entered).
+    3. Unique `canonicalInstitutionKey` in compatible class **only** when the incoming alert omits an account mask (preventing sibling accounts or beneficiary masks from ever collapsing onto an owned account).
+    4. Check `ignored_account_references` → `SuppressedIgnored` without creating accounts, transactions, or clarifications.
+    5. Otherwise `UnconfirmedNeedsStaging` on hidden system account `acc_unassigned_inbox` (`AccountOwnershipStatus.UNASSIGNED_SYSTEM`) with `detectedAccountHint` and `ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP`.
+- **Zero Auto-Created Accounts & Hidden Staging Inbox (`:core-database`, `:feature-sms`):**
+  - Updated `AccountDao.observeActive()` and `AccountDao.observeAll()` to exclude `ownership_status = 'UNASSIGNED_SYSTEM'` so staged alerts never appear in visible account lists or pollute portfolio net worth, while `getAll()` / `getById()` remain intact for internal pipeline and backup routines.
+  - Replaced legacy `resolveOrCreateAccount` in `DefaultSmsPipelineProcessor` with `AccountIdentityResolver.resolve(...)`: unrecognized accounts never silently create confirmed accounts; balance-only alerts for unknown accounts are safely ignored; unrecognized transactions stage in `acc_unassigned_inbox` with `VerificationStatus.PENDING_CLARIFICATION` and an actionable `CONFIRM_ACCOUNT_OWNERSHIP` prompt.
+- **Atomic 6-Table Account Merge & Ownership Confirmation Flows (`:core`, `:core-database`, `:feature-accounts`, `:feature-clarification`):**
+  - Added `AccountMaintenanceDao` and `RoomAccountMaintenanceStore` (`db.withTransaction { ... }`) implementing atomic `mergeAccountsAtomic` across `transactions.account_id`, `transactions.counterparty_account_id` (nulling self-references first), `balance_snapshots`, `subscriptions`, `recurring_payment_patterns`, and `financial_goals`, while backfilling missing metadata on the target, recomputing authoritative balances via `AccountBalanceReconciler`, and deleting the source cleanly without FK errors.
+  - Added `reassignStagedTransactionsAtomic` for atomic staging-to-account promotion and metadata backfill.
+  - Implemented all 3 ownership confirmation actions in both `AccountManagementUseCase` and `ClarificationResolutionUseCase`:
+    1. **Link to existing account** (reassigns all matching staged transactions, backfills missing institution/mask, reconciles balances).
+    2. **Add as new account** (creates a `CONFIRMED` Bank, Credit Card, Loan, Wallet, Cash, or Custom account, moves staged transactions, reconciles balances).
+    3. **Not my account** (marks staged transactions `IGNORED`, persists in `ignored_account_references` to suppress future alerts cleanly).
+  - Updated `AccountsFeature` and `AccountViewModels` with Net Worth / Assets / Liabilities / Available Credit Limit portfolio summary, Pending Account Confirmation banner & sheet, `LOAN` & `WALLET` creation/editing, credit card outstanding + available limit display, and "Merge duplicate account" flow on `AccountDetailScreen`.
+  - Updated `ClarificationFeature` and `ClarificationViewModels` with dedicated `CONFIRM_ACCOUNT_OWNERSHIP` cards and resolution sheet supporting all 3 actions.
+- **Tests Run & Remaining Phases:**
+  - Added `AccountIdentityResolverTest` (7 pure JVM unit tests in `:core`) and `AccountIdentityAndMergeTest` (7 full Room + Robolectric integration tests in `:app` verifying zero duplicates across aliases/types, beneficiary-mask isolation, hidden staging + credit card confirmation, linking to existing account with metadata backfill, ignoring unowned references + future alert suppression, atomic 6-table merge with self-counterparty nulling, and loan/portfolio liability reporting).
+  - Verified **211/211 tests passing across 56 suites** with 0 Kotlin compiler warnings.
+  - **Remaining Overhaul Phases:** Phase 5 (Counterparty, Contacts & Narration/Notes), Phase 6 (Dashboard/Analytics/Insights & Transaction/Account UX), Phase 7 (SMS-Imported Data Purge & End-to-End Release Verification).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 197/197 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 211/211 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
+| `:app` | `com.cashflow.app.AccountIdentityAndMergeTest` | 7 | 0 |
 | `:app` | `com.cashflow.app.CashFlowEndToEndLifecycleTest` | 2 | 0 |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 5 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
@@ -745,6 +778,7 @@ Result: **BUILD SUCCESSFUL — 197/197 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.finance.LedgerAccuracyAndLiabilityTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase18FinancialAccuracyTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase19PerformanceStressTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.intelligence.AccountIdentityResolverTest` | 7 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
@@ -782,13 +816,13 @@ Result: **BUILD SUCCESSFUL — 197/197 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **54 test suites** | **197** | **0** |
+| **Total** | **56 test suites** | **211** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 197 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 211 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

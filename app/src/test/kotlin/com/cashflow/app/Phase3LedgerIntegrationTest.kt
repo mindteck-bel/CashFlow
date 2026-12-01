@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
+import com.cashflow.core.database.repository.RoomAccountMaintenanceStore
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.seed.DatabaseSeeder
@@ -66,7 +68,15 @@ class Phase3LedgerIntegrationTest {
         txnRepo = RoomTransactionRepository { db }
         clarificationRepo = RoomClarificationRepository { db }
         snapshotRepo = RoomBalanceSnapshotRepository { db }
-        accountUseCase = AccountManagementUseCase(accountRepo, txnRepo, snapshotRepo, clock)
+        accountUseCase = AccountManagementUseCase(
+            accountRepository = accountRepo,
+            transactionRepository = txnRepo,
+            balanceSnapshotRepository = snapshotRepo,
+            accountMaintenanceStore = RoomAccountMaintenanceStore { db },
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { db },
+            clarificationRepository = clarificationRepo,
+            wallClock = clock,
+        )
         txnUseCase = TransactionManagementUseCase(
             transactionRepository = txnRepo,
             accountRepository = accountRepo,

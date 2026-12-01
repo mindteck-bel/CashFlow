@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.cashflow.core.database.converter.DatabaseConverters
 import com.cashflow.core.database.dao.AccountDao
+import com.cashflow.core.database.dao.AccountMaintenanceDao
 import com.cashflow.core.database.dao.BackupMetadataDao
 import com.cashflow.core.database.dao.BackupSnapshotDao
 import com.cashflow.core.database.dao.BalanceSnapshotDao
@@ -74,6 +75,7 @@ abstract class CashFlowDatabase : RoomDatabase() {
     abstract fun vaultMetadataDao(): VaultMetadataDao
     abstract fun userSecurityDao(): UserSecurityDao
     abstract fun accountDao(): AccountDao
+    abstract fun accountMaintenanceDao(): AccountMaintenanceDao
     abstract fun ignoredAccountReferenceDao(): IgnoredAccountReferenceDao
     abstract fun transactionCategoryDao(): TransactionCategoryDao
     abstract fun merchantDao(): MerchantDao

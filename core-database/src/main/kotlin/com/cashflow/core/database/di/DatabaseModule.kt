@@ -6,6 +6,7 @@ import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.audit.SecurityEventAuditStore
 import com.cashflow.core.database.backup.RoomBackupSnapshotStore
+import com.cashflow.core.database.repository.RoomAccountMaintenanceStore
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBackupMetadataRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
@@ -20,6 +21,7 @@ import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.repository.RoomUserSecurityRepository
 import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
+import com.cashflow.core.repository.AccountMaintenanceStore
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BackupMetadataRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
@@ -181,4 +183,10 @@ abstract class DatabaseRepositoryBindingsModule {
     abstract fun bindIgnoredAccountReferenceRepository(
         impl: RoomIgnoredAccountReferenceRepository,
     ): IgnoredAccountReferenceRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAccountMaintenanceStore(
+        impl: RoomAccountMaintenanceStore,
+    ): AccountMaintenanceStore
 }

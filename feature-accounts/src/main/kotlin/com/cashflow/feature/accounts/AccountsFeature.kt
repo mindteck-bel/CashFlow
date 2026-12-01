@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +40,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.finance.ReconciliationStatus
 import com.cashflow.core.model.Account
@@ -51,6 +53,8 @@ import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.accounts.domain.AccountInput
 import com.cashflow.feature.accounts.domain.ManualAdjustmentMode
+import com.cashflow.feature.accounts.domain.PendingDetectedAccountGroup
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -92,6 +96,31 @@ fun AccountManagementScreen(
     var openingInput by remember { mutableStateOf("0.00") }
     var creditLimitInput by remember { mutableStateOf("") }
     var trackIndividually by remember { mutableStateOf(true) }
+    var loanOriginalPrincipalInput by remember { mutableStateOf("") }
+    var loanInterestRateInput by remember { mutableStateOf("") }
+    var loanEmiAmountInput by remember { mutableStateOf("") }
+    var loanEmiDayInput by remember { mutableStateOf("") }
+    var activePendingGroup by remember { mutableStateOf<PendingDetectedAccountGroup?>(null) }
+
+    activePendingGroup?.let { group ->
+        PendingAccountConfirmationDialog(
+            group = group,
+            existingAccounts = state.activeAccounts,
+            onDismiss = { activePendingGroup = null },
+            onLinkExisting = { targetId ->
+                viewModel.linkPendingToExisting(group.detectedAccountHint, targetId)
+                activePendingGroup = null
+            },
+            onCreateAccount = { input ->
+                viewModel.confirmNewAccountFromPending(group.detectedAccountHint, input)
+                activePendingGroup = null
+            },
+            onIgnore = {
+                viewModel.ignorePendingAccount(group.detectedAccountHint)
+                activePendingGroup = null
+            },
+        )
+    }
 
     FeatureShellScreen(
         title = "Accounts",
@@ -108,7 +137,7 @@ fun AccountManagementScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Total balance",
+                        text = "Net worth",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -117,11 +146,15 @@ fun AccountManagementScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Column {
-                            Text("Calculated", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
-                                text = state.portfolioSummary.netCalculatedBalance.formatDisplay(),
+                                text = state.portfolioSummary.netWorth.formatDisplay(),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "Assets ${state.portfolioSummary.totalAssets.formatDisplay()}",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         }
@@ -135,14 +168,88 @@ fun AccountManagementScreen(
                             )
                         }
                     }
+                    if (state.portfolioSummary.totalLiabilities.amountMinor > 0L) {
+                        Text(
+                            text = "Liabilities (cards & loans): ${state.portfolioSummary.totalLiabilities.formatDisplay()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                    if (state.portfolioSummary.totalAvailableCreditLimit.amountMinor > 0L) {
+                        Text(
+                            text = "Available credit limit: ${state.portfolioSummary.totalAvailableCreditLimit.formatDisplay()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
                     if (state.portfolioSummary.excludedTransferVolume.amountMinor > 0L ||
                         state.portfolioSummary.excludedCardSettlementVolume.amountMinor > 0L
                     ) {
                         Text(
-                            text = "Excluded transfers: ${state.portfolioSummary.excludedTransferVolume.formatDisplay()} • Card bills: ${state.portfolioSummary.excludedCardSettlementVolume.formatDisplay()}",
+                            text = "Transfers: ${state.portfolioSummary.excludedTransferVolume.formatDisplay()} • Card bills: ${state.portfolioSummary.excludedCardSettlementVolume.formatDisplay()}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
+                    }
+                }
+            }
+        }
+
+        if (state.pendingDetectedAccounts.isNotEmpty()) {
+            item(key = "pending_accounts_banner") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(CashFlowTheme.spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Accounts waiting for confirmation (${state.pendingDetectedAccounts.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            text = "Confirm whether these detected accounts belong to you before adding them to your balances.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        state.pendingDetectedAccounts.forEach { group ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { activePendingGroup = group },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = group.detectedAccountHint,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "${group.transactionCount} transaction(s) • Latest ${group.sampleAmountDisplay} on ${CashFlowDateFormatter.formatDisplay(group.latestLocalDate)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    TextButton(onClick = { activePendingGroup = group }) {
+                                        Text("Review")
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -186,6 +293,8 @@ fun AccountManagementScreen(
                                 AccountType.SAVINGS,
                                 AccountType.SALARY,
                                 AccountType.CREDIT_CARD,
+                                AccountType.LOAN,
+                                AccountType.WALLET,
                                 AccountType.CASH,
                                 AccountType.UPI_LINKED,
                                 AccountType.CUSTOM,
@@ -200,7 +309,7 @@ fun AccountManagementScreen(
                         OutlinedTextField(
                             value = institutionInput,
                             onValueChange = { institutionInput = it },
-                            label = { Text("Bank name (optional)") },
+                            label = { Text(if (typeInput == AccountType.LOAN) "Lender / bank name (optional)" else "Bank name (optional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -215,7 +324,15 @@ fun AccountManagementScreen(
                         OutlinedTextField(
                             value = openingInput,
                             onValueChange = { openingInput = it },
-                            label = { Text("Starting balance") },
+                            label = {
+                                Text(
+                                    when (typeInput) {
+                                        AccountType.CREDIT_CARD -> "Starting outstanding due"
+                                        AccountType.LOAN -> "Current principal remaining"
+                                        else -> "Starting balance"
+                                    },
+                                )
+                            },
                             prefix = { Text("₹") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -240,6 +357,44 @@ fun AccountManagementScreen(
                                 Switch(checked = trackIndividually, onCheckedChange = { trackIndividually = it })
                             }
                         }
+                        if (typeInput == AccountType.LOAN) {
+                            OutlinedTextField(
+                                value = loanOriginalPrincipalInput,
+                                onValueChange = { loanOriginalPrincipalInput = it },
+                                label = { Text("Original loan amount (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = loanInterestRateInput,
+                                    onValueChange = { loanInterestRateInput = it },
+                                    label = { Text("Interest % p.a.") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = loanEmiDayInput,
+                                    onValueChange = { loanEmiDayInput = it },
+                                    label = { Text("EMI day (1–31)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            OutlinedTextField(
+                                value = loanEmiAmountInput,
+                                onValueChange = { loanEmiAmountInput = it },
+                                label = { Text("Monthly EMI (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         Button(
                             onClick = {
                                 viewModel.createAccount(
@@ -251,6 +406,10 @@ fun AccountManagementScreen(
                                         openingBalanceInput = openingInput,
                                         creditLimitInput = creditLimitInput,
                                         trackCardPurchasesIndividually = trackIndividually,
+                                        loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                                        loanInterestRateInput = loanInterestRateInput,
+                                        loanEmiAmountInput = loanEmiAmountInput,
+                                        loanEmiDay = loanEmiDayInput.trim().toIntOrNull(),
                                     ),
                                 )
                                 nameInput = ""
@@ -258,6 +417,10 @@ fun AccountManagementScreen(
                                 suffixInput = ""
                                 openingInput = "0.00"
                                 creditLimitInput = ""
+                                loanOriginalPrincipalInput = ""
+                                loanInterestRateInput = ""
+                                loanEmiAmountInput = ""
+                                loanEmiDayInput = ""
                                 showAddForm = false
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -273,7 +436,7 @@ fun AccountManagementScreen(
             item {
                 CashFlowEmptyView(
                     title = "No active accounts yet",
-                    subtitle = "Add your bank, credit card, cash, UPI-linked, or custom accounts.",
+                    subtitle = "Add your bank, credit card, loan, wallet, or cash accounts.",
                     actionLabel = "Add Account",
                     onAction = { showAddForm = true },
                 )
@@ -313,6 +476,123 @@ fun AccountManagementScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PendingAccountConfirmationDialog(
+    group: PendingDetectedAccountGroup,
+    existingAccounts: List<Account>,
+    onDismiss: () -> Unit,
+    onLinkExisting: (String) -> Unit,
+    onCreateAccount: (AccountInput) -> Unit,
+    onIgnore: () -> Unit,
+) {
+    var mode by remember { mutableStateOf(if (existingAccounts.isNotEmpty()) 0 else 1) }
+    var selectedExistingId by remember { mutableStateOf(existingAccounts.firstOrNull()?.id) }
+    var newName by remember {
+        mutableStateOf(
+            buildString {
+                append(group.institutionName ?: "My Account")
+                group.maskedNumber?.let { append(" ••••$it") }
+            },
+        )
+    }
+    var newType by remember { mutableStateOf(group.suggestedAccountType) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Confirm account") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "${group.detectedAccountHint} (${group.transactionCount} transaction(s))",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (existingAccounts.isNotEmpty()) {
+                        FilterChip(
+                            selected = mode == 0,
+                            onClick = { mode = 0 },
+                            label = { Text("Link existing") },
+                        )
+                    }
+                    FilterChip(
+                        selected = mode == 1,
+                        onClick = { mode = 1 },
+                        label = { Text("Add as new") },
+                    )
+                }
+
+                if (mode == 0 && existingAccounts.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        existingAccounts.forEach { acc ->
+                            FilterChip(
+                                selected = selectedExistingId == acc.id,
+                                onClick = { selectedExistingId = acc.id },
+                                label = { Text(acc.name) },
+                            )
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        label = { Text("Account name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            AccountType.SAVINGS,
+                            AccountType.SALARY,
+                            AccountType.CREDIT_CARD,
+                            AccountType.LOAN,
+                            AccountType.WALLET,
+                        ).forEach { t ->
+                            FilterChip(
+                                selected = newType == t,
+                                onClick = { newType = t },
+                                label = { Text(t.displayLabel()) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (mode == 0 && selectedExistingId != null) {
+                        onLinkExisting(selectedExistingId!!)
+                    } else {
+                        onCreateAccount(
+                            AccountInput(
+                                name = newName,
+                                accountType = newType,
+                                institutionName = group.institutionName,
+                                maskedNumberInput = group.maskedNumber,
+                            ),
+                        )
+                    }
+                },
+                enabled = (mode == 0 && selectedExistingId != null) || (mode == 1 && newName.trim().length >= 2),
+            ) {
+                Text(if (mode == 0) "Link account" else "Add account")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onIgnore) {
+                    Text("Not my account", color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            }
+        },
+    )
+}
+
 @Composable
 private fun AccountCard(
     account: Account,
@@ -323,6 +603,7 @@ private fun AccountCard(
     val calc = reconciliation?.calculatedBalance ?: Money(account.calculatedBalanceMinor, account.currency)
     val reported = reconciliation?.reportedBalance
     val reportedAt = reconciliation?.reportedAtEpochMs
+    val isLiability = AccountBalanceReconciler.isLiabilityAccount(account.accountType)
 
     Card(
         modifier = Modifier
@@ -357,56 +638,110 @@ private fun AccountCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text("Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Bank balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = reported?.formatDisplay() ?: "Not synced yet",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    reportedAt?.let {
+            if (account.accountType == AccountType.CREDIT_CARD) {
+                val outstanding = reconciliation?.outstandingLiability
+                    ?: Money(account.creditCardOutstandingMinor ?: kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
+                val availLimit = reconciliation?.availableCreditLimit
+                    ?: account.availableCreditLimitMinor?.let { Money(it, account.currency) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text("Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(outstanding.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Available limit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(
-                            text = "Updated ${formatEpochLocalDate(it)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = availLimit?.formatDisplay() ?: "—",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                    }
+                }
+            } else if (account.accountType == AccountType.LOAN) {
+                val principalLeft = reconciliation?.outstandingLiability
+                    ?: Money(kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text("Principal left", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(principalLeft.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Monthly EMI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = account.loanEmiAmountMinor?.let { Money(it, account.currency).formatDisplay() } ?: "—",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        account.loanInterestRateBps?.let { bps ->
+                            Text(
+                                text = "${formatBpsPercent(bps)}% p.a.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text("Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Bank balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = reported?.formatDisplay() ?: "Not synced yet",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        reportedAt?.let {
+                            Text(
+                                text = "Updated ${formatEpochLocalDate(it)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
 
-            reconciliation?.let { rec ->
-                val pillText = when (rec.status) {
-                    ReconciliationStatus.RECONCILED -> "Matches bank"
-                    ReconciliationStatus.DISCREPANCY_DETECTED -> "Difference: ${rec.discrepancy?.formatDisplay(showPositiveSign = true)}"
-                    ReconciliationStatus.UNREPORTED -> "No bank balance yet"
-                }
-                Surface(
-                    color = when (rec.status) {
-                        ReconciliationStatus.RECONCILED -> MaterialTheme.colorScheme.primaryContainer
-                        ReconciliationStatus.DISCREPANCY_DETECTED -> MaterialTheme.colorScheme.errorContainer
-                        ReconciliationStatus.UNREPORTED -> MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Text(
-                        text = pillText,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+            if (!isLiability) {
+                reconciliation?.let { rec ->
+                    val pillText = when (rec.status) {
+                        ReconciliationStatus.RECONCILED -> "Matches bank"
+                        ReconciliationStatus.DISCREPANCY_DETECTED -> "Difference: ${rec.discrepancy?.formatDisplay(showPositiveSign = true)}"
+                        ReconciliationStatus.UNREPORTED -> "No bank balance yet"
+                    }
+                    Surface(
+                        color = when (rec.status) {
+                            ReconciliationStatus.RECONCILED -> MaterialTheme.colorScheme.primaryContainer
+                            ReconciliationStatus.DISCREPANCY_DETECTED -> MaterialTheme.colorScheme.errorContainer
+                            ReconciliationStatus.UNREPORTED -> MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        shape = MaterialTheme.shapes.small,
+                    ) {
+                        Text(
+                            text = pillText,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountDetailScreen(
     accountId: String,
@@ -422,6 +757,12 @@ fun AccountDetailScreen(
         viewModel.load(accountId)
     }
 
+    LaunchedEffect(state.mergedAndDeleted) {
+        if (state.mergedAndDeleted) {
+            onBack()
+        }
+    }
+
     var adjustAmount by remember(account?.id) { mutableStateOf("") }
     var editName by remember(account?.id, account?.updatedAtEpochMs) { mutableStateOf(account?.name.orEmpty()) }
     var editInstitution by remember(account?.id, account?.updatedAtEpochMs) { mutableStateOf(account?.institutionName.orEmpty()) }
@@ -429,8 +770,69 @@ fun AccountDetailScreen(
     var editOpening by remember(account?.id, account?.updatedAtEpochMs) {
         mutableStateOf(account?.openingBalance?.toBigDecimal()?.toPlainString() ?: "0.00")
     }
+    var editCreditLimit by remember(account?.id, account?.updatedAtEpochMs) {
+        mutableStateOf(account?.creditLimitMinor?.let { Money(it, account.currency).toBigDecimal().toPlainString() }.orEmpty())
+    }
     var editTrackIndividually by remember(account?.id, account?.updatedAtEpochMs) {
         mutableStateOf(account?.trackCardPurchasesIndividually ?: true)
+    }
+    var editLoanOriginal by remember(account?.id, account?.updatedAtEpochMs) {
+        mutableStateOf(account?.loanOriginalPrincipalMinor?.let { Money(it, account.currency).toBigDecimal().toPlainString() }.orEmpty())
+    }
+    var editLoanRate by remember(account?.id, account?.updatedAtEpochMs) {
+        mutableStateOf(account?.loanInterestRateBps?.let { formatBpsPercent(it) }.orEmpty())
+    }
+    var editLoanEmi by remember(account?.id, account?.updatedAtEpochMs) {
+        mutableStateOf(account?.loanEmiAmountMinor?.let { Money(it, account.currency).toBigDecimal().toPlainString() }.orEmpty())
+    }
+    var editLoanEmiDay by remember(account?.id, account?.updatedAtEpochMs) {
+        mutableStateOf(account?.loanEmiDay?.toString().orEmpty())
+    }
+    var showMergeDialog by remember { mutableStateOf(false) }
+    var selectedMergeTargetId by remember(state.mergeTargetCandidates) {
+        mutableStateOf(state.mergeTargetCandidates.firstOrNull()?.id)
+    }
+
+    if (showMergeDialog && account != null && state.mergeTargetCandidates.isNotEmpty()) {
+        val targetAccount = state.mergeTargetCandidates.firstOrNull { it.id == selectedMergeTargetId }
+        AlertDialog(
+            onDismissRequest = { showMergeDialog = false },
+            title = { Text("Merge duplicate account") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Move all transactions, balance snapshots, subscriptions, and goals from '${account.name}' into the account you keep. '${account.name}' will then be removed.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("Keep this account:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        state.mergeTargetCandidates.forEach { candidate ->
+                            FilterChip(
+                                selected = selectedMergeTargetId == candidate.id,
+                                onClick = { selectedMergeTargetId = candidate.id },
+                                label = { Text(candidate.name) },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        targetAccount?.let { viewModel.mergeInto(it.id) }
+                        showMergeDialog = false
+                    },
+                    enabled = targetAccount != null,
+                ) {
+                    Text("Merge & Remove Duplicate")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMergeDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     FeatureShellScreen(
@@ -441,7 +843,7 @@ fun AccountDetailScreen(
             item {
                 CashFlowEmptyView(
                     title = "Account not found",
-                    subtitle = "Return to account management to view active accounts.",
+                    subtitle = "Return to accounts to view your active accounts.",
                     actionLabel = "Back",
                     onAction = onBack,
                 )
@@ -469,20 +871,42 @@ fun AccountDetailScreen(
                             modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("Balance overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            SummaryRow("Starting balance", rec.openingBalance.formatDisplay())
-                            SummaryRow("Current balance", rec.calculatedBalance.formatDisplay())
-                            SummaryRow(
-                                "Bank balance",
-                                rec.reportedBalance?.formatDisplay() ?: "Not synced yet",
-                            )
-                            rec.reportedAtEpochMs?.let {
-                                SummaryRow("Last updated", formatEpochLocalDate(it))
+                            when (account.accountType) {
+                                AccountType.CREDIT_CARD -> {
+                                    Text("Credit card overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    SummaryRow("Outstanding", rec.outstandingLiability?.formatDisplay() ?: Money.zero(account.currency).formatDisplay())
+                                    SummaryRow("Available limit", rec.availableCreditLimit?.formatDisplay() ?: "—")
+                                    account.creditLimitMinor?.let {
+                                        SummaryRow("Credit limit", Money(it, account.currency).formatDisplay())
+                                    }
+                                }
+                                AccountType.LOAN -> {
+                                    Text("Loan overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    SummaryRow("Principal remaining", rec.outstandingLiability?.formatDisplay() ?: Money.zero(account.currency).formatDisplay())
+                                    account.loanOriginalPrincipalMinor?.let {
+                                        SummaryRow("Original principal", Money(it, account.currency).formatDisplay())
+                                    }
+                                    account.loanInterestRateBps?.let {
+                                        SummaryRow("Interest rate", "${formatBpsPercent(it)}% p.a.")
+                                    }
+                                    account.loanEmiAmountMinor?.let {
+                                        val dayLabel = account.loanEmiDay?.let { d -> " (Day $d)" }.orEmpty()
+                                        SummaryRow("Monthly EMI", "${Money(it, account.currency).formatDisplay()}$dayLabel")
+                                    }
+                                    SummaryRow("Principal repaid", rec.totalPrincipalRepaid.formatDisplay())
+                                    SummaryRow("Interest paid", rec.totalInterestPaid.formatDisplay())
+                                }
+                                else -> {
+                                    Text("Balance overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    SummaryRow("Starting balance", rec.openingBalance.formatDisplay())
+                                    SummaryRow("Current balance", rec.calculatedBalance.formatDisplay())
+                                    SummaryRow("Bank balance", rec.reportedBalance?.formatDisplay() ?: "Not synced yet")
+                                    rec.reportedAtEpochMs?.let {
+                                        SummaryRow("Last updated", formatEpochLocalDate(it))
+                                    }
+                                    SummaryRow("Difference", rec.discrepancy?.formatDisplay() ?: "—")
+                                }
                             }
-                            SummaryRow(
-                                "Difference",
-                                rec.discrepancy?.formatDisplay() ?: "—",
-                            )
                         }
                     }
                 }
@@ -498,7 +922,15 @@ fun AccountDetailScreen(
                         OutlinedTextField(
                             value = adjustAmount,
                             onValueChange = { adjustAmount = it },
-                            label = { Text("Actual balance right now") },
+                            label = {
+                                Text(
+                                    when (account.accountType) {
+                                        AccountType.CREDIT_CARD -> "Actual outstanding right now"
+                                        AccountType.LOAN -> "Actual principal remaining"
+                                        else -> "Actual balance right now"
+                                    },
+                                )
+                            },
                             prefix = { Text("₹") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
@@ -545,7 +977,7 @@ fun AccountDetailScreen(
                         OutlinedTextField(
                             value = editInstitution,
                             onValueChange = { editInstitution = it },
-                            label = { Text("Bank name (optional)") },
+                            label = { Text(if (account.accountType == AccountType.LOAN) "Lender / bank name (optional)" else "Bank name (optional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -560,13 +992,30 @@ fun AccountDetailScreen(
                         OutlinedTextField(
                             value = editOpening,
                             onValueChange = { editOpening = it },
-                            label = { Text("Starting balance") },
+                            label = {
+                                Text(
+                                    when (account.accountType) {
+                                        AccountType.CREDIT_CARD -> "Starting outstanding"
+                                        AccountType.LOAN -> "Starting principal"
+                                        else -> "Starting balance"
+                                    },
+                                )
+                            },
                             prefix = { Text("₹") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (account.accountType == AccountType.CREDIT_CARD) {
+                            OutlinedTextField(
+                                value = editCreditLimit,
+                                onValueChange = { editCreditLimit = it },
+                                label = { Text("Credit limit (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -575,6 +1024,44 @@ fun AccountDetailScreen(
                                 Text("Track card purchases individually", style = MaterialTheme.typography.bodySmall)
                                 Switch(checked = editTrackIndividually, onCheckedChange = { editTrackIndividually = it })
                             }
+                        }
+                        if (account.accountType == AccountType.LOAN) {
+                            OutlinedTextField(
+                                value = editLoanOriginal,
+                                onValueChange = { editLoanOriginal = it },
+                                label = { Text("Original principal (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = editLoanRate,
+                                    onValueChange = { editLoanRate = it },
+                                    label = { Text("Interest % p.a.") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = editLoanEmiDay,
+                                    onValueChange = { editLoanEmiDay = it },
+                                    label = { Text("EMI day") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            OutlinedTextField(
+                                value = editLoanEmi,
+                                onValueChange = { editLoanEmi = it },
+                                label = { Text("Monthly EMI (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
@@ -585,7 +1072,12 @@ fun AccountDetailScreen(
                                         institutionName = editInstitution,
                                         maskedSuffix = editSuffix,
                                         openingBalanceInput = editOpening,
+                                        creditLimitInput = editCreditLimit,
                                         trackCardPurchasesIndividually = editTrackIndividually,
+                                        loanOriginalPrincipalInput = editLoanOriginal,
+                                        loanInterestRateInput = editLoanRate,
+                                        loanEmiAmountInput = editLoanEmi,
+                                        loanEmiDay = editLoanEmiDay.trim().toIntOrNull(),
                                     )
                                 },
                                 modifier = Modifier.weight(1f),
@@ -594,6 +1086,14 @@ fun AccountDetailScreen(
                             }
                             OutlinedButton(onClick = viewModel::toggleArchive, modifier = Modifier.weight(1f)) {
                                 Text(if (account.isArchived) "Restore" else "Archive")
+                            }
+                        }
+                        if (state.mergeTargetCandidates.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { showMergeDialog = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Merge duplicate account")
                             }
                         }
                     }
@@ -677,6 +1177,9 @@ fun AccountType.displayLabel(): String = when (this) {
     AccountType.WALLET -> "Wallet"
     AccountType.CUSTOM -> "Custom"
 }
+
+private fun formatBpsPercent(bps: Int): String =
+    BigDecimal(bps).movePointLeft(2).stripTrailingZeros().toPlainString()
 
 private val LOCAL_DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy, hh:mm a")
 

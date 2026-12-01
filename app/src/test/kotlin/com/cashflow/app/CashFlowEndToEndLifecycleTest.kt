@@ -17,6 +17,7 @@ import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
@@ -168,6 +169,7 @@ class CashFlowEndToEndLifecycleTest {
                 }
             },
             wallClock = wallClock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { db },
         )
         val learningEngine = MerchantLearningEngine(merchantRepo, wallClock)
         val clarificationUseCase = ClarificationResolutionUseCase(

@@ -21,6 +21,7 @@ import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
@@ -147,6 +148,7 @@ class Phase19ReliabilityAndScaleTest {
             balanceSnapshotRepository = snapshotRepo,
             clarificationDispatcher = ClarificationNotificationDispatcher.NoOp,
             wallClock = wallClock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { db },
         )
 
         runBlocking { DatabaseSeeder(wallClock).seedIfNeeded(db, nowEpochMs) }

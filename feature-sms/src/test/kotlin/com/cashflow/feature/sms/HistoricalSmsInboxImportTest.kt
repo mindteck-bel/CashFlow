@@ -16,6 +16,7 @@ import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
@@ -143,6 +144,42 @@ class HistoricalSmsInboxImportTest {
 
         runBlocking {
             DatabaseSeeder(wallClock).seedIfNeeded(database, nowEpochMs)
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_hdfc_1234",
+                    name = "HDFC Bank ••••1234",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "HDFC Bank",
+                    canonicalInstitutionKey = "hdfc_bank",
+                    maskedNumber = "1234",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_icici_9876",
+                    name = "ICICI Bank ••••9876",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "ICICI Bank",
+                    canonicalInstitutionKey = "icici_bank",
+                    maskedNumber = "9876",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_sbi_5678",
+                    name = "SBI ••••5678",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "State Bank of India",
+                    canonicalInstitutionKey = "sbi",
+                    maskedNumber = "5678",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
         }
 
         vaultSessionManager = VaultSessionManagerImpl(monoClock, NoOpSafeLogger)
@@ -158,6 +195,7 @@ class HistoricalSmsInboxImportTest {
             balanceSnapshotRepository = snapshotRepo,
             clarificationDispatcher = ClarificationNotificationDispatcher.NoOp,
             wallClock = wallClock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { database },
         )
 
         scanner = HistoricalSmsInboxScanner(

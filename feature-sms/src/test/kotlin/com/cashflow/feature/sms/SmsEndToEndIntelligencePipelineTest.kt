@@ -8,6 +8,7 @@ import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
@@ -79,6 +80,30 @@ class SmsEndToEndIntelligencePipelineTest {
 
         runBlocking {
             DatabaseSeeder(clock).seedIfNeeded(database, nowEpochMs)
+            accountRepo.upsert(
+                Account(
+                    id = "acc_hdfc_1234",
+                    name = "HDFC Bank ••••1234",
+                    accountType = AccountType.SAVINGS,
+                    institutionName = "HDFC Bank",
+                    canonicalInstitutionKey = "hdfc_bank",
+                    maskedNumber = "1234",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
+            accountRepo.upsert(
+                Account(
+                    id = "acc_sbi_9876",
+                    name = "SBI ••••9876",
+                    accountType = AccountType.SAVINGS,
+                    institutionName = "State Bank of India",
+                    canonicalInstitutionKey = "sbi",
+                    maskedNumber = "9876",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
         }
 
         dispatchedClarifications.clear()
@@ -102,6 +127,7 @@ class SmsEndToEndIntelligencePipelineTest {
             balanceSnapshotRepository = snapshotRepo,
             clarificationDispatcher = dispatcher,
             wallClock = clock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { database },
         )
     }
 

@@ -128,9 +128,77 @@ object SmsSenderClassifier {
         return withoutSuffix.replace(NON_ALNUM_REGEX, "")
     }
 
+    private val INSTITUTION_CANONICAL_ALIASES: List<Pair<List<String>, String>> = listOf(
+        listOf("hdfc bank", "hdfcbk", "hdfccc", "hdfc") to "hdfc_bank",
+        listOf("sbi card", "sbicard", "sbicrd", "sbicar") to "sbi_card",
+        listOf("state bank of india", "state bank", "sbiinb", "yono sbi", "sbyono", "sbi") to "sbi",
+        listOf("icici bank", "icicib", "icicic", "imobile", "icici") to "icici_bank",
+        listOf("axis bank", "axisbk", "axiscc", "axis") to "axis_bank",
+        listOf("kotak mahindra bank", "kotak mahindra", "kotak bank", "kotakb", "kmbl", "kotak") to "kotak_bank",
+        listOf("idfc first bank", "idfc first", "idfcfb", "idfcbk", "idfc") to "idfc_first_bank",
+        listOf("yes bank", "yesbnk", "yesbk", "yesb") to "yes_bank",
+        listOf("indusind bank", "indusb", "indusind") to "indusind_bank",
+        listOf("punjab national bank", "pnbsms", "pnbbnk", "pnb") to "pnb",
+        listOf("bank of baroda", "bobtxn", "bobsms", "bobcrd", "baroda", "bob") to "bank_of_baroda",
+        listOf("canara bank", "canbnk", "canara") to "canara_bank",
+        listOf("federal bank", "fedbnk", "federal") to "federal_bank",
+        listOf("union bank of india", "union bank", "unionb", "uboi", "ubin") to "union_bank",
+        listOf("indian bank", "indbnk", "indnbk") to "indian_bank",
+        listOf("rbl bank", "rblbnk", "rblcrd", "rbl") to "rbl_bank",
+        listOf("au small finance bank", "au bank", "aubank", "aubnk") to "au_small_finance_bank",
+        listOf("standard chartered", "scbank", "stanch", "scb") to "standard_chartered",
+        listOf("hsbc india", "hsbcin", "hsbc") to "hsbc",
+        listOf("citibank", "citibk", "citi") to "citibank",
+        listOf("american express", "amexin", "amex") to "american_express",
+        listOf("onecard", "one card", "onecar") to "onecard",
+        listOf("paytm payments bank", "paytmb", "pytmbk", "paytm", "pytm") to "paytm",
+        listOf("phonepe", "phonpe", "phonep") to "phonepe",
+        listOf("google pay", "gpay", "googlp") to "google_pay",
+        listOf("bhim upi", "bhimupi", "bhim") to "bhim_upi",
+        listOf("amazon pay", "amzpay", "azpay", "amznp") to "amazon_pay",
+        listOf("mobikwik", "mbkwik", "mobikw") to "mobikwik",
+        listOf("freecharge", "freech") to "freecharge",
+        listOf("bharatpe") to "bharatpe",
+        listOf("fampay") to "fampay",
+        listOf("airtel payments bank", "airtel") to "airtel_payments_bank",
+        listOf("jiopay") to "jiopay",
+        listOf("fi money", "fimony", "fibank") to "fi_money",
+        listOf("jupiter", "jupitr") to "jupiter",
+        listOf("slice", "slicei") to "slice",
+        listOf("bajaj finserv", "bajaj finance", "bajajf", "bajfin", "bflfin", "bajaj") to "bajaj_finserv",
+        listOf("tata capital", "tatacp", "tatacap") to "tata_capital",
+        listOf("hdb financial services", "hdb financial", "hdbfin", "hdbfs") to "hdb_financial",
+        listOf("l&t finance", "ltfin", "lntfin") to "l_and_t_finance",
+        listOf("navi finserv", "navifn", "navi") to "navi_finserv",
+        listOf("kreditbee", "kredtb", "krdtbe") to "kreditbee",
+        listOf("cholamandalam finance", "cholamandalam", "cholaf", "chola") to "cholamandalam",
+        listOf("aditya birla finance", "aditya birla", "abflin") to "aditya_birla_finance",
+        listOf("muthoot finance", "muthoot", "muthot") to "muthoot_finance",
+        listOf("piramal finance", "piramal", "piraml") to "piramal_finance",
+        listOf("moneyview", "moneyv", "mnytap") to "moneyview",
+        listOf("cred", "credin", "credcl") to "cred",
+    )
+
     fun canonicalizeInstitutionKey(institutionName: String?): String? {
-        val trimmed = institutionName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-        return trimmed.replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { null }
+        val raw = institutionName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val lower = raw.lowercase()
+        val spaced = lower.replace(Regex("[^a-z0-9]+"), " ").trim()
+        if (spaced.isEmpty()) return null
+
+        // Check canonical alias matches (exact token or prefix/phrase match; SBI Card checked before SBI)
+        for ((aliases, canonicalKey) in INSTITUTION_CANONICAL_ALIASES) {
+            if (aliases.any { alias ->
+                    spaced == alias ||
+                        spaced.startsWith("$alias ") ||
+                        spaced.endsWith(" $alias") ||
+                        spaced.contains(" $alias ") ||
+                        (alias.length >= 5 && spaced.contains(alias))
+                }
+            ) {
+                return canonicalKey
+            }
+        }
+        return spaced.replace(' ', '_').trim('_').ifEmpty { null }
     }
 
     fun classify(rawSender: String, bodyHint: String = ""): CanonicalSenderInfo {

@@ -8,6 +8,7 @@ import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
@@ -85,6 +86,30 @@ class SmsIngestionAndReceiverTest {
         val clarificationRepo = RoomClarificationRepository { database }
         kotlinx.coroutines.runBlocking {
             DatabaseSeeder(testWallClock).seedIfNeeded(database, nowEpochMs)
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_hdfc_1234",
+                    name = "HDFC Bank ••••1234",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "HDFC Bank",
+                    canonicalInstitutionKey = "hdfc_bank",
+                    maskedNumber = "1234",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
+            accountRepo.upsert(
+                com.cashflow.core.model.Account(
+                    id = "acc_sbi_4321",
+                    name = "SBI ••••4321",
+                    accountType = com.cashflow.core.model.AccountType.SAVINGS,
+                    institutionName = "State Bank of India",
+                    canonicalInstitutionKey = "sbi",
+                    maskedNumber = "4321",
+                    createdAtEpochMs = nowEpochMs,
+                    updatedAtEpochMs = nowEpochMs,
+                ),
+            )
         }
 
         vaultSessionManager = VaultSessionManagerImpl(testMonoClock, NoOpSafeLogger)
@@ -116,6 +141,7 @@ class SmsIngestionAndReceiverTest {
             balanceSnapshotRepository = snapshotRepo,
             clarificationDispatcher = ClarificationNotificationDispatcher.NoOp,
             wallClock = testWallClock,
+            ignoredAccountReferenceRepository = RoomIgnoredAccountReferenceRepository { database },
         )
     }
 
@@ -195,8 +221,8 @@ class SmsIngestionAndReceiverTest {
         assertThat(txns.first().amountMinor).isEqualTo(35_000L)
         assertThat(txns.first().rawMerchantText).isEqualTo("SWIGGY")
         val accounts = accountRepo.observeActiveAccounts().first()
-        assertThat(accounts).hasSize(1)
-        assertThat(snapshotRepo.getLatestForAccount(accounts.first().id)?.reportedBalanceMinor)
+        val hdfc = accounts.first { it.maskedNumber == "1234" }
+        assertThat(snapshotRepo.getLatestForAccount(hdfc.id)?.reportedBalanceMinor)
             .isEqualTo(4_512_000L)
     }
 

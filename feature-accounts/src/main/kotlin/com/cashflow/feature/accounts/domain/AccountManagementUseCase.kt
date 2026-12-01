@@ -5,17 +5,30 @@ import com.cashflow.core.error.AppResult
 import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.finance.FinancialSummaryCalculator
+import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.BalanceSnapshotSource
+import com.cashflow.core.model.ClarificationPromptReason
+import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
+import com.cashflow.core.repository.AccountMaintenanceStore
+import com.cashflow.core.repository.AccountMergeResult
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
+import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.sms.SmsSenderClassifier
 import com.cashflow.core.time.WallClock
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +44,10 @@ data class AccountInput(
     val creditLimitInput: String? = null,
     val trackCardPurchasesIndividually: Boolean = true,
     val billingCycleDay: Int? = null,
+    val loanOriginalPrincipalInput: String? = null,
+    val loanInterestRateInput: String? = null,
+    val loanEmiAmountInput: String? = null,
+    val loanEmiDay: Int? = null,
 )
 
 enum class ManualAdjustmentMode {
@@ -40,6 +57,17 @@ enum class ManualAdjustmentMode {
     /** Adjusts the account opening balance so calculated balance equals the verified balance cleanly. */
     ALIGN_OPENING_BALANCE,
 }
+
+data class PendingDetectedAccountGroup(
+    val detectedAccountHint: String,
+    val institutionName: String?,
+    val maskedNumber: String?,
+    val suggestedAccountType: AccountType,
+    val transactionIds: List<String>,
+    val transactionCount: Int,
+    val sampleAmountDisplay: String,
+    val latestLocalDate: String,
+)
 
 data class AccountPortfolioSummary(
     val currency: CurrencyCode,
@@ -56,14 +84,18 @@ data class AccountPortfolioSummary(
 )
 
 /**
- * Manages bank, credit card, cash, UPI-linked, and custom accounts while strictly distinguishing
- * ledger-calculated balances from bank-reported balance snapshots and avoiding transfer/CC double counting.
+ * Manages bank, credit card, loan, wallet, cash, UPI-linked, and custom accounts while strictly
+ * distinguishing ledger-calculated balances from bank-reported balance snapshots, preventing
+ * duplicate auto-creation via ownership confirmation, and supporting atomic duplicate merging.
  */
 @Singleton
 class AccountManagementUseCase @Inject constructor(
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
     private val balanceSnapshotRepository: BalanceSnapshotRepository,
+    private val accountMaintenanceStore: AccountMaintenanceStore,
+    private val ignoredAccountReferenceRepository: IgnoredAccountReferenceRepository,
+    private val clarificationRepository: ClarificationRepository,
     private val wallClock: WallClock,
 ) {
     suspend fun createAccount(input: AccountInput): AppResult<Account> {
@@ -75,19 +107,26 @@ class AccountManagementUseCase @Inject constructor(
             is AppResult.Failure -> return res
             is AppResult.Success -> res.value
         }
-        val creditLimit = input.creditLimitInput?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-            when (val res = Money.parse(raw, input.currency)) {
-                is AppResult.Failure -> return res
-                is AppResult.Success -> res.value.amountMinor
-            }
-        }
+        val creditLimit = parseOptionalMoneyMinor(input.creditLimitInput, input.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanOriginalPrincipal = parseOptionalMoneyMinor(input.loanOriginalPrincipalInput, input.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanEmiAmount = parseOptionalMoneyMinor(input.loanEmiAmountInput, input.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanInterestRateBps = parseOptionalInterestRateBps(input.loanInterestRateInput)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+
+        val cleanInstitution = input.institutionName?.trim()?.takeIf { it.isNotEmpty() }
+        val canonicalKey = SmsSenderClassifier.canonicalizeInstitutionKey(cleanInstitution ?: cleanName)
         val cleanMask = sanitizeMaskedSuffix(input.maskedNumberInput)
         val now = wallClock.nowEpochMs()
+
         val draft = Account(
             id = "acc_${UUID.randomUUID().toString().take(12)}",
             name = cleanName,
             accountType = input.accountType,
-            institutionName = input.institutionName?.trim()?.takeIf { it.isNotEmpty() },
+            institutionName = cleanInstitution,
+            canonicalInstitutionKey = canonicalKey,
             maskedNumber = cleanMask,
             upiHandleSuffix = input.upiHandleSuffix?.trim()?.takeIf { it.isNotEmpty() },
             currency = input.currency,
@@ -96,6 +135,16 @@ class AccountManagementUseCase @Inject constructor(
             creditLimitMinor = if (input.accountType == AccountType.CREDIT_CARD) creditLimit else null,
             trackCardPurchasesIndividually = input.trackCardPurchasesIndividually,
             billingCycleDay = input.billingCycleDay?.takeIf { it in 1..31 },
+            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN) {
+                loanOriginalPrincipal ?: kotlin.math.abs(opening.amountMinor).takeIf { it > 0L }
+            } else {
+                null
+            },
+            loanInterestRateBps = if (input.accountType == AccountType.LOAN) loanInterestRateBps else null,
+            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN) loanEmiAmount else null,
+            loanEmiDay = if (input.accountType == AccountType.LOAN) input.loanEmiDay?.takeIf { it in 1..31 } else null,
+            ownershipStatus = AccountOwnershipStatus.CONFIRMED,
+            isAutoCreated = false,
             isArchived = false,
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
@@ -129,25 +178,52 @@ class AccountManagementUseCase @Inject constructor(
             is AppResult.Failure -> return res
             is AppResult.Success -> res.value
         }
-        val creditLimit = input.creditLimitInput?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-            when (val res = Money.parse(raw, existing.currency)) {
-                is AppResult.Failure -> return res
-                is AppResult.Success -> res.value.amountMinor
-            }
-        }
+        val creditLimit = parseOptionalMoneyMinor(input.creditLimitInput, existing.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanOriginalPrincipal = parseOptionalMoneyMinor(input.loanOriginalPrincipalInput, existing.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanEmiAmount = parseOptionalMoneyMinor(input.loanEmiAmountInput, existing.currency)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+        val loanInterestRateBps = parseOptionalInterestRateBps(input.loanInterestRateInput)
+            .let { if (it is AppResult.Failure) return it else (it as AppResult.Success).value }
+
+        val cleanInstitution = input.institutionName?.trim()?.takeIf { it.isNotEmpty() }
+        val canonicalKey = SmsSenderClassifier.canonicalizeInstitutionKey(cleanInstitution ?: cleanName)
         val cleanMask = sanitizeMaskedSuffix(input.maskedNumberInput)
         val now = wallClock.nowEpochMs()
 
         val draft = existing.copy(
             name = cleanName,
             accountType = input.accountType,
-            institutionName = input.institutionName?.trim()?.takeIf { it.isNotEmpty() },
+            institutionName = cleanInstitution,
+            canonicalInstitutionKey = canonicalKey,
             maskedNumber = cleanMask,
             upiHandleSuffix = input.upiHandleSuffix?.trim()?.takeIf { it.isNotEmpty() },
             openingBalanceMinor = opening.amountMinor,
             creditLimitMinor = if (input.accountType == AccountType.CREDIT_CARD) creditLimit else null,
             trackCardPurchasesIndividually = input.trackCardPurchasesIndividually,
             billingCycleDay = input.billingCycleDay?.takeIf { it in 1..31 },
+            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN) {
+                loanOriginalPrincipal ?: existing.loanOriginalPrincipalMinor
+            } else {
+                null
+            },
+            loanInterestRateBps = if (input.accountType == AccountType.LOAN) {
+                loanInterestRateBps ?: existing.loanInterestRateBps
+            } else {
+                null
+            },
+            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN) {
+                loanEmiAmount ?: existing.loanEmiAmountMinor
+            } else {
+                null
+            },
+            loanEmiDay = if (input.accountType == AccountType.LOAN) {
+                input.loanEmiDay?.takeIf { it in 1..31 } ?: existing.loanEmiDay
+            } else {
+                null
+            },
+            ownershipStatus = AccountOwnershipStatus.CONFIRMED,
             updatedAtEpochMs = now,
         )
         val txns = transactionRepository.getByAccountId(accountId)
@@ -175,6 +251,212 @@ class AccountManagementUseCase @Inject constructor(
 
     suspend fun setArchived(accountId: String, archived: Boolean) {
         accountRepository.setArchived(accountId, archived, wallClock.nowEpochMs())
+    }
+
+    /**
+     * Atomically consolidates [sourceAccountId] into [targetAccountId], moving 100% of transactions,
+     * counterparty links, balance snapshots, subscriptions, recurring patterns, and goal links,
+     * preserving missing metadata on the target, recomputing target balances, and deleting the source.
+     */
+    suspend fun mergeAccounts(
+        sourceAccountId: String,
+        targetAccountId: String,
+    ): AppResult<AccountMergeResult> {
+        if (sourceAccountId == targetAccountId) {
+            return AppResult.Failure(AppError.ValidationError("SAME_ACCOUNT", "Choose two different accounts to merge"))
+        }
+        if (sourceAccountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID ||
+            targetAccountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
+        ) {
+            return AppResult.Failure(AppError.ValidationError("SYSTEM_ACCOUNT", "System staging account cannot be merged"))
+        }
+        val source = accountRepository.getById(sourceAccountId)
+            ?: return AppResult.Failure(AppError.NotFound("Source account not found"))
+        val target = accountRepository.getById(targetAccountId)
+            ?: return AppResult.Failure(AppError.NotFound("Target account not found"))
+        if (source.currency != target.currency) {
+            return AppResult.Failure(AppError.ValidationError("CURRENCY_MISMATCH", "Accounts must use the same currency"))
+        }
+        val result = accountMaintenanceStore.mergeAccountsAtomic(
+            sourceAccountId = sourceAccountId,
+            targetAccountId = targetAccountId,
+            nowEpochMs = wallClock.nowEpochMs(),
+        ) ?: return AppResult.Failure(AppError.Storage("Could not merge accounts"))
+        return AppResult.Success(result)
+    }
+
+    /**
+     * Ownership Action 1: Link staged transaction(s) matching [detectedAccountHint] (or [sourceTransactionId])
+     * to an existing confirmed owned account, backfilling missing bank/mask metadata if blank and
+     * reconciling the target account balance.
+     */
+    suspend fun linkStagedAccountToExisting(
+        detectedAccountHint: String?,
+        sourceTransactionId: String? = null,
+        targetAccountId: String,
+    ): AppResult<Int> {
+        val target = accountRepository.getById(targetAccountId)
+            ?: return AppResult.Failure(AppError.NotFound("Target account not found"))
+        if (target.ownershipStatus == AccountOwnershipStatus.UNASSIGNED_SYSTEM) {
+            return AppResult.Failure(AppError.ValidationError("INVALID_TARGET", "Choose one of your own accounts"))
+        }
+        val stagedTxns = findMatchingStagedTransactions(detectedAccountHint, sourceTransactionId)
+        if (stagedTxns.isEmpty()) return AppResult.Success(0)
+
+        val now = wallClock.nowEpochMs()
+        val parsedRef = AccountIdentityResolver.parseDetectedAccountHint(
+            detectedAccountHint ?: stagedTxns.firstOrNull()?.detectedAccountHint,
+        )
+        val enrichedTarget = target.copy(
+            institutionName = target.institutionName?.takeIf { it.isNotBlank() } ?: parsedRef?.institutionName,
+            canonicalInstitutionKey = target.canonicalInstitutionKey?.takeIf { it.isNotBlank() }
+                ?: parsedRef?.canonicalInstitutionKey
+                ?: AccountIdentityResolver.canonicalKeyForAccount(target),
+            maskedNumber = target.maskedNumber?.takeIf { it.isNotBlank() } ?: parsedRef?.maskedNumber,
+            ownershipStatus = AccountOwnershipStatus.CONFIRMED,
+            updatedAtEpochMs = now,
+        )
+
+        val moved = accountMaintenanceStore.reassignStagedTransactionsAtomic(
+            transactionIds = stagedTxns.map { it.id },
+            targetAccountId = target.id,
+            updatedTargetAccount = enrichedTarget,
+            nowEpochMs = now,
+        )
+        finalizeStagedOwnershipClarifications(stagedTxns, now)
+        return AppResult.Success(moved)
+    }
+
+    /**
+     * Ownership Action 2: Confirm a newly detected account reference as the user's own account,
+     * creating a `CONFIRMED` account and moving all matching staged transactions onto it atomically.
+     */
+    suspend fun confirmNewOwnedAccountFromStaged(
+        detectedAccountHint: String?,
+        sourceTransactionId: String? = null,
+        input: AccountInput,
+    ): AppResult<Account> {
+        val created = when (val res = createAccount(input)) {
+            is AppResult.Failure -> return res
+            is AppResult.Success -> res.value
+        }
+        val stagedTxns = findMatchingStagedTransactions(detectedAccountHint, sourceTransactionId)
+        if (stagedTxns.isNotEmpty()) {
+            val now = wallClock.nowEpochMs()
+            accountMaintenanceStore.reassignStagedTransactionsAtomic(
+                transactionIds = stagedTxns.map { it.id },
+                targetAccountId = created.id,
+                updatedTargetAccount = created,
+                nowEpochMs = now,
+            )
+            finalizeStagedOwnershipClarifications(stagedTxns, now)
+        }
+        return AppResult.Success(accountRepository.getById(created.id) ?: created)
+    }
+
+    /**
+     * Ownership Action 3: Mark a detected account reference as "Not my account" — marks staged
+     * transactions as `IGNORED`, records the reference in `ignored_account_references` so future
+     * alerts are suppressed cleanly, and never creates an owned account.
+     */
+    suspend fun ignoreUnownedAccountReference(
+        detectedAccountHint: String?,
+        sourceTransactionId: String? = null,
+    ): AppResult<Int> {
+        val stagedTxns = findMatchingStagedTransactions(detectedAccountHint, sourceTransactionId)
+        val effectiveHint = detectedAccountHint?.takeIf { it.isNotBlank() }
+            ?: stagedTxns.firstOrNull()?.detectedAccountHint
+        val parsedRef = AccountIdentityResolver.parseDetectedAccountHint(effectiveHint)
+        val now = wallClock.nowEpochMs()
+
+        if (parsedRef != null && (parsedRef.canonicalInstitutionKey != null || parsedRef.maskedNumber != null)) {
+            ignoredAccountReferenceRepository.upsert(
+                IgnoredAccountReference(
+                    id = "ign_${UUID.randomUUID().toString().take(12)}",
+                    canonicalInstitutionKey = parsedRef.canonicalInstitutionKey,
+                    maskedNumber = parsedRef.maskedNumber,
+                    accountType = parsedRef.accountType,
+                    createdAtEpochMs = now,
+                ),
+            )
+        }
+
+        for (txn in stagedTxns) {
+            transactionRepository.upsert(
+                txn.copy(
+                    verificationStatus = VerificationStatus.IGNORED,
+                    isExcludedFromTotals = true,
+                    updatedAtEpochMs = now,
+                ),
+            )
+            val clarification = clarificationRepository.getByTransactionId(txn.id)
+            if (clarification != null && clarification.status != ClarificationStatus.DISMISSED) {
+                clarificationRepository.updateStatus(
+                    clarificationId = clarification.id,
+                    status = ClarificationStatus.DISMISSED,
+                    snoozeUntilEpochMs = null,
+                    resolvedAtEpochMs = now,
+                )
+            }
+        }
+        return AppResult.Success(stagedTxns.size)
+    }
+
+    private suspend fun findMatchingStagedTransactions(
+        detectedAccountHint: String?,
+        sourceTransactionId: String?,
+    ): List<FinancialTransaction> {
+        val stagedAll = transactionRepository
+            .getByAccountId(AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID)
+            .filter { it.verificationStatus != VerificationStatus.IGNORED }
+        val cleanHint = detectedAccountHint?.trim()?.takeIf { it.isNotEmpty() }
+        val matchedByHint = if (cleanHint != null) {
+            stagedAll.filter { it.detectedAccountHint.equals(cleanHint, ignoreCase = true) }
+        } else {
+            emptyList()
+        }
+        if (matchedByHint.isNotEmpty()) return matchedByHint
+        if (sourceTransactionId != null) {
+            val single = stagedAll.firstOrNull { it.id == sourceTransactionId }
+            if (single != null) return listOf(single)
+        }
+        return emptyList()
+    }
+
+    private suspend fun finalizeStagedOwnershipClarifications(
+        stagedTxns: List<FinancialTransaction>,
+        now: Long,
+    ) {
+        for (txn in stagedTxns) {
+            val fresh = transactionRepository.getById(txn.id) ?: continue
+            val clarification = clarificationRepository.getByTransactionId(txn.id)
+            val needsCategoryReview = fresh.categoryId == null || fresh.confidenceScore < 85
+            if (needsCategoryReview) {
+                if (clarification != null && clarification.promptReason == ClarificationPromptReason.CONFIRM_ACCOUNT_OWNERSHIP) {
+                    clarificationRepository.upsert(
+                        clarification.copy(
+                            promptReason = ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY,
+                            status = ClarificationStatus.OPEN,
+                        ),
+                    )
+                }
+            } else {
+                transactionRepository.upsert(
+                    fresh.copy(
+                        verificationStatus = VerificationStatus.AUTO_CATEGORIZED,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+                if (clarification != null && clarification.status != ClarificationStatus.RESOLVED) {
+                    clarificationRepository.updateStatus(
+                        clarificationId = clarification.id,
+                        status = ClarificationStatus.RESOLVED,
+                        snoozeUntilEpochMs = null,
+                        resolvedAtEpochMs = now,
+                    )
+                }
+            }
+        }
     }
 
     /**
@@ -284,6 +566,26 @@ class AccountManagementUseCase @Inject constructor(
         return matchAccountInList(accounts, institutionName, maskedSuffix)
     }
 
+    private fun parseOptionalMoneyMinor(raw: String?, currency: CurrencyCode): AppResult<Long?> {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return AppResult.Success(null)
+        return when (val parsed = Money.parse(trimmed, currency)) {
+            is AppResult.Failure -> parsed
+            is AppResult.Success -> AppResult.Success(parsed.value.amountMinor)
+        }
+    }
+
+    private fun parseOptionalInterestRateBps(raw: String?): AppResult<Int?> {
+        val trimmed = raw?.trim()?.removeSuffix("%")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return AppResult.Success(null)
+        val parsed = trimmed.toBigDecimalOrNull()
+            ?: return AppResult.Failure(AppError.ValidationError("INVALID_RATE", "Enter a valid interest rate (e.g. 8.75)"))
+        if (parsed < BigDecimal.ZERO || parsed > BigDecimal(100)) {
+            return AppResult.Failure(AppError.ValidationError("INVALID_RATE", "Interest rate must be between 0% and 100%"))
+        }
+        val bps = parsed.multiply(BigDecimal(100)).setScale(0, RoundingMode.HALF_UP).toInt()
+        return AppResult.Success(bps)
+    }
+
     companion object {
         fun sanitizeMaskedSuffix(raw: String?): String? {
             if (raw.isNullOrBlank()) return null
@@ -291,11 +593,39 @@ class AccountManagementUseCase @Inject constructor(
             return digits.takeLast(4).takeIf { it.isNotEmpty() }
         }
 
+        fun buildPendingDetectedAccountGroups(
+            allTransactions: List<FinancialTransaction>,
+        ): List<PendingDetectedAccountGroup> {
+            val staged = allTransactions.filter {
+                it.accountId == AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID &&
+                    it.verificationStatus != VerificationStatus.IGNORED
+            }
+            if (staged.isEmpty()) return emptyList()
+            return staged
+                .groupBy { it.detectedAccountHint?.takeIf { h -> h.isNotBlank() } ?: "Unconfirmed Account" }
+                .map { (hint, txns) ->
+                    val sorted = txns.sortedByDescending { it.occurredAtEpochMs }
+                    val latest = sorted.first()
+                    val parsed = AccountIdentityResolver.parseDetectedAccountHint(hint)
+                    PendingDetectedAccountGroup(
+                        detectedAccountHint = hint,
+                        institutionName = parsed?.institutionName,
+                        maskedNumber = parsed?.maskedNumber,
+                        suggestedAccountType = parsed?.accountType ?: AccountType.BANK,
+                        transactionIds = sorted.map { it.id },
+                        transactionCount = sorted.size,
+                        sampleAmountDisplay = Money(latest.amountMinor, latest.currency).formatDisplay(),
+                        latestLocalDate = latest.localDate,
+                    )
+                }
+                .sortedByDescending { it.transactionCount }
+        }
+
         /**
          * Pure deterministic SMS account suffix matcher:
-         * 1. Exact institution (case-insensitive substring) + exact masked suffix.
-         * 2. Unique masked suffix across all active accounts.
-         * 3. Unique institution match when suffix is absent.
+         * 1. Exact canonical institution + exact masked suffix.
+         * 2. Unique masked suffix across all active confirmed accounts.
+         * 3. Unique canonical institution match when suffix is absent.
          */
         fun matchAccountInList(
             activeAccounts: List<Account>,
@@ -303,27 +633,26 @@ class AccountManagementUseCase @Inject constructor(
             maskedSuffix: String?,
         ): Account? {
             val cleanSuffix = sanitizeMaskedSuffix(maskedSuffix)
-            val cleanInst = institutionName?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val cleanKey = SmsSenderClassifier.canonicalizeInstitutionKey(institutionName)
+            val confirmed = activeAccounts.filter {
+                !it.isArchived && it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
+            }
 
-            if (cleanSuffix != null && cleanInst != null) {
-                activeAccounts.firstOrNull { acc ->
+            if (cleanSuffix != null && cleanKey != null) {
+                confirmed.firstOrNull { acc ->
                     acc.maskedNumber == cleanSuffix &&
-                        acc.institutionName?.lowercase()?.let { inst ->
-                            inst.contains(cleanInst) || cleanInst.contains(inst)
-                        } == true
+                        AccountIdentityResolver.canonicalKeyForAccount(acc) == cleanKey
                 }?.let { return it }
             }
 
             if (cleanSuffix != null) {
-                val suffixMatches = activeAccounts.filter { it.maskedNumber == cleanSuffix }
+                val suffixMatches = confirmed.filter { it.maskedNumber == cleanSuffix }
                 if (suffixMatches.size == 1) return suffixMatches.first()
             }
 
-            if (cleanInst != null && cleanSuffix == null) {
-                val instMatches = activeAccounts.filter { acc ->
-                    acc.institutionName?.lowercase()?.let { inst ->
-                        inst.contains(cleanInst) || cleanInst.contains(inst)
-                    } == true
+            if (cleanKey != null && cleanSuffix == null) {
+                val instMatches = confirmed.filter { acc ->
+                    AccountIdentityResolver.canonicalKeyForAccount(acc) == cleanKey
                 }
                 if (instMatches.size == 1) return instMatches.first()
             }
@@ -332,13 +661,9 @@ class AccountManagementUseCase @Inject constructor(
         }
 
         /**
-         * Computes net balances across active accounts without double-counting internal transfers
-         * or credit card bill settlements:
-         * - Each internal transfer debits Account A and credits Account B by the exact same amount,
-         *   so net sum across accounts remains invariant.
-         * - Each credit card bill settlement debits Bank A and credits Credit Card B by the exact
-         *   same amount, keeping net worth invariant while FinancialSummaryCalculator excludes both
-         *   from spending totals.
+         * Computes portfolio Assets, Liabilities, Net Worth, and Available Credit Limit across
+         * active owned accounts without double-counting internal transfers or credit card bill
+         * settlements and never adding credit limits to cash assets or net worth.
          */
         fun summarizePortfolio(
             accounts: List<Account>,
@@ -349,7 +674,7 @@ class AccountManagementUseCase @Inject constructor(
             val active = accounts.filter {
                 !it.isArchived &&
                     it.currency == currency &&
-                    it.ownershipStatus != com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM
+                    it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
             }
             var totalAssetsMinor = 0L
             var totalLiabilitiesMinor = 0L

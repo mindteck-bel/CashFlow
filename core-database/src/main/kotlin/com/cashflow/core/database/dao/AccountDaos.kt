@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface AccountDao {
-    @Query("SELECT * FROM accounts WHERE is_archived = 0 ORDER BY name ASC")
+    @Query("SELECT * FROM accounts WHERE is_archived = 0 AND ownership_status != 'UNASSIGNED_SYSTEM' ORDER BY name ASC")
     fun observeActive(): Flow<List<AccountEntity>>
 
-    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
+    @Query("SELECT * FROM accounts WHERE ownership_status != 'UNASSIGNED_SYSTEM' ORDER BY is_archived ASC, name ASC")
     fun observeAll(): Flow<List<AccountEntity>>
 
     @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
@@ -145,4 +145,120 @@ interface IgnoredAccountReferenceDao {
 
     @Query("DELETE FROM ignored_account_references WHERE id = :id")
     suspend fun deleteById(id: String)
+}
+
+@Dao
+interface AccountMaintenanceDao {
+    @Query(
+        """
+        UPDATE transactions
+        SET account_id = :targetAccountId,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE account_id = :sourceAccountId
+        """,
+    )
+    suspend fun reassignTransactionsAccount(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE transactions
+        SET counterparty_account_id = NULL,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE account_id = :targetAccountId
+          AND (counterparty_account_id = :sourceAccountId OR counterparty_account_id = :targetAccountId)
+        """,
+    )
+    suspend fun clearSelfCounterpartyReferences(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE transactions
+        SET counterparty_account_id = :targetAccountId,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE counterparty_account_id = :sourceAccountId
+          AND account_id != :targetAccountId
+        """,
+    )
+    suspend fun reassignCounterpartyAccount(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE balance_snapshots
+        SET account_id = :targetAccountId
+        WHERE account_id = :sourceAccountId
+        """,
+    )
+    suspend fun reassignBalanceSnapshots(
+        sourceAccountId: String,
+        targetAccountId: String,
+    ): Int
+
+    @Query(
+        """
+        UPDATE subscriptions
+        SET account_id = :targetAccountId,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE account_id = :sourceAccountId
+        """,
+    )
+    suspend fun reassignSubscriptions(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE recurring_payment_patterns
+        SET account_id = :targetAccountId,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE account_id = :sourceAccountId
+        """,
+    )
+    suspend fun reassignRecurringPatterns(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE financial_goals
+        SET linked_account_id = :targetAccountId,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE linked_account_id = :sourceAccountId
+        """,
+    )
+    suspend fun reassignGoalLinkedAccounts(
+        sourceAccountId: String,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE transactions
+        SET account_id = :targetAccountId,
+            detected_account_hint = NULL,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE id IN (:transactionIds)
+        """,
+    )
+    suspend fun reassignSpecificTransactions(
+        transactionIds: List<String>,
+        targetAccountId: String,
+        updatedAtEpochMs: Long,
+    ): Int
 }
