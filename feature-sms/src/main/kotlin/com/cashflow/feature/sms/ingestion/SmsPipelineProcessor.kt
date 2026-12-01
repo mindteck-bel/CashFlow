@@ -156,19 +156,22 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         val now = wallClock.nowEpochMs()
         val outcome = parsingEngine.parse(input)
 
-        // Layer 1 SMS delivery deduplication
-        if (input.androidSmsId != null && smsAuditRepository.existsByAndroidSmsId(input.androidSmsId!!)) {
-            return SmsIngestionResult(status = SmsProcessingStatus.DUPLICATE, duplicateSkipped = true)
-        }
         val senderKey = outcome.senderInfo.normalizedCode.ifEmpty { input.senderAddress.trim() }
         val minuteBucket = input.receivedAtEpochMs / 60_000L
-        val existingSms = smsAuditRepository.findByDeduplicationKey(
-            senderAddress = senderKey,
-            bodySha256 = outcome.bodySha256,
-            receivedMinuteBucket = minuteBucket,
-        )
-        if (existingSms != null) {
-            return SmsIngestionResult(status = SmsProcessingStatus.DUPLICATE, duplicateSkipped = true)
+
+        // Layer 1 SMS delivery deduplication
+        val alreadySeen = (input.androidSmsId != null && smsAuditRepository.existsByAndroidSmsId(input.androidSmsId!!)) ||
+            smsAuditRepository.findByDeduplicationKey(
+                senderAddress = senderKey,
+                bodySha256 = outcome.bodySha256,
+                receivedMinuteBucket = minuteBucket,
+            ) != null
+        if (alreadySeen) {
+            return if (outcome is SmsParseOutcome.RejectedNonTransaction) {
+                SmsIngestionResult(status = SmsProcessingStatus.IGNORED)
+            } else {
+                SmsIngestionResult(status = SmsProcessingStatus.DUPLICATE, duplicateSkipped = true)
+            }
         }
 
         val smsId = UUID.randomUUID().toString()

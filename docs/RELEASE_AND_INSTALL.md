@@ -61,7 +61,7 @@ In your GitHub repository go to **Settings -> Secrets and variables -> Actions -
 
 ## 4. Triggering an Automated GitHub Release
 
-The workflow `.github/workflows/release.yml` runs the full unit test suite, builds R8-minified signed APK + AAB artifacts (APK Signature Scheme v2 & v3), verifies signatures with `apksigner`, verifies zero forbidden permissions (`RECEIVE_SMS`, `READ_SMS`, `INTERNET`, etc.) with `aapt2`, generates `SHA256SUMS.txt`, wipes the runner keystore, and publishes a GitHub Release.
+The workflow `.github/workflows/release.yml` runs the full unit test suite, builds R8-minified signed APK + AAB artifacts (APK Signature Scheme v2 & v3), verifies signatures with `apksigner`, verifies zero forbidden permissions (`RECEIVE_SMS`, `INTERNET`, etc.; optional on-demand `READ_SMS` is allowed only for past-message import) with `aapt2`, generates `SHA256SUMS.txt`, wipes the runner keystore, and publishes a GitHub Release.
 
 - **Option A — Tag Push:**
   ```bash
@@ -101,20 +101,22 @@ Outputs:
 2. If prompted, tap **Settings** and allow **Install unknown apps** for your browser or file manager, then return and tap **Install**.
 
 ### Step 3: Google Play Protect Notice (Expected for Sideloaded Personal APKs)
-CashFlow declares **zero SMS permissions** (`RECEIVE_SMS` / `READ_SMS` removed) and **zero network permissions**, avoiding Play Protect high-risk SMS-permission blocks and remaining Google Play Store policy-compatible. Because a sideloaded APK is still installed directly from GitHub Releases rather than the Play Store, **Google Play Protect** may occasionally show an *"Unrecognized app"* prompt on first install:
+CashFlow declares **zero network permissions** (`INTERNET` stripped) and **no `RECEIVE_SMS` permission**. It declares only optional on-demand `READ_SMS` for user-triggered past-message import, while using `NotificationListenerService` for live bank/UPI alerts. Because a sideloaded APK is installed directly from GitHub Releases rather than the Play Store, **Google Play Protect** may show an *"Unrecognized app"* prompt on first install:
 - Tap **More details -> Install anyway**.
-- You can verify before installing that the APK contains **zero SMS permissions and zero network permissions** (`aapt2 dump permissions`) and matches the published `SHA256SUMS.txt`.
+- You can verify before installing that the APK contains **zero network permissions and zero `RECEIVE_SMS`** (`aapt2 dump permissions`) and matches the published `SHA256SUMS.txt`.
 
-### Step 4: Enabling Optional Notification Access & Android 13+ Restricted Settings
-CashFlow captures transaction alerts strictly on-device via Android's **Notification Access** (`NotificationListenerService`) using a curated Financial & SMS app allowlist (standard SMS apps + Indian UPI/bank/card/wallet apps; personal chat/social apps are never inspected by default).
+### Step 4: Live Notification Access, Optional Past SMS Import & Android 13+ Restricted Settings
+CashFlow captures live transaction alerts on-device via Android's **Notification Access** (`NotificationListenerService`) using a curated Financial & SMS app allowlist (standard SMS apps + Indian UPI/bank/card/wallet apps; personal chat/social apps are never inspected by default).
 
-During onboarding (or later under **Settings -> Alert Capture & Audit** or **Privacy & Data Management**):
-1. Tap **Open Notification Access Settings** and enable **CashFlow Financial Alert Capture** (or tap **Skip for Now** to use CashFlow purely in manual entry mode).
-2. On **Android 13+ (API 33+)** for sideloaded APKs, if Android greys out the Notification Access toggle as a restricted setting:
+You can also import existing bank/UPI SMS messages anytime from **Transactions -> Import SMS** or **Settings -> Alerts & SMS import** (or **Privacy & Data Management**). CashFlow requests `READ_SMS` only when you tap **Import messages** and reads `content://sms/inbox` strictly read-only with 3-layer deduplication.
+
+During onboarding or later in Settings:
+1. Tap **Open Notification Access Settings** and enable **CashFlow Financial Alert Capture** (or tap **Skip for Now** to use manual entry or on-demand past SMS import).
+2. On **Android 13+ (API 33+)** for sideloaded APKs, if Android greys out **Notification Access** or blocks **SMS (`READ_SMS`)** as a restricted setting:
    - Tap **Open App Info** in CashFlow (or go to **Settings -> Apps -> See all apps -> CashFlow**).
    - Tap the **⋮** menu icon in the top-right corner.
    - Tap **Allow restricted settings** and authenticate with your device lock/biometric.
-   - Return to **Notification Access** and enable **CashFlow Financial Alert Capture**.
+   - Return to CashFlow to enable **Notification Access** or tap **Import messages** again.
 
 ---
 

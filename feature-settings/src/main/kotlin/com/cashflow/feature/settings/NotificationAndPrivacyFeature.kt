@@ -459,16 +459,19 @@ class PrivacyAndDataViewModel @Inject constructor(
 @Composable
 fun PrivacyAndDataManagementScreen(
     onBack: () -> Unit,
+    onOpenSmsImport: () -> Unit = {},
     viewModel: PrivacyAndDataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val notificationAccessController = rememberNotificationAccessController()
+    val readSmsController = com.cashflow.core.ui.permissions.rememberReadSmsPermissionController()
     val accessState = notificationAccessController.state
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
         notificationAccessController.refresh()
+        readSmsController.refresh()
     }
 
     FeatureShellScreen(
@@ -507,7 +510,7 @@ fun PrivacyAndDataManagementScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Zero-Network Offline Guarantee",
+                            text = "Offline by design",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         CashFlowStatusBadge(
@@ -517,8 +520,7 @@ fun PrivacyAndDataManagementScreen(
                         )
                     }
                     Text(
-                        text = "CashFlow declares zero INTERNET, ACCESS_NETWORK_STATE, RECEIVE_SMS, or READ_SMS permissions, bundles zero analytics " +
-                            "or cloud SDKs, and encrypts all local financial tables with SQLCipher AES-256.",
+                        text = "CashFlow has zero internet, analytics, or background SMS permissions. All data stays encrypted on this phone.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -530,16 +532,15 @@ fun PrivacyAndDataManagementScreen(
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Notification Access & Privacy Disclosure",
+                        text = "Live alert capture",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     NotificationAccessStatusRow(
-                        label = "Financial Notification Access",
+                        label = "Notification access",
                         enabled = accessState.isEnabled,
                     )
                     Text(
-                        text = "CashFlow uses Android Notification Access instead of invasive SMS inbox permissions. " +
-                            "Only allowlisted bank, UPI, wallet, and SMS app notifications are inspected in memory; personal chat apps, OTPs, and promos are discarded immediately and never persisted or logged.",
+                        text = "Reads new bank, UPI, card, and SMS notifications on this device. Chat apps, OTPs, and promos are ignored.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -549,11 +550,37 @@ fun PrivacyAndDataManagementScreen(
                     ) {
                         Text(
                             if (accessState.isEnabled) {
-                                "Manage Notification Access"
+                                "Manage notification access"
                             } else {
-                                "Open Notification Access Settings"
+                                "Turn on notification access"
                             },
                         )
+                    }
+                }
+            }
+        }
+
+        item(key = "past_sms_import_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "Import past SMS",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    NotificationAccessStatusRow(
+                        label = "SMS read access (optional)",
+                        enabled = readSmsController.state.isGranted,
+                    )
+                    Text(
+                        text = "Only asked if you choose to scan past bank and UPI messages. Read-only and processed on this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onOpenSmsImport,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Import past SMS")
                     }
                 }
             }

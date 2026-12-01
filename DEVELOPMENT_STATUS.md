@@ -37,6 +37,7 @@
 | **Post-RC Update 1** | Android 13+ SMS Permission Onboarding & Restricted Settings Flow (Superseded) | Superseded | `dev` | 153/153 tests passing across 47 suites (superseded by zero-SMS `NotificationListenerService` migration) |
 | **Post-RC Update 2** | Zero-SMS Privacy-First `NotificationListenerService` Migration | Completed & Tested | `dev` | 157/157 tests passing across 47 suites; R8 APK verified zero `RECEIVE_SMS`/`READ_SMS`/`INTERNET` via `aapt2` |
 | **Post-RC Update 3** | Real-Device UI/UX Polish, Budget & Goal CRUD, Card Cleanup & INR Formatting | Completed & Tested | `dev` | 159/159 tests passing across 47 suites; 0 Kotlin warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Post-RC Update 4** | On-Demand Historical SMS Inbox Import (`READ_SMS`) Alongside Live Notification Access | Completed & Tested | `dev` | 172/172 tests passing across 50 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -605,10 +606,27 @@
 
 ---
 
+## Post-RC Update 4 — On-Demand Historical SMS Inbox Import (`READ_SMS`) Alongside Live Notification Access
+
+**Status:** Completed & Tested on `dev`
+
+- **Minimal Permission Boundary (`AndroidManifest.xml`, Security Tests & Release Gate):**
+  - Re-added optional on-demand `android.permission.READ_SMS` (with `android.hardware.telephony` `required="false"`) strictly for user-initiated historical SMS inbox import, while keeping `RECEIVE_SMS` and all network/background permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `AD_ID`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) stripped via `tools:node="remove"`.
+  - Kept `CashFlowNotificationListenerService` (`BIND_NOTIFICATION_LISTENER_SERVICE`) untouched for live incoming bank/UPI alerts.
+  - Updated `ManifestSecurityVerificationTest`, `Phase21OfflineAndBackupVerificationTest`, and `.github/workflows/release.yml` (`aapt2 dump permissions`) to allow `READ_SMS` while still strictly asserting zero `RECEIVE_SMS`, zero network/forbidden permissions, and strictly read-only SMS access (`Telephony.Sms.Inbox.CONTENT_URI` query only).
+- **Read-Only Chunked Historical SMS Inbox Importer (`HistoricalSmsInboxScanner` & `HistoricalSmsImportWorker`):**
+  - Queries `content://sms/inbox` read-only with date-range bounds (**Last 30 days**, **Last 90 days**, **Last 1 year**, **All messages**, or custom **From** / **To** `dd/MM/yyyy` dates).
+  - Processes messages in cancelable 200-SMS chunks through `DefaultSmsPipelineProcessor.processBatch(...)` with `BatchCatalogCache`, full 3-layer deduplication (zero duplicates on re-scan; previously ignored OTPs/promos remain ignored), vault-lock guards before start and between batches, and live progress + plain result summary (`checked`, `imported`, `needsReview`, `duplicatesSkipped`, `ignoredNonFinancial`).
+- **On-Demand UI & Android 13+ Restricted Settings Flow:**
+  - Added `"Import past SMS"` card to `Alerts & SMS Import` (`SmsFeature`), `"Import SMS"` actions on Transactions (header + empty state), `"Import past SMS"` link in Settings / Privacy, and a non-blocking hint during Notification Access onboarding.
+  - Requests `READ_SMS` only when tapping `"Import messages"`, detects Android 13+ sideloaded Restricted Settings silent denial, shows `"Open App Info"` guidance, and automatically re-checks `READ_SMS` on `ON_RESUME`.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 159/159 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
+Result: **BUILD SUCCESSFUL — 172/172 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -633,7 +651,9 @@ Result: **BUILD SUCCESSFUL — 159/159 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.sms.NotificationAccessAndFilterTest` | 10 | 0 |
+| `:core` | `com.cashflow.core.sms.ReadSmsAndHistoricalRangeTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
+| `:core` | `com.cashflow.core.time.CashFlowDateFormatterTest` | 5 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
@@ -654,18 +674,19 @@ Result: **BUILD SUCCESSFUL — 159/159 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 3 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
 | `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.HistoricalSmsInboxImportTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
-| `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 5 | 0 |
-| **Total** | **47 test suites** | **159** | **0** |
+| `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
+| **Total** | **50 test suites** | **172** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 159 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 172 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

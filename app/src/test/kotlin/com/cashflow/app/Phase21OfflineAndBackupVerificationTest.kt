@@ -177,7 +177,6 @@ class Phase21OfflineAndBackupVerificationTest {
         "android.permission.WAKE_LOCK",
         "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "android.permission.RECEIVE_SMS",
-        "android.permission.READ_SMS",
     )
 
     @Before
@@ -320,7 +319,7 @@ class Phase21OfflineAndBackupVerificationTest {
     fun `production codebase and Gradle definitions contain zero network APIs or third-party telemetry SDKs`() {
         val repoRoot = locateRepoRoot()
         val forbiddenCodeRegex = Regex(
-            """\b(java\.net\.|javax\.net\.|android\.net\.http|ConnectivityManager|HttpURLConnection|URLConnection|okhttp3|retrofit2|io\.ktor|com\.google\.firebase|android\.webkit\.WebView|SocketChannel|DatagramSocket|ServerSocket|Telephony\.Sms|SmsBroadcastReceiver)\b|content://sms""",
+            """\b(java\.net\.|javax\.net\.|android\.net\.http|ConnectivityManager|HttpURLConnection|URLConnection|okhttp3|retrofit2|io\.ktor|com\.google\.firebase|android\.webkit\.WebView|SocketChannel|DatagramSocket|ServerSocket|SmsBroadcastReceiver)\b""",
         )
 
         val mainKotlinFiles = repoRoot.walkTopDown()
@@ -338,6 +337,15 @@ class Phase21OfflineAndBackupVerificationTest {
             val match = forbiddenCodeRegex.find(content)
             if (match != null) {
                 codeViolations += "${file.relativeTo(repoRoot).path}: ${match.value}"
+            }
+            // Telephony.Sms access is strictly isolated to HistoricalSmsImportWorker (read-only query)
+            if (content.contains("Telephony.Sms") && file.name != "HistoricalSmsImportWorker.kt") {
+                codeViolations += "${file.relativeTo(repoRoot).path}: unexpected Telephony.Sms access"
+            }
+            if (file.name == "HistoricalSmsImportWorker.kt") {
+                assertThat(content).doesNotContain("contentResolver.insert(")
+                assertThat(content).doesNotContain("contentResolver.update(")
+                assertThat(content).doesNotContain("contentResolver.delete(")
             }
         }
         assertThat(codeViolations).isEmpty()

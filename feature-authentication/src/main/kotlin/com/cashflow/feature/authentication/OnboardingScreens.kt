@@ -698,7 +698,7 @@ fun NotificationAccessSetupScreen(
         ) {
             item(key = "notification_setup_badge") {
                 CashFlowStatusBadge(
-                    label = "Optional • Zero SMS & Zero Internet Perms",
+                    label = "Optional • Offline only",
                     containerColor = CashFlowTheme.semanticColors.securityVerifiedContainer,
                     contentColor = CashFlowTheme.semanticColors.securityVerified,
                     icon = Icons.Rounded.Shield,
@@ -716,19 +716,25 @@ fun NotificationAccessSetupScreen(
                         )
                         Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
                         Text(
-                            text = "On-device alert capture",
+                            text = "Track new bank & UPI alerts",
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
-                        text = "Enable Notification Access to log bank, card, UPI, and SMS alerts offline. Personal chat apps, OTPs, and promos are ignored, and no SMS or internet permissions are used.",
+                        text = "Turn on Notification Access to log new bank, card, UPI, and SMS alerts offline. Chat apps, OTPs, and promos are ignored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                    Text(
+                        text = "You can also import past bank SMS anytime from Transactions or Settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                     NotificationAccessStatusRow(
-                        label = "Financial Notification Access",
+                        label = "Notification access",
                         enabled = state.isEnabled,
                     )
                 }

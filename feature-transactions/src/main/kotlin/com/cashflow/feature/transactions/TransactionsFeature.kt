@@ -222,17 +222,28 @@ fun TransactionListScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(
-                    onClick = viewModel::toggleFiltersExpanded,
-                    modifier = Modifier.heightIn(min = 48.dp),
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        if (state.activeFilterCount > 0) {
-                            "Filters (${state.activeFilterCount})"
-                        } else {
-                            "Filters"
-                        },
-                    )
+                    OutlinedButton(
+                        onClick = viewModel::toggleFiltersExpanded,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            if (state.activeFilterCount > 0) {
+                                "Filters (${state.activeFilterCount})"
+                            } else {
+                                "Filters"
+                            },
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { onNavigate(CashFlowRoute.SmsProcessingHistory) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Import SMS")
+                    }
                 }
                 if (state.activeFilterCount > 0 || searchText.isNotBlank()) {
                     TextButton(
@@ -377,12 +388,24 @@ fun TransactionListScreen(
 
         if (state.groupedTransactions.isEmpty()) {
             item {
-                CashFlowEmptyView(
-                    title = "No transactions yet",
-                    subtitle = "Tap + Add to log an expense or income.",
-                    actionLabel = "Add transaction",
-                    onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CashFlowEmptyView(
+                        title = "No transactions yet",
+                        subtitle = "Add an entry or import past bank SMS from this phone.",
+                        actionLabel = "Add transaction",
+                        onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
+                    )
+                    OutlinedButton(
+                        onClick = { onNavigate(CashFlowRoute.SmsProcessingHistory) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Import past SMS")
+                    }
+                }
             }
         } else {
             state.groupedTransactions.forEach { group ->
