@@ -1,0 +1,165 @@
+package com.cashflow.app.navigation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.cashflow.core.security.VaultSessionState
+import com.cashflow.core.ui.navigation.CashFlowRoute
+import com.cashflow.core.ui.navigation.TopLevelTab
+import com.cashflow.feature.accounts.accountsNavGraph
+import com.cashflow.feature.authentication.VaultLockScreen
+import com.cashflow.feature.authentication.authenticationNavGraph
+import com.cashflow.feature.backup.backupNavGraph
+import com.cashflow.feature.clarification.clarificationNavGraph
+import com.cashflow.feature.dashboard.dashboardNavGraph
+import com.cashflow.feature.insights.insightsNavGraph
+import com.cashflow.feature.settings.settingsNavGraph
+import com.cashflow.feature.sms.smsNavGraph
+import com.cashflow.feature.subscriptions.subscriptionsNavGraph
+import com.cashflow.feature.transactions.transactionsNavGraph
+
+@Composable
+fun CashFlowRootApp(
+    sessionState: VaultSessionState,
+    onLockVault: () -> Unit,
+) {
+    var previewingOnboarding by rememberSaveable { mutableStateOf(false) }
+
+    when (sessionState) {
+        is VaultSessionState.Uninitialized -> {
+            OnboardingShell(onExitOnboarding = { previewingOnboarding = false })
+        }
+        is VaultSessionState.Locked, is VaultSessionState.ReauthRequired -> {
+            if (previewingOnboarding) {
+                OnboardingShell(onExitOnboarding = { previewingOnboarding = false })
+            } else {
+                VaultLockScreen(
+                    onOpenOnboarding = { previewingOnboarding = true },
+                )
+            }
+        }
+        is VaultSessionState.Unlocked -> {
+            previewingOnboarding = false
+            AuthenticatedAppShell(onLockVault = onLockVault)
+        }
+    }
+}
+
+@Composable
+private fun OnboardingShell(
+    onExitOnboarding: () -> Unit,
+) {
+    val navController = rememberNavController()
+    NavHost(
+        navController = navController,
+        startDestination = CashFlowRoute.Welcome,
+    ) {
+        authenticationNavGraph(
+            onBack = {
+                if (!navController.popBackStack()) {
+                    onExitOnboarding()
+                }
+            },
+            onNavigate = { route -> navController.navigate(route) },
+        )
+    }
+}
+
+@Composable
+private fun AuthenticatedAppShell(
+    onLockVault: () -> Unit,
+) {
+    val navController = rememberNavController()
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+
+    val showBottomBar = TopLevelTab.entries.any { tab ->
+        currentDestination?.hasRoute(tab.route::class) == true
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    TopLevelTab.entries.forEach { tab ->
+                        val selected = currentDestination?.hasRoute(tab.route::class) == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon(),
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = { Text(text = tab.label, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            NavHost(
+                navController = navController,
+                startDestination = CashFlowRoute.HomeDashboard,
+            ) {
+                val navigate: (CashFlowRoute) -> Unit = { route -> navController.navigate(route) }
+                val goBack: () -> Unit = { navController.popBackStack() }
+
+                authenticationNavGraph(onBack = goBack, onNavigate = navigate)
+                dashboardNavGraph(onNavigate = navigate, onLockVault = onLockVault)
+                transactionsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
+                smsNavGraph(onBack = goBack)
+                clarificationNavGraph(onBack = goBack, onNavigate = navigate)
+                subscriptionsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
+                accountsNavGraph(onBack = goBack, onNavigate = navigate)
+                insightsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
+                settingsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
+                backupNavGraph(onBack = goBack)
+            }
+        }
+    }
+}
+
+private fun TopLevelTab.icon(): ImageVector = when (this) {
+    TopLevelTab.HOME -> Icons.Rounded.Home
+    TopLevelTab.TRANSACTIONS -> Icons.AutoMirrored.Rounded.ReceiptLong
+    TopLevelTab.INSIGHTS -> Icons.Rounded.AutoGraph
+    TopLevelTab.SUBSCRIPTIONS -> Icons.Rounded.Repeat
+    TopLevelTab.SETTINGS -> Icons.Rounded.Settings
+}
