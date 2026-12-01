@@ -6,6 +6,8 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
+import com.cashflow.app.background.BackgroundWorkScheduler
+import com.cashflow.app.notifications.CashFlowNotificationChannels
 import com.cashflow.core.database.di.VaultDatabaseManager
 import com.cashflow.core.database.seed.DatabaseSeeder
 import com.cashflow.feature.sms.ingestion.IntakeDropBoxDrainCoordinator
@@ -90,6 +92,8 @@ class CashFlowApplication : Application(), Configuration.Provider {
 
         observeVaultSessionForDatabaseAndAudit()
         runStartupIntegrityChecks()
+        CashFlowNotificationChannels.ensureAllRegistered(this)
+        BackgroundWorkScheduler.ensureAllPeriodicWorkScheduled(this)
     }
 
     private fun observeVaultSessionForDatabaseAndAudit() {

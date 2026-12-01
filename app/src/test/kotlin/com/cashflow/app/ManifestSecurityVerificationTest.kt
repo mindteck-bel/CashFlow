@@ -48,6 +48,14 @@ class ManifestSecurityVerificationTest {
         }
         assertThat(permissions).contains("android.permission.RECEIVE_SMS")
         assertThat(permissions).contains("android.permission.READ_SMS")
+        assertThat(permissions).contains("android.permission.RECEIVE_BOOT_COMPLETED")
+
+        // Verify zero custom CashFlow background/foreground services exist in merged manifest
+        val serviceNodes = doc.getElementsByTagName("service")
+        for (i in 0 until serviceNodes.length) {
+            val name = serviceNodes.item(i).attributes.getNamedItem("android:name")?.nodeValue.orEmpty()
+            assertThat(name).doesNotContain("com.cashflow.")
+        }
 
         val appNode = doc.getElementsByTagName("application").item(0)
         assertThat(appNode.attributes.getNamedItem("android:allowBackup")?.nodeValue).isEqualTo("false")
@@ -65,11 +73,12 @@ class ManifestSecurityVerificationTest {
             assertThat(exported).isEqualTo("false")
         }
 
-        // Verify SmsBroadcastReceiver is strictly protected by BROADCAST_SMS permission
-        // and ClarificationActionReceiver is strictly non-exported
+        // Verify SmsBroadcastReceiver is strictly protected by BROADCAST_SMS permission,
+        // ClarificationActionReceiver is non-exported, and BootCompletedReschedulerReceiver exists
         val receiverNodes = doc.getElementsByTagName("receiver")
         var foundSmsReceiver = false
         var foundClarificationReceiver = false
+        var foundBootReceiver = false
         for (i in 0 until receiverNodes.length) {
             val attrs = receiverNodes.item(i).attributes
             val name = attrs.getNamedItem("android:name")?.nodeValue.orEmpty()
@@ -83,9 +92,15 @@ class ManifestSecurityVerificationTest {
                 assertThat(attrs.getNamedItem("android:exported")?.nodeValue)
                     .isEqualTo("false")
             }
+            if (name.endsWith("BootCompletedReschedulerReceiver")) {
+                foundBootReceiver = true
+                assertThat(attrs.getNamedItem("android:exported")?.nodeValue)
+                    .isEqualTo("true")
+            }
         }
         assertThat(foundSmsReceiver).isTrue()
         assertThat(foundClarificationReceiver).isTrue()
+        assertThat(foundBootReceiver).isTrue()
     }
 
     @Test

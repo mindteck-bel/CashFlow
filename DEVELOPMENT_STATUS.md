@@ -23,7 +23,8 @@
 | **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` (`2cfddba`) | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` (`6a7dd0b`) | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` (`9a26b11`) | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 13** | Settings, Security/Privacy Screens & Complete 25-Screen Parity | Completed & Tested | `dev` | 97/97 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 13** | Settings, Security/Privacy Screens & Complete 25-Screen Parity | Completed & Tested | `dev` (`81da816`) | 97/97 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 14** | Notifications and Battery-Optimized Background Processing | Completed & Tested | `dev` | 103/103 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 
 ---
 
@@ -323,14 +324,35 @@
 
 ---
 
+## Phase 14 — Notifications and Battery-Optimized Background Processing
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Unified Lock-Screen-Safe Notification Architecture (`:app`, `:core-security`):**
+  - `CashFlowNotificationChannels` & `CashFlowNotificationCenter`: registers 6 dedicated Android notification channels (`cashflow_new_transactions`, `cashflow_pending_clarifications`, `cashflow_upcoming_subscriptions`, `cashflow_emi_reminders`, `cashflow_budget_warnings`, `cashflow_monthly_summaries`), all enforcing `Notification.VISIBILITY_SECRET` on lock screen.
+  - Enforces per-category preferences from `AppPreferencesStore`, safe Android 13+ `POST_NOTIFICATIONS` permission checks (never crashes when denied), `FLAG_IMMUTABLE` on every `PendingIntent`, and strict locked-vault / locked-keyguard redaction (zero amounts, merchant names, balances, or account numbers leaked when either the vault or device keyguard is locked).
+  - Enhanced `NotificationPrivacyHelper.isDeviceKeyguardLocked` to inspect both `isKeyguardLocked` and `isDeviceLocked`.
+- **Battery-Optimized Doze-Friendly `WorkManager` Workers & Boot Rescheduling (`:app`):**
+  - Strictly ZERO persistent foreground services, ZERO custom `<service>` elements, ZERO `WAKE_LOCK`, ZERO `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, and ZERO `SYSTEM_ALERT_WINDOW` (verified in `ManifestSecurityVerificationTest`).
+  - `ReminderDeduplicationStore`: bounded persistent key store preventing duplicate alerts across retries, worker re-runs, and device restarts.
+  - `UpcomingBillsAndEmiEvaluator` / `UpcomingBillsAndEmiWorker`: daily periodic worker (`setRequiresBatteryNotLow(true)`) reminding about active subscriptions within `reminderDaysBefore` and upcoming monthly EMIs, strictly deduplicated and locked-vault safe.
+  - `BudgetThresholdAlertEvaluator` / `BudgetThresholdAlertWorker`: periodic worker (`setRequiresBatteryNotLow(true)`) emitting a single alert per threshold crossing (`APPROACHING_LIMIT` >=80% and `EXCEEDED` >=100%) per billing month, strictly locked-vault safe.
+  - `MonthlySummaryEvaluator` / `MonthlySummaryWorker`: periodic worker (`setRequiresBatteryNotLow(true)`) generating a deterministic local monthly summary via `FinancialInsightsEngine` once per completed month, strictly locked-vault safe.
+  - `BackgroundWorkScheduler` & `BootCompletedReschedulerReceiver`: schedules all 3 periodic workers (`ExistingPeriodicWorkPolicy.KEEP`) at app start and safely reschedules on `ACTION_BOOT_COMPLETED` / `ACTION_LOCKED_BOOT_COMPLETED` with strict action validation.
+  - Verified by `NotificationAndBackgroundWorkerTest` (6 Robolectric + seeded Room + WorkManager tests) and `ManifestSecurityVerificationTest` (3 tests).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 97/97 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 103/103 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
+| `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
@@ -363,7 +385,7 @@ Result: **BUILD SUCCESSFUL — 97/97 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **33 test suites** | **97** | **0** |
+| **Total** | **34 test suites** | **103** | **0** |
 
 ---
 

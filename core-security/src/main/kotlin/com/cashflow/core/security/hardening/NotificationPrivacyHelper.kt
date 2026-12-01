@@ -15,7 +15,7 @@ object NotificationPrivacyHelper {
 
     fun isDeviceKeyguardLocked(context: Context): Boolean {
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        return keyguard?.isKeyguardLocked == true
+        return keyguard?.isKeyguardLocked == true || keyguard?.isDeviceLocked == true
     }
 
     fun createRedactedPublicNotification(
