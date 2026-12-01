@@ -18,8 +18,8 @@ sealed interface DeduplicationVerdict {
 
     /**
      * Layer 3b cross-channel match: same transaction reported by both an SMS notification and a
-     * UPI/wallet/bank app push notification within ±120s with identical amount, direction, and
-     * compatible merchant across different source accounts.
+     * UPI/wallet/bank app push notification within ±5 minutes with identical amount, direction, and
+     * compatible merchant/VPA/counterparty without conflicting UTRs.
      */
     data class MergeCrossChannel(
         val existing: FinancialTransaction,
@@ -47,12 +47,15 @@ sealed interface DeduplicationVerdict {
  * Deterministic 3-Layer Transaction Deduplication Engine (Section 6 Stage 6):
  * - Layer 1 (handled at SMS storage level): `(sender_address, body_sha256, received_minute_bucket)` + `android_sms_id`.
  * - Layer 2: UTR/RRN `referenceNumber` + exact `amountMinor` + `direction` within ±24h with field enrichment merge.
- * - Layer 3: Same `accountId` + exact `amountMinor` + `direction` within ±120s with merchant compatibility check.
+ * - Layer 3a: Same `accountId` + exact `amountMinor` + `direction` within ±120s with merchant compatibility check.
+ * - Layer 3b: Cross-channel Bank SMS + UPI/wallet push within ±5m with VPA/name/aggregator overlap check.
+ *   Never collapses two transactions carrying distinct UTR/RRN reference numbers.
  */
 object DeduplicationEngine {
 
     const val REFERENCE_WINDOW_MS: Long = 24L * 60L * 60L * 1000L // ±24 hours
-    const val FUZZY_WINDOW_MS: Long = 120_000L // ±120 seconds
+    const val FUZZY_WINDOW_MS: Long = 120_000L // ±120 seconds (same account)
+    const val CROSS_CHANNEL_WINDOW_MS: Long = 300_000L // ±5 minutes (SMS + UPI push)
 
     fun evaluate(
         candidate: ParsedTransactionCandidate,
@@ -77,13 +80,10 @@ object DeduplicationEngine {
             }
         }
 
-        // Layer 3: Same account + exact amount + direction within ±120 seconds.
+        // Layer 3a: Same account + exact amount + direction within ±120 seconds.
         // Never collapse two transactions that carry distinct UTR/RRN reference numbers.
         val fuzzyMatch = recentWindowTransactions.firstOrNull { existing ->
-            val existingRef = existing.referenceNumber?.trim()?.takeIf { it.length >= 6 }
-            val hasConflictingReference =
-                ref != null && existingRef != null && !existingRef.equals(ref, ignoreCase = true)
-            !hasConflictingReference &&
+            !hasConflictingReference(existing, ref) &&
                 existing.accountId == resolvedAccountId &&
                 existing.currency == candidate.currency &&
                 existing.amountMinor == candidate.amountMinor &&
@@ -92,13 +92,15 @@ object DeduplicationEngine {
         }
 
         if (fuzzyMatch != null) {
-            val existingNorm = MerchantNormalizer.normalizeDescriptor(fuzzyMatch.rawMerchantText)
-            val candidateNorm = MerchantNormalizer.normalizeDescriptor(candidate.rawMerchantText)
+            val existingNorm = MerchantNormalizer.normalizeDescriptor(
+                fuzzyMatch.rawMerchantText ?: fuzzyMatch.counterpartyName ?: fuzzyMatch.recipientName,
+            )
+            val candidateNorm = MerchantNormalizer.normalizeDescriptor(
+                candidate.rawMerchantText ?: candidate.counterpartyName,
+            )
             val merchantsCompatible = existingNorm.isEmpty() ||
                 candidateNorm.isEmpty() ||
-                existingNorm == candidateNorm ||
-                existingNorm.contains(candidateNorm) ||
-                candidateNorm.contains(existingNorm)
+                areCounterpartiesCompatible(fuzzyMatch, candidate, allowAggregatorPairing = false)
 
             return if (merchantsCompatible) {
                 DeduplicationVerdict.SuppressFuzzyDuplicate(fuzzyMatch)
@@ -107,39 +109,105 @@ object DeduplicationEngine {
             }
         }
 
-        // Layer 3b: Cross-channel SMS + UPI/wallet app push deduplication within ±120 seconds.
-        // Handles the common case where a Bank SMS alert resolves to "HDFC Bank ••••4821" with a UTR
-        // and a Google Pay/PhonePe/Paytm push notification resolves to a UPI app account without UTR.
-        val candidateNorm = MerchantNormalizer.normalizeDescriptor(candidate.rawMerchantText)
-        if (candidateNorm.isNotEmpty()) {
-            val crossChannelMatch = recentWindowTransactions.firstOrNull { existing ->
-                val existingRef = existing.referenceNumber?.trim()?.takeIf { it.length >= 6 }
-                val hasConflictingReference =
-                    ref != null && existingRef != null && !existingRef.equals(ref, ignoreCase = true)
-                val existingNorm = MerchantNormalizer.normalizeDescriptor(existing.rawMerchantText)
-                val merchantsCompatible = existingNorm.isNotEmpty() && (
-                    existingNorm == candidateNorm ||
-                        existingNorm.contains(candidateNorm) ||
-                        candidateNorm.contains(existingNorm)
-                    )
-                !hasConflictingReference &&
-                    existing.accountId != resolvedAccountId &&
-                    existing.currency == candidate.currency &&
-                    existing.amountMinor == candidate.amountMinor &&
-                    existing.direction == candidate.direction &&
-                    abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs) <= FUZZY_WINDOW_MS &&
-                    merchantsCompatible
-            }
-            if (crossChannelMatch != null) {
-                val merged = mergeComplementaryFields(crossChannelMatch, candidate, nowEpochMs)
-                return DeduplicationVerdict.MergeCrossChannel(
-                    existing = crossChannelMatch,
-                    merged = merged,
-                )
-            }
+        // Layer 3b: Cross-channel SMS + UPI/wallet/bank app push deduplication within ±5 minutes.
+        // Handles Bank SMS ("HDFC Bank ••••4821", UTR present) + Google Pay/PhonePe/Paytm push
+        // (UPI app or different account bucket, UTR absent or matching) without ever collapsing distinct UTRs.
+        val crossChannelMatch = recentWindowTransactions.firstOrNull { existing ->
+            if (hasConflictingReference(existing, ref)) return@firstOrNull false
+            if (existing.accountId == resolvedAccountId) return@firstOrNull false
+            if (existing.currency != candidate.currency) return@firstOrNull false
+            if (existing.amountMinor != candidate.amountMinor) return@firstOrNull false
+            if (existing.direction != candidate.direction) return@firstOrNull false
+
+            val deltaMs = abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs)
+            if (deltaMs > CROSS_CHANNEL_WINDOW_MS) return@firstOrNull false
+
+            // Require at least one side to be missing a UTR (if both had the same UTR, Layer 2 already matched)
+            // and compatible counterparty/merchant/VPA overlap
+            areCounterpartiesCompatible(
+                existing = existing,
+                candidate = candidate,
+                allowAggregatorPairing = deltaMs <= FUZZY_WINDOW_MS,
+            )
+        }
+        if (crossChannelMatch != null) {
+            val merged = mergeComplementaryFields(crossChannelMatch, candidate, nowEpochMs)
+            return DeduplicationVerdict.MergeCrossChannel(
+                existing = crossChannelMatch,
+                merged = merged,
+            )
         }
 
         return DeduplicationVerdict.Unique
+    }
+
+    private fun hasConflictingReference(
+        existing: FinancialTransaction,
+        candidateRef: String?,
+    ): Boolean {
+        if (candidateRef == null) return false
+        val existingRef = existing.referenceNumber?.trim()?.takeIf { it.length >= 6 } ?: return false
+        return !existingRef.equals(candidateRef, ignoreCase = true)
+    }
+
+    private fun areCounterpartiesCompatible(
+        existing: FinancialTransaction,
+        candidate: ParsedTransactionCandidate,
+        allowAggregatorPairing: Boolean,
+    ): Boolean {
+        val existingVpa = MerchantNormalizer.normalizeVpa(existing.recipientUpiVpa)
+        val candidateVpa = MerchantNormalizer.normalizeVpa(candidate.upiVpa)
+        if (existingVpa != null && candidateVpa != null && existingVpa == candidateVpa) {
+            return true
+        }
+
+        val existingName = MerchantNormalizer.normalizeDescriptor(
+            existing.rawMerchantText ?: existing.counterpartyName ?: existing.recipientName,
+        )
+        val candidateName = MerchantNormalizer.normalizeDescriptor(
+            candidate.rawMerchantText ?: candidate.counterpartyName,
+        )
+
+        // VPA local-part overlap with merchant/person name (e.g. "rahul.sharma@okicici" <-> "Rahul Sharma")
+        val existingVpaLocal = existingVpa?.substringBefore('@')?.replace(Regex("[._\\-]+"), " ")?.trim()
+        val candidateVpaLocal = candidateVpa?.substringBefore('@')?.replace(Regex("[._\\-]+"), " ")?.trim()
+        if (!existingVpaLocal.isNullOrBlank() && candidateName.isNotEmpty() &&
+            tokensOverlap(existingVpaLocal, candidateName)
+        ) {
+            return true
+        }
+        if (!candidateVpaLocal.isNullOrBlank() && existingName.isNotEmpty() &&
+            tokensOverlap(candidateVpaLocal, existingName)
+        ) {
+            return true
+        }
+
+        if (existingName.isNotEmpty() && candidateName.isNotEmpty()) {
+            if (existingName == candidateName ||
+                existingName.contains(candidateName) ||
+                candidateName.contains(existingName) ||
+                tokensOverlap(existingName, candidateName)
+            ) {
+                return true
+            }
+            if (allowAggregatorPairing) {
+                val existingAgg = MerchantNormalizer.isAggregatorOnlyDescriptor(existing.rawMerchantText)
+                val candidateAgg = MerchantNormalizer.isAggregatorOnlyDescriptor(candidate.rawMerchantText)
+                if (existingAgg xor candidateAgg) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun tokensOverlap(a: String, b: String): Boolean {
+        val tokensA = a.lowercase().split(Regex("\\s+")).filter { it.length >= 4 && it !in GENERIC_TOKENS }.toSet()
+        val tokensB = b.lowercase().split(Regex("\\s+")).filter { it.length >= 4 && it !in GENERIC_TOKENS }.toSet()
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+        return tokensA.any { ta ->
+            tokensB.any { tb -> ta == tb || (ta.length >= 5 && tb.startsWith(ta)) || (tb.length >= 5 && ta.startsWith(tb)) }
+        }
     }
 
     private fun mergeComplementaryFields(
@@ -157,12 +225,28 @@ object DeduplicationEngine {
         val betterVpa = existing.recipientUpiVpa ?: candidate.upiVpa
         val betterReference = existing.referenceNumber ?: candidate.referenceNumber
         val betterDescription = existing.description ?: candidate.description
+        val betterCounterparty = existing.counterpartyName ?: candidate.counterpartyName
+        val betterNarration = existing.upiNarration ?: candidate.upiNarration
+        val betterPrincipal = existing.principalMinor ?: candidate.principalMinor
+        val betterInterest = existing.interestMinor ?: candidate.interestMinor
+        val betterCategory = existing.messageCategory ?: candidate.messageCategory
+
         return existing.copy(
             rawMerchantText = betterRawMerchant,
             recipientUpiVpa = betterVpa,
             referenceNumber = betterReference,
             description = betterDescription,
+            counterpartyName = betterCounterparty,
+            upiNarration = betterNarration,
+            principalMinor = betterPrincipal,
+            interestMinor = betterInterest,
+            messageCategory = betterCategory,
             updatedAtEpochMs = nowEpochMs,
         )
     }
+
+    private val GENERIC_TOKENS = setOf(
+        "india", "private", "limited", "services", "payments", "payment",
+        "store", "online", "bank", "retail", "technologies", "solutions",
+    )
 }

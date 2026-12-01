@@ -49,6 +49,10 @@ data class AccountPortfolioSummary(
     val activeAccountCount: Int,
     val excludedTransferVolume: Money,
     val excludedCardSettlementVolume: Money,
+    val totalAssets: Money = netCalculatedBalance,
+    val totalLiabilities: Money = Money.zero(currency),
+    val netWorth: Money = netCalculatedBalance,
+    val totalAvailableCreditLimit: Money = Money.zero(currency),
 )
 
 /**
@@ -79,7 +83,7 @@ class AccountManagementUseCase @Inject constructor(
         }
         val cleanMask = sanitizeMaskedSuffix(input.maskedNumberInput)
         val now = wallClock.nowEpochMs()
-        val account = Account(
+        val draft = Account(
             id = "acc_${UUID.randomUUID().toString().take(12)}",
             name = cleanName,
             accountType = input.accountType,
@@ -95,6 +99,20 @@ class AccountManagementUseCase @Inject constructor(
             isArchived = false,
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
+        )
+        val initialRec = AccountBalanceReconciler.reconcile(draft, emptyList())
+        val account = draft.copy(
+            calculatedBalanceMinor = initialRec.calculatedBalance.amountMinor,
+            creditCardOutstandingMinor = if (draft.accountType == AccountType.CREDIT_CARD) {
+                initialRec.outstandingLiability?.amountMinor
+            } else {
+                null
+            },
+            availableCreditLimitMinor = if (draft.accountType == AccountType.CREDIT_CARD) {
+                initialRec.availableCreditLimit?.amountMinor
+            } else {
+                null
+            },
         )
         accountRepository.upsert(account)
         return AppResult.Success(account)
@@ -134,7 +152,23 @@ class AccountManagementUseCase @Inject constructor(
         )
         val txns = transactionRepository.getByAccountId(accountId)
         val reconciled = AccountBalanceReconciler.reconcile(draft, txns)
-        val updated = draft.copy(calculatedBalanceMinor = reconciled.calculatedBalance.amountMinor)
+        val updated = draft.copy(
+            calculatedBalanceMinor = reconciled.calculatedBalance.amountMinor,
+            creditCardOutstandingMinor = if (draft.accountType == AccountType.CREDIT_CARD) {
+                reconciled.outstandingLiability?.amountMinor
+            } else {
+                null
+            },
+            availableCreditLimitMinor = if (draft.accountType == AccountType.CREDIT_CARD) {
+                if (draft.creditLimitMinor != null) {
+                    reconciled.availableCreditLimit?.amountMinor
+                } else {
+                    draft.availableCreditLimitMinor
+                }
+            } else {
+                null
+            },
+        )
         accountRepository.upsert(updated)
         return AppResult.Success(updated)
     }
@@ -168,22 +202,54 @@ class AccountManagementUseCase @Inject constructor(
             ManualAdjustmentMode.RECORD_REPORTED_SNAPSHOT -> {
                 account.copy(
                     calculatedBalanceMinor = currentReconciliation.calculatedBalance.amountMinor,
+                    creditCardOutstandingMinor = if (account.accountType == AccountType.CREDIT_CARD) {
+                        currentReconciliation.outstandingLiability?.amountMinor
+                    } else {
+                        account.creditCardOutstandingMinor
+                    },
                     lastReportedBalanceMinor = targetMoney.amountMinor,
                     lastReportedBalanceAtEpochMs = now,
                     updatedAtEpochMs = now,
                 )
             }
             ManualAdjustmentMode.ALIGN_OPENING_BALANCE -> {
-                val delta = Math.subtractExact(
-                    targetMoney.amountMinor,
-                    currentReconciliation.calculatedBalance.amountMinor,
-                )
-                account.copy(
-                    openingBalanceMinor = Math.addExact(account.openingBalanceMinor, delta),
-                    calculatedBalanceMinor = targetMoney.amountMinor,
-                    lastReportedBalanceMinor = targetMoney.amountMinor,
-                    lastReportedBalanceAtEpochMs = now,
-                    updatedAtEpochMs = now,
+                val alignedDraft = if (AccountBalanceReconciler.isLiabilityAccount(account.accountType)) {
+                    val currentOutstanding = currentReconciliation.outstandingLiability?.amountMinor ?: 0L
+                    val delta = Math.subtractExact(targetMoney.amountMinor, currentOutstanding)
+                    val newOpening = maxOf(0L, Math.addExact(kotlin.math.abs(account.openingBalanceMinor), delta))
+                    account.copy(
+                        openingBalanceMinor = newOpening,
+                        lastReportedBalanceMinor = targetMoney.amountMinor,
+                        lastReportedBalanceAtEpochMs = now,
+                        updatedAtEpochMs = now,
+                    )
+                } else {
+                    val delta = Math.subtractExact(
+                        targetMoney.amountMinor,
+                        currentReconciliation.calculatedBalance.amountMinor,
+                    )
+                    account.copy(
+                        openingBalanceMinor = Math.addExact(account.openingBalanceMinor, delta),
+                        lastReportedBalanceMinor = targetMoney.amountMinor,
+                        lastReportedBalanceAtEpochMs = now,
+                        updatedAtEpochMs = now,
+                    )
+                }
+                val alignedRec = AccountBalanceReconciler.reconcile(alignedDraft, txns)
+                alignedDraft.copy(
+                    calculatedBalanceMinor = alignedRec.calculatedBalance.amountMinor,
+                    creditCardOutstandingMinor = if (alignedDraft.accountType == AccountType.CREDIT_CARD) {
+                        alignedRec.outstandingLiability?.amountMinor
+                    } else {
+                        alignedDraft.creditCardOutstandingMinor
+                    },
+                    availableCreditLimitMinor = if (alignedDraft.accountType == AccountType.CREDIT_CARD &&
+                        alignedDraft.creditLimitMinor != null
+                    ) {
+                        alignedRec.availableCreditLimit?.amountMinor
+                    } else {
+                        alignedDraft.availableCreditLimitMinor
+                    },
                 )
             }
         }
@@ -280,23 +346,47 @@ class AccountManagementUseCase @Inject constructor(
             reconciliationsByAccountId: Map<String, AccountReconciliationResult>,
             currency: CurrencyCode = CurrencyCode.INR,
         ): AccountPortfolioSummary {
-            val active = accounts.filter { !it.isArchived && it.currency == currency }
-            var netCalculatedMinor = 0L
+            val active = accounts.filter {
+                !it.isArchived &&
+                    it.currency == currency &&
+                    it.ownershipStatus != com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM
+            }
+            var totalAssetsMinor = 0L
+            var totalLiabilitiesMinor = 0L
+            var totalAvailableCreditMinor = 0L
             var totalReportedMinor = 0L
             var reportedCount = 0
 
             for (acc in active) {
                 val rec = reconciliationsByAccountId[acc.id]
-                val calcMinor = rec?.calculatedBalance?.amountMinor ?: acc.calculatedBalanceMinor
-                netCalculatedMinor = Math.addExact(netCalculatedMinor, calcMinor)
+                if (AccountBalanceReconciler.isLiabilityAccount(acc.accountType)) {
+                    val liabilityMinor = rec?.outstandingLiability?.amountMinor
+                        ?: if (acc.accountType == AccountType.CREDIT_CARD && acc.creditCardOutstandingMinor != null) {
+                            acc.creditCardOutstandingMinor!!
+                        } else {
+                            kotlin.math.abs(minOf(0L, rec?.calculatedBalance?.amountMinor ?: acc.calculatedBalanceMinor))
+                        }
+                    totalLiabilitiesMinor = Math.addExact(totalLiabilitiesMinor, liabilityMinor)
 
-                val reportedMinor = rec?.reportedBalance?.amountMinor ?: acc.lastReportedBalanceMinor
-                if (reportedMinor != null) {
-                    totalReportedMinor = Math.addExact(totalReportedMinor, reportedMinor)
-                    reportedCount++
+                    if (acc.accountType == AccountType.CREDIT_CARD) {
+                        val availLimit = rec?.availableCreditLimit?.amountMinor ?: acc.availableCreditLimitMinor
+                        if (availLimit != null && availLimit > 0L) {
+                            totalAvailableCreditMinor = Math.addExact(totalAvailableCreditMinor, availLimit)
+                        }
+                    }
+                } else {
+                    val calcMinor = rec?.calculatedBalance?.amountMinor ?: acc.calculatedBalanceMinor
+                    totalAssetsMinor = Math.addExact(totalAssetsMinor, calcMinor)
+
+                    val reportedMinor = rec?.reportedBalance?.amountMinor ?: acc.lastReportedBalanceMinor
+                    if (reportedMinor != null) {
+                        totalReportedMinor = Math.addExact(totalReportedMinor, reportedMinor)
+                        reportedCount++
+                    }
                 }
             }
 
+            val netWorthMinor = Math.subtractExact(totalAssetsMinor, totalLiabilitiesMinor)
             val financialSummary = FinancialSummaryCalculator.summarize(
                 transactions = transactions,
                 currency = currency,
@@ -305,12 +395,16 @@ class AccountManagementUseCase @Inject constructor(
 
             return AccountPortfolioSummary(
                 currency = currency,
-                netCalculatedBalance = Money(netCalculatedMinor, currency),
+                netCalculatedBalance = Money(netWorthMinor, currency),
                 totalReportedBalance = if (reportedCount > 0) Money(totalReportedMinor, currency) else null,
                 reportedAccountCount = reportedCount,
                 activeAccountCount = active.size,
                 excludedTransferVolume = financialSummary.excludedTransferVolume,
                 excludedCardSettlementVolume = financialSummary.excludedCardSettlementVolume,
+                totalAssets = Money(totalAssetsMinor, currency),
+                totalLiabilities = Money(totalLiabilitiesMinor, currency),
+                netWorth = Money(netWorthMinor, currency),
+                totalAvailableCreditLimit = Money(totalAvailableCreditMinor, currency),
             )
         }
     }

@@ -30,6 +30,15 @@ data class FinancialSummary(
     val categoryExpenseTotals: Map<String, Money>,
     val includedTransactionCount: Int,
     val excludedTransactionCount: Int,
+    val excessRefundCredit: Money = Money.zero(currency),
+    val investmentInflow: Money = Money.zero(currency),
+    val loanDisbursementInflow: Money = Money.zero(currency),
+    val loanPrincipalRepaymentOutflow: Money = Money.zero(currency),
+    val verifiedTransactionCount: Int = includedTransactionCount,
+    val pendingClarificationCount: Int = 0,
+    val pendingClarificationExpenseTotal: Money = Money.zero(currency),
+    val uncategorizedExpenseTotal: Money = Money.zero(currency),
+    val uncategorizedTransactionCount: Int = 0,
 )
 
 data class BudgetUtilization(
@@ -43,17 +52,25 @@ data class BudgetUtilization(
 )
 
 /**
- * Pure-domain, decimal-safe financial aggregation engine.
+ * Pure-domain, decimal-safe financial aggregation engine with strict P&L accounting rules.
  *
- * Anti-double-count invariants:
+ * Anti-double-count & ledger invariants:
  * - [VerificationStatus.IGNORED] transactions are always excluded.
- * - [TransactionType.INTERNAL_TRANSFER] is never counted as income or expense.
- * - [TransactionType.CREDIT_CARD_PAYMENT] is excluded when flagged `isExcludedFromTotals`
- *   or when the counterparty credit card tracks purchases individually (`trackCardPurchasesIndividually = true`).
- * - [TransactionType.REFUND] and [TransactionType.REVERSAL] credits offset gross expenses
- *   (and debit reversals reduce refunds / add back to expenses) without inflating income.
- * - All monetary sums use exact 64-bit integer minor units (`Long` + `Math.addExact` / `Math.subtractExact`);
- *   percentages and proration use `BigDecimal` with `MathContext.DECIMAL64` and `RoundingMode.HALF_EVEN`.
+ * - [TransactionType.INTERNAL_TRANSFER] never inflates income or expenses.
+ * - [TransactionType.CREDIT_CARD_PAYMENT] never counts as income (card-side credit) and is
+ *   excluded from expenses by default; only a bank-side debit explicitly linked to a card with
+ *   `trackCardPurchasesIndividually = false` and `isExcludedFromTotals = false` counts as expense.
+ * - [TransactionType.LOAN_DISBURSEMENT] is a liability inflow and never counts as income.
+ * - [TransactionType.LOAN_REPAYMENT] and [TransactionType.EMI]: when principal/interest split is
+ *   present, ONLY `interestMinor` counts as expense (`principalMinor` is debt reduction, tracked in
+ *   [FinancialSummary.loanPrincipalRepaymentOutflow]). Unsplit repayments linked to a `LOAN` account
+ *   or typed [TransactionType.LOAN_REPAYMENT] never inflate expenses; legacy unsplit `EMI` without a
+ *   linked `LOAN` account continues to track cash outflow transparently.
+ * - [TransactionType.REFUND] and [TransactionType.REVERSAL] credits offset gross expenses without
+ *   inflating income; `netExpenses` is safely clamped at >= 0 with overflow tracked in
+ *   [FinancialSummary.excessRefundCredit].
+ * - [TransactionType.INVESTMENT] tracks principal outflows/inflows separately from operating P&L.
+ * - All monetary sums use exact 64-bit integer minor units (`Long` + `Math.addExact` / `Math.subtractExact`).
  */
 object FinancialSummaryCalculator {
 
@@ -62,6 +79,38 @@ object FinancialSummaryCalculator {
     private val MONTHS_PER_YEAR = BigDecimal.valueOf(12)
     private val AVERAGE_DAYS_PER_MONTH = BigDecimal("365.25")
         .divide(MONTHS_PER_YEAR, MathContext.DECIMAL64)
+
+    fun isCreditCardPaymentExcluded(
+        txn: FinancialTransaction,
+        accountsById: Map<String, Account>,
+    ): Boolean {
+        if (txn.transactionType != TransactionType.CREDIT_CARD_PAYMENT) return false
+        // Credit card side receiving a bill payment is NEVER income and NEVER offsets expenses
+        if (txn.direction == TransactionDirection.CREDIT) return true
+        if (txn.isExcludedFromTotals) return true
+
+        val counterparty = txn.counterpartyAccountId?.let(accountsById::get)
+        val primaryAccount = accountsById[txn.accountId]
+        val explicitlyUntrackedCard = when {
+            counterparty?.accountType == AccountType.CREDIT_CARD -> !counterparty.trackCardPurchasesIndividually
+            primaryAccount?.accountType == AccountType.CREDIT_CARD -> !primaryAccount.trackCardPurchasesIndividually
+            else -> false
+        }
+        // Default: exclude CC bill payments unless explicitly opted into aggregate-bill tracking
+        return !explicitlyUntrackedCard
+    }
+
+    fun isLoanLedgerCreditLeg(
+        txn: FinancialTransaction,
+        accountsById: Map<String, Account>,
+    ): Boolean {
+        if (txn.direction != TransactionDirection.CREDIT) return false
+        if (txn.transactionType != TransactionType.LOAN_REPAYMENT && txn.transactionType != TransactionType.EMI) {
+            return false
+        }
+        val primaryAccount = accountsById[txn.accountId]
+        return primaryAccount?.accountType == AccountType.LOAN
+    }
 
     fun summarize(
         transactions: Iterable<FinancialTransaction>,
@@ -72,11 +121,19 @@ object FinancialSummaryCalculator {
         var grossExpensesMinor = 0L
         var refundsAndReversalsMinor = 0L
         var investmentOutflowMinor = 0L
+        var investmentInflowMinor = 0L
         var emiOutflowMinor = 0L
+        var loanDisbursementInflowMinor = 0L
+        var loanPrincipalRepaymentMinor = 0L
         var excludedTransferMinor = 0L
         var excludedCardSettlementMinor = 0L
         var includedCount = 0
         var excludedCount = 0
+        var verifiedCount = 0
+        var pendingClarificationCount = 0
+        var pendingClarificationExpenseMinor = 0L
+        var uncategorizedExpenseMinor = 0L
+        var uncategorizedTxnCount = 0
         val categoryTotalsMinor = linkedMapOf<String, Long>()
 
         for (txn in transactions) {
@@ -96,14 +153,7 @@ object FinancialSummaryCalculator {
             }
 
             if (txn.transactionType == TransactionType.CREDIT_CARD_PAYMENT) {
-                val counterparty = txn.counterpartyAccountId?.let(accountsById::get)
-                val primaryAccount = accountsById[txn.accountId]
-                val cardTracksIndividually = when {
-                    counterparty?.accountType == AccountType.CREDIT_CARD -> counterparty.trackCardPurchasesIndividually
-                    primaryAccount?.accountType == AccountType.CREDIT_CARD -> primaryAccount.trackCardPurchasesIndividually
-                    else -> false
-                }
-                if (txn.isExcludedFromTotals || cardTracksIndividually) {
+                if (isCreditCardPaymentExcluded(txn, accountsById)) {
                     excludedCount++
                     if (txn.direction == TransactionDirection.DEBIT || txn.linkedTransactionId == null) {
                         excludedCardSettlementMinor = Math.addExact(excludedCardSettlementMinor, txn.amountMinor)
@@ -112,12 +162,30 @@ object FinancialSummaryCalculator {
                 }
             }
 
+            if (txn.transactionType == TransactionType.LOAN_DISBURSEMENT) {
+                excludedCount++
+                val primaryAccount = accountsById[txn.accountId]
+                val isBankCreditLeg = txn.direction == TransactionDirection.CREDIT &&
+                    primaryAccount?.accountType != AccountType.LOAN
+                if (isBankCreditLeg || txn.linkedTransactionId == null) {
+                    loanDisbursementInflowMinor = Math.addExact(loanDisbursementInflowMinor, txn.amountMinor)
+                }
+                continue
+            }
+
+            if (isLoanLedgerCreditLeg(txn, accountsById)) {
+                excludedCount++
+                continue
+            }
+
             if (txn.isExcludedFromTotals) {
                 excludedCount++
                 continue
             }
 
             includedCount++
+            var expenseContributionMinor = 0L
+
             when (txn.transactionType) {
                 TransactionType.INCOME -> {
                     grossIncomeMinor = if (txn.direction == TransactionDirection.CREDIT) {
@@ -134,6 +202,7 @@ object FinancialSummaryCalculator {
                     if (txn.direction == TransactionDirection.DEBIT) {
                         grossExpensesMinor = Math.addExact(grossExpensesMinor, txn.amountMinor)
                         accumulateCategory(categoryTotalsMinor, txn.categoryId, txn.amountMinor)
+                        expenseContributionMinor = txn.amountMinor
                     } else {
                         refundsAndReversalsMinor = Math.addExact(refundsAndReversalsMinor, txn.amountMinor)
                         accumulateCategory(categoryTotalsMinor, txn.categoryId, Math.negateExact(txn.amountMinor))
@@ -144,25 +213,48 @@ object FinancialSummaryCalculator {
                 TransactionType.LOAN_REPAYMENT,
                 -> {
                     if (txn.direction == TransactionDirection.DEBIT) {
-                        val interestExpense = txn.interestMinor
-                        val expensePortion = if (txn.principalMinor != null || interestExpense != null) {
-                            interestExpense ?: 0L
-                        } else {
-                            txn.amountMinor
+                        val primaryAccount = accountsById[txn.accountId]
+                        val counterpartyAccount = txn.counterpartyAccountId?.let(accountsById::get)
+                        val linkedToLoanAccount =
+                            primaryAccount?.accountType == AccountType.LOAN ||
+                                counterpartyAccount?.accountType == AccountType.LOAN
+                        val hasSplit = txn.principalMinor != null || txn.interestMinor != null
+
+                        val interestExpenseMinor: Long
+                        val principalPortionMinor: Long
+                        when {
+                            hasSplit -> {
+                                interestExpenseMinor = txn.interestMinor ?: 0L
+                                principalPortionMinor = txn.principalMinor
+                                    ?: maxOf(0L, Math.subtractExact(txn.amountMinor, interestExpenseMinor))
+                            }
+                            linkedToLoanAccount || txn.transactionType == TransactionType.LOAN_REPAYMENT -> {
+                                interestExpenseMinor = 0L
+                                principalPortionMinor = txn.amountMinor
+                            }
+                            else -> {
+                                // Legacy unsplit EMI with no linked LOAN account
+                                interestExpenseMinor = txn.amountMinor
+                                principalPortionMinor = 0L
+                            }
                         }
-                        if (expensePortion > 0L) {
-                            grossExpensesMinor = Math.addExact(grossExpensesMinor, expensePortion)
-                            accumulateCategory(categoryTotalsMinor, txn.categoryId, expensePortion)
+
+                        if (interestExpenseMinor > 0L) {
+                            grossExpensesMinor = Math.addExact(grossExpensesMinor, interestExpenseMinor)
+                            accumulateCategory(categoryTotalsMinor, txn.categoryId, interestExpenseMinor)
+                            expenseContributionMinor = interestExpenseMinor
+                        }
+                        if (principalPortionMinor > 0L) {
+                            loanPrincipalRepaymentMinor = Math.addExact(loanPrincipalRepaymentMinor, principalPortionMinor)
                         }
                         emiOutflowMinor = Math.addExact(emiOutflowMinor, txn.amountMinor)
                     } else {
+                        // Bank-side EMI reversal credit
                         refundsAndReversalsMinor = Math.addExact(refundsAndReversalsMinor, txn.amountMinor)
                         emiOutflowMinor = Math.subtractExact(emiOutflowMinor, txn.amountMinor)
                         accumulateCategory(categoryTotalsMinor, txn.categoryId, Math.negateExact(txn.amountMinor))
                     }
                 }
-
-                TransactionType.LOAN_DISBURSEMENT -> Unit // Liability inflow, never income
 
                 TransactionType.REFUND,
                 TransactionType.REVERSAL,
@@ -173,6 +265,7 @@ object FinancialSummaryCalculator {
                     } else {
                         grossExpensesMinor = Math.addExact(grossExpensesMinor, txn.amountMinor)
                         accumulateCategory(categoryTotalsMinor, txn.categoryId, txn.amountMinor)
+                        expenseContributionMinor = txn.amountMinor
                     }
                 }
 
@@ -180,16 +273,40 @@ object FinancialSummaryCalculator {
                     if (txn.direction == TransactionDirection.DEBIT) {
                         investmentOutflowMinor = Math.addExact(investmentOutflowMinor, txn.amountMinor)
                     } else {
-                        grossIncomeMinor = Math.addExact(grossIncomeMinor, txn.amountMinor)
+                        investmentInflowMinor = Math.addExact(investmentInflowMinor, txn.amountMinor)
                     }
                 }
 
-                TransactionType.INTERNAL_TRANSFER -> Unit // Handled above
+                TransactionType.INTERNAL_TRANSFER,
+                TransactionType.LOAN_DISBURSEMENT,
+                -> Unit // Handled above
+            }
+
+            if (txn.verificationStatus == VerificationStatus.PENDING_CLARIFICATION) {
+                pendingClarificationCount++
+                if (expenseContributionMinor > 0L) {
+                    pendingClarificationExpenseMinor = Math.addExact(
+                        pendingClarificationExpenseMinor,
+                        expenseContributionMinor,
+                    )
+                }
+            } else {
+                verifiedCount++
+            }
+
+            if (txn.categoryId == null && expenseContributionMinor > 0L) {
+                uncategorizedTxnCount++
+                uncategorizedExpenseMinor = Math.addExact(uncategorizedExpenseMinor, expenseContributionMinor)
             }
         }
 
-        val netExpensesMinor = Math.subtractExact(grossExpensesMinor, refundsAndReversalsMinor)
-        val netCashFlowMinor = Math.subtractExact(grossIncomeMinor, netExpensesMinor)
+        val rawNetExpensesMinor = Math.subtractExact(grossExpensesMinor, refundsAndReversalsMinor)
+        val netExpensesMinor = maxOf(0L, rawNetExpensesMinor)
+        val excessRefundCreditMinor = if (rawNetExpensesMinor < 0L) Math.negateExact(rawNetExpensesMinor) else 0L
+        val netCashFlowMinor = Math.addExact(
+            Math.subtractExact(grossIncomeMinor, netExpensesMinor),
+            excessRefundCreditMinor,
+        )
         val savingsRate = if (grossIncomeMinor <= 0L) {
             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_EVEN)
         } else {
@@ -213,6 +330,15 @@ object FinancialSummaryCalculator {
             categoryExpenseTotals = categoryTotalsMinor.mapValues { (_, minor) -> Money(minor, currency) },
             includedTransactionCount = includedCount,
             excludedTransactionCount = excludedCount,
+            excessRefundCredit = Money(excessRefundCreditMinor, currency),
+            investmentInflow = Money(investmentInflowMinor, currency),
+            loanDisbursementInflow = Money(loanDisbursementInflowMinor, currency),
+            loanPrincipalRepaymentOutflow = Money(loanPrincipalRepaymentMinor, currency),
+            verifiedTransactionCount = verifiedCount,
+            pendingClarificationCount = pendingClarificationCount,
+            pendingClarificationExpenseTotal = Money(pendingClarificationExpenseMinor, currency),
+            uncategorizedExpenseTotal = Money(uncategorizedExpenseMinor, currency),
+            uncategorizedTransactionCount = uncategorizedTxnCount,
         )
     }
 

@@ -70,6 +70,9 @@ object TransactionClassificationEngine {
     const val CAT_INTERNAL_TRANSFER = "cat_transfer_internal"
     const val CAT_CC_SETTLEMENT = "cat_transfer_cc_settlement"
     const val CAT_EMI_LOANS = "cat_emi_loans"
+    const val CAT_LOAN_INTEREST = "cat_loan_interest"
+    const val CAT_LOAN_PRINCIPAL = "cat_transfer_loan_principal"
+    const val CAT_LOAN_DISBURSEMENT = "cat_transfer_loan_disbursement"
     const val CAT_INVESTMENTS = "cat_investments"
     const val CAT_SUBSCRIPTIONS = "cat_subscriptions"
 
@@ -110,7 +113,7 @@ object TransactionClassificationEngine {
                 isExcluded = true
                 overrideCategoryId = CAT_INTERNAL_TRANSFER
             }
-            TransferSettlementMatch.InternalTransferSingleLeg -> {
+            is TransferSettlementMatch.InternalTransferSingleLeg -> {
                 resolvedType = TransactionType.INTERNAL_TRANSFER
                 isExcluded = true
                 overrideCategoryId = CAT_INTERNAL_TRANSFER
@@ -120,10 +123,32 @@ object TransactionClassificationEngine {
                 isExcluded = transferMatch.excludeFromTotals
                 overrideCategoryId = CAT_CC_SETTLEMENT
             }
+            is TransferSettlementMatch.LoanSettlement -> {
+                if (transferMatch.isDisbursement) {
+                    resolvedType = TransactionType.LOAN_DISBURSEMENT
+                    isExcluded = true
+                    overrideCategoryId = CAT_LOAN_DISBURSEMENT
+                } else {
+                    resolvedType = if (candidate.transactionType == TransactionType.EMI) {
+                        TransactionType.EMI
+                    } else {
+                        TransactionType.LOAN_REPAYMENT
+                    }
+                    isExcluded = false
+                    overrideCategoryId = if (candidate.interestMinor != null && candidate.interestMinor > 0L) {
+                        CAT_LOAN_INTEREST
+                    } else {
+                        CAT_EMI_LOANS
+                    }
+                }
+            }
             is TransferSettlementMatch.RefundOrReversalLinked -> {
                 overrideCategoryId = transferMatch.originalDebit.categoryId ?: CAT_REFUND_CASHBACK
             }
             TransferSettlementMatch.None -> Unit
+        }
+        if (resolvedType == TransactionType.LOAN_DISBURSEMENT) {
+            isExcluded = true
         }
 
         // Step 2: Merchant & Rule resolution (Rules -> VPA Alias -> Descriptor Alias -> Catalog)
@@ -188,7 +213,7 @@ object TransactionClassificationEngine {
                 resolvedType == TransactionType.CREDIT_CARD_PAYMENT -> CAT_CC_SETTLEMENT
                 resolvedType == TransactionType.INVESTMENT -> CAT_INVESTMENTS
                 resolvedType == TransactionType.REFUND || resolvedType == TransactionType.REVERSAL -> CAT_REFUND_CASHBACK
-                resolvedType == TransactionType.LOAN_DISBURSEMENT -> CAT_OTHER_INCOME
+                resolvedType == TransactionType.LOAN_DISBURSEMENT -> CAT_LOAN_DISBURSEMENT
                 resolvedType == TransactionType.INCOME && SmsSignalFlag.SALARY_HINT in candidate.signalFlags -> CAT_SALARY
                 resolvedType == TransactionType.INCOME -> CAT_OTHER_INCOME
                 else -> null
@@ -212,9 +237,12 @@ object TransactionClassificationEngine {
             matchSource == MerchantMatchSource.CATALOG_TOKEN -> 12
             transferMatch is TransferSettlementMatch.InternalTransferPaired ||
                 transferMatch is TransferSettlementMatch.CreditCardSettlement ||
+                transferMatch is TransferSettlementMatch.LoanSettlement ||
                 transferMatch is TransferSettlementMatch.RefundOrReversalLinked -> 20
             SmsSignalFlag.SALARY_HINT in candidate.signalFlags ||
-                resolvedType == TransactionType.EMI -> 15
+                resolvedType == TransactionType.EMI ||
+                resolvedType == TransactionType.LOAN_REPAYMENT ||
+                resolvedType == TransactionType.LOAN_DISBURSEMENT -> 15
             else -> 0
         }
         // Category resolved

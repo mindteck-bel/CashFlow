@@ -460,16 +460,9 @@ object FinancialInsightsEngine {
     private fun isExcludedMovement(txn: FinancialTransaction, accountsById: Map<String, Account>): Boolean {
         if (txn.isExcludedFromTotals) return true
         if (txn.transactionType == TransactionType.INTERNAL_TRANSFER) return true
-        if (txn.transactionType == TransactionType.CREDIT_CARD_PAYMENT) {
-            val counterparty = txn.counterpartyAccountId?.let(accountsById::get)
-            val primary = accountsById[txn.accountId]
-            val cardTracksIndividually = when {
-                counterparty?.accountType == AccountType.CREDIT_CARD -> counterparty.trackCardPurchasesIndividually
-                primary?.accountType == AccountType.CREDIT_CARD -> primary.trackCardPurchasesIndividually
-                else -> false
-            }
-            if (cardTracksIndividually) return true
-        }
+        if (txn.transactionType == TransactionType.LOAN_DISBURSEMENT) return true
+        if (FinancialSummaryCalculator.isCreditCardPaymentExcluded(txn, accountsById)) return true
+        if (FinancialSummaryCalculator.isLoanLedgerCreditLeg(txn, accountsById)) return true
         return false
     }
 

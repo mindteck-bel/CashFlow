@@ -38,7 +38,9 @@
 | **Post-RC Update 2** | Zero-SMS Privacy-First `NotificationListenerService` Migration | Completed & Tested | `dev` | 157/157 tests passing across 47 suites; R8 APK verified zero `RECEIVE_SMS`/`READ_SMS`/`INTERNET` via `aapt2` |
 | **Post-RC Update 3** | Real-Device UI/UX Polish, Budget & Goal CRUD, Card Cleanup & INR Formatting | Completed & Tested | `dev` | 159/159 tests passing across 47 suites; 0 Kotlin warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Post-RC Update 4** | On-Demand Historical SMS Inbox Import (`READ_SMS`) Alongside Live Notification Access | Completed & Tested | `dev` | 172/172 tests passing across 50 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Overhaul Phase 1** | Schema v3, Non-Destructive `MIGRATION_2_3`, Domain Extensions & v2/v3 `.cfbk` Backup Compatibility | Completed & Tested | `dev` | 178/178 tests passing across 51 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 1** | Schema v3, Non-Destructive `MIGRATION_2_3`, Domain Extensions & v2/v3 `.cfbk` Backup Compatibility | Completed & Tested | `dev` (`63480dd`) | 178/178 tests passing across 51 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 2** | Unified Indian Financial Classifier & Extraction Engine | Completed & Tested | `dev` (`b5f69f2`) | 191/191 tests passing across 52 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 3** | Ledger Accounting Accuracy, Credit Card & Loan Modeling, Transfers & Cross-Channel Dedup | Completed & Tested | `dev` | 197/197 tests passing across 54 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -690,14 +692,39 @@
   - Added `FinancialMessageClassifierCorpusTest` (13 test groups covering OTPs/3DS/HSP, failed/declined, loan ads, promos/DLT `-P`, RBI pre-debit notices, statements/bill reminders, mandate notices, non-financial amounts, balance/limit alerts, multi-amount disambiguation, subject vs beneficiary masks, CC purchase vs both repayment legs, loan disbursement/EMI/refunds/reversals, UPI remarks, missing-info edge cases, and live-notification vs historical-SMS parity) and updated `SmsParsingEngineTest`.
   - Verified **191/191 tests passing across 52 suites** with 0 Kotlin compiler warnings.
   - **Remaining Overhaul Phases:** Phase 3 (Account Deduplication, Confirmation & Loan/CC Modeling), Phase 4 (Counterparty, Contacts & Narration/Notes), Phase 5 (Transaction/Account Editing & SMS Data Purge), Phase 6 (Dashboard/Analytics/Insights & UI/UX Polish), Phase 7 (End-to-End Integration & Release Verification).
-  - **Known Limitations:** Credit card `availableCreditLimitMinor` is now extracted cleanly without polluting bank `lastReportedBalanceMinor`, while updating credit card limit/outstanding balances and preventing silent auto-creation of unconfirmed accounts land in Phase 3; optional local Contacts matching and manual note editing land in Phases 4–5.
+  - **Known Limitations:** Credit card `availableCreditLimitMinor` is now extracted cleanly without polluting bank `lastReportedBalanceMinor`, while updating credit card limit/outstanding balances and preventing silent auto-creation of unconfirmed accounts land in Phases 3–4; optional local Contacts matching and manual note editing land in Phases 5–6.
+
+---
+
+## Overhaul Phase 3 — Ledger Accounting Accuracy, Credit Card & Loan Modeling, Transfers & Cross-Channel Dedup
+
+**Status:** Completed & Tested on `dev`
+
+- **Strict P&L Accounting Rules (`:core` — `FinancialSummaryCalculator`, `FinancialInsightsEngine`):**
+  - Eliminated credit card bill-payment double counting: card-side `CREDIT` settlements are always excluded (never counted as income or negative expense), and bank-side `DEBIT` settlements default to excluded unless explicitly linked to a card with `trackCardPurchasesIndividually == false`.
+  - Enforced loan accounting invariants: `LOAN_DISBURSEMENT` never inflates income (tracked in `loanDisbursementInflow`), and `LOAN_REPAYMENT` / `EMI` counts only `interestMinor` as operating expense when split (while routing `principalMinor` to `loanPrincipalRepaymentOutflow` and never double-counting loan-ledger `CREDIT` legs).
+  - Routed `INVESTMENT` credits to `investmentInflow` instead of operating income.
+  - Added safe refund/reversal netting (`netExpenses` safely clamped at `>= 0` with overflow tracked in `excessRefundCredit` while preserving `netCashFlow = grossIncome - netExpenses + excessRefundCredit`) and exposed `verifiedTransactionCount`, `pendingClarificationCount`, `pendingClarificationExpenseTotal`, `uncategorizedExpenseTotal`, and `uncategorizedTransactionCount`.
+- **Liability-Aware Reconciliation & Authoritative Balance Recomputation (`:core`, `:feature-accounts`, `:feature-transactions`, `:feature-clarification`, `:feature-sms`):**
+  - Upgraded `AccountBalanceReconciler` with `isLiabilityAccount(AccountType)` for `CREDIT_CARD` and `LOAN`: computes `outstandingLiability`, signed `calculatedBalance = -rawLiability`, separate `availableCreditLimit` (never summed into cash or net worth), and loan `totalPrincipalRepaid` / `totalInterestPaid`.
+  - Added `AccountBalanceReconciler.reconcileAndPersistAccountBalance(...)` and replaced incremental `applyBalanceDelta` mutations across `TransactionManagementUseCase`, `ClarificationResolutionUseCase`, and `DefaultSmsPipelineProcessor` so every insert, edit, delete, ignore, and SMS ingestion recomputes balances authoritatively from persisted ledger rows.
+  - Upgraded `AccountManagementUseCase.summarizePortfolio` (`totalAssets`, `totalLiabilities`, `netWorth`, `totalAvailableCreditLimit`) excluding `UNASSIGNED_SYSTEM` and archived accounts while keeping available credit limits strictly separate from net worth.
+  - Added paired two-legged manual transaction creation/editing/deletion in `TransactionManagementUseCase` for `INTERNAL_TRANSFER`, `CREDIT_CARD_PAYMENT`, `LOAN_REPAYMENT`/`EMI` (with `principalInput` / `interestInput` split), and `LOAN_DISBURSEMENT`.
+- **Transfer, Settlement & Cross-Channel Dedup (`:core` — `TransferAndSettlementMatcher`, `TransactionClassificationEngine`, `DeduplicationEngine`):**
+  - Widened `INTERNAL_TRANSFER_WINDOW_MS` to ±24h (covering delayed NEFT/IMPS settlements), added exact UTR pairing, own-account beneficiary mask matching, unpaired CC repayment handling on both bank-debit and card-credit legs, and `TransferSettlementMatch.LoanSettlement` for loan disbursements & repayments while excluding `UNASSIGNED_SYSTEM` accounts.
+  - Upgraded `DeduplicationEngine` with ±5-minute `CROSS_CHANNEL_WINDOW_MS` SMS + UPI push merging (VPA local-part, token overlap, and aggregator-aware matching), strict distinct-UTR non-collapse protection, and complementary field merging (`counterpartyName`, `upiNarration`, `principalMinor`, `interestMinor`, `messageCategory`).
+- **Tests Run & Remaining Phases:**
+  - Added `LedgerAccuracyAndLiabilityTest` (5 comprehensive unit tests in `:core`) and `Phase3LedgerIntegrationTest` (end-to-end Room + Robolectric integration test in `:app` verifying two-legged transfers, CC purchases/repayments, split loan EMI, net-worth conservation, and paired deletion).
+  - Verified **197/197 tests passing across 54 suites** with 0 Kotlin compiler warnings.
+  - **Remaining Overhaul Phases:** Phase 4 (Account Identity Resolution, Pending Confirmation & Atomic Account Merge), Phase 5 (Counterparty, Contacts & Narration/Notes), Phase 6 (Dashboard/Analytics/Insights & Transaction/Account UX), Phase 7 (SMS-Imported Data Purge & End-to-End Release Verification).
+  - **Known Limitations:** Automatic SMS account matching still uses legacy creation until Phase 4 introduces `AccountIdentityResolver`, hidden `acc_unassigned_inbox` staging, ownership confirmation actions, and atomic `mergeAccounts`.
 
 ---
 
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 191/191 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 197/197 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -707,6 +734,7 @@ Result: **BUILD SUCCESSFUL — 191/191 tests passed, 0 failed, 0 errors, 0 skipp
 | `:app` | `com.cashflow.app.Phase18DataIntegrityIntegrationTest` | 3 | 0 |
 | `:app` | `com.cashflow.app.Phase19ReliabilityAndScaleTest` | 4 | 0 |
 | `:app` | `com.cashflow.app.Phase21OfflineAndBackupVerificationTest` | 6 | 0 |
+| `:app` | `com.cashflow.app.Phase3LedgerIntegrationTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
@@ -714,6 +742,7 @@ Result: **BUILD SUCCESSFUL — 191/191 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.finance.FinancialEdgeCasesTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.finance.LedgerAccuracyAndLiabilityTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase18FinancialAccuracyTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.finance.Phase19PerformanceStressTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
@@ -753,13 +782,13 @@ Result: **BUILD SUCCESSFUL — 191/191 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **52 test suites** | **191** | **0** |
+| **Total** | **54 test suites** | **197** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 191 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 197 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

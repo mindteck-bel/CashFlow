@@ -2,9 +2,12 @@ package com.cashflow.feature.transactions.domain
 
 import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
+import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.intelligence.DeduplicationEngine
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.intelligence.MerchantLearningEngine
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.FinancialTransaction
@@ -37,6 +40,10 @@ data class ManualTransactionInput(
     val description: String?,
     val referenceNumber: String?,
     val rememberMerchantRule: Boolean = false,
+    val counterpartyAccountId: String? = null,
+    val principalInput: String? = null,
+    val interestInput: String? = null,
+    val userNote: String? = null,
 )
 
 data class DateGroupedTransactions(
@@ -45,7 +52,8 @@ data class DateGroupedTransactions(
 )
 
 /**
- * Decimal-safe transaction CRUD, date grouping, duplicate flagging, and balance consistency engine.
+ * Decimal-safe transaction CRUD, date grouping, duplicate flagging, paired two-legged
+ * transfers/CC repayments/loan EMIs, and authoritative balance reconciliation.
  * Never uses Double/Float for currency math.
  */
 @Singleton
@@ -69,6 +77,23 @@ class TransactionManagementUseCase @Inject constructor(
             return AppResult.Failure(AppError.ValidationError("NON_POSITIVE_AMOUNT", "Amount must be greater than zero"))
         }
 
+        val counterpartyAccount = when (val cpRes = resolveCounterpartyAccount(account, input.counterpartyAccountId)) {
+            is AppResult.Failure -> return cpRes
+            is AppResult.Success -> cpRes.value
+        }
+
+        val (principalMinor, interestMinor) = when (
+            val splitRes = parsePrincipalAndInterest(
+                principalInput = input.principalInput,
+                interestInput = input.interestInput,
+                totalMinor = parsedMoney.amountMinor,
+                currency = account.currency,
+            )
+        ) {
+            is AppResult.Failure -> return splitRes
+            is AppResult.Success -> splitRes.value
+        }
+
         val normalizedDate = CashFlowDateFormatter.parseToIso(input.localDate)
             ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
         val occurredAtEpochMs = parseLocalDateToEpochMs(normalizedDate)
@@ -79,6 +104,7 @@ class TransactionManagementUseCase @Inject constructor(
         val cleanMerchant = input.merchantOrRecipient?.trim()?.takeIf { it.isNotEmpty() }
         val cleanDesc = input.description?.trim()?.takeIf { it.isNotEmpty() }
         val cleanRef = input.referenceNumber?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = input.userNote?.trim()?.takeIf { it.isNotEmpty() }
 
         val learning = if (input.rememberMerchantRule && input.categoryId != null && cleanMerchant != null) {
             merchantLearningEngine.learnFromUserCorrection(
@@ -92,8 +118,12 @@ class TransactionManagementUseCase @Inject constructor(
             null
         }
 
-        val isExcluded = input.transactionType == TransactionType.INTERNAL_TRANSFER ||
-            input.transactionType == TransactionType.CREDIT_CARD_PAYMENT
+        val isExcluded = isPrimaryExcludedFromTotals(
+            transactionType = input.transactionType,
+            direction = input.direction,
+            primaryAccount = account,
+            counterpartyAccount = counterpartyAccount,
+        )
 
         val fingerprint = SmsAmountAndDateExtractor.sha256Hex(
             "${account.id}|${parsedMoney.amountMinor}|${input.direction}|$normalizedDate|$txnId",
@@ -108,6 +138,7 @@ class TransactionManagementUseCase @Inject constructor(
             occurredAtEpochMs = occurredAtEpochMs,
             localDate = normalizedDate,
             accountId = account.id,
+            counterpartyAccountId = counterpartyAccount?.id,
             merchantId = learning?.merchant?.id,
             rawMerchantText = cleanMerchant,
             recipientName = cleanMerchant,
@@ -120,13 +151,35 @@ class TransactionManagementUseCase @Inject constructor(
             verificationStatus = VerificationStatus.MANUALLY_ENTERED,
             dedupFingerprint = fingerprint,
             isExcludedFromTotals = isExcluded,
+            counterpartyName = cleanMerchant ?: counterpartyAccount?.name,
+            userNote = cleanNote,
+            principalMinor = principalMinor,
+            interestMinor = interestMinor,
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
 
         transactionRepository.upsert(transaction)
-        applyBalanceDelta(account.id, signedImpact(transaction), now)
-        return AppResult.Success(transaction)
+
+        val finalTransaction = if (counterpartyAccount != null && shouldCreatePairedLeg(input.transactionType, counterpartyAccount)) {
+            val pairedLeg = buildCounterpartyLeg(
+                pairedId = "txn_manual_cp_${UUID.randomUUID().toString().take(12)}",
+                primary = transaction,
+                primaryAccount = account,
+                counterpartyAccount = counterpartyAccount,
+                now = now,
+            )
+            transactionRepository.upsert(pairedLeg)
+            val linkedPrimary = transaction.copy(linkedTransactionId = pairedLeg.id)
+            transactionRepository.upsert(linkedPrimary)
+            reconcileAccounts(setOf(account.id, counterpartyAccount.id), now)
+            linkedPrimary
+        } else {
+            reconcileAccounts(setOf(account.id), now)
+            transaction
+        }
+
+        return AppResult.Success(finalTransaction)
     }
 
     suspend fun updateTransaction(
@@ -146,6 +199,23 @@ class TransactionManagementUseCase @Inject constructor(
             return AppResult.Failure(AppError.ValidationError("NON_POSITIVE_AMOUNT", "Amount must be greater than zero"))
         }
 
+        val counterpartyAccount = when (val cpRes = resolveCounterpartyAccount(newAccount, input.counterpartyAccountId)) {
+            is AppResult.Failure -> return cpRes
+            is AppResult.Success -> cpRes.value
+        }
+
+        val (principalMinor, interestMinor) = when (
+            val splitRes = parsePrincipalAndInterest(
+                principalInput = input.principalInput,
+                interestInput = input.interestInput,
+                totalMinor = parsedMoney.amountMinor,
+                currency = newAccount.currency,
+            )
+        ) {
+            is AppResult.Failure -> return splitRes
+            is AppResult.Success -> splitRes.value
+        }
+
         val normalizedDate = CashFlowDateFormatter.parseToIso(input.localDate)
             ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
         val occurredAtEpochMs = if (normalizedDate == existing.localDate) {
@@ -159,6 +229,7 @@ class TransactionManagementUseCase @Inject constructor(
         val cleanMerchant = input.merchantOrRecipient?.trim()?.takeIf { it.isNotEmpty() }
         val cleanDesc = input.description?.trim()?.takeIf { it.isNotEmpty() }
         val cleanRef = input.referenceNumber?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = input.userNote?.trim()?.takeIf { it.isNotEmpty() } ?: existing.userNote
 
         val learning = if (input.rememberMerchantRule && input.categoryId != null &&
             (cleanMerchant != null || !existing.rawMerchantText.isNullOrBlank() || !existing.recipientUpiVpa.isNullOrBlank())
@@ -174,11 +245,24 @@ class TransactionManagementUseCase @Inject constructor(
             null
         }
 
-        // Editing a previously IGNORED transaction promotes it to USER_VERIFIED and restores total inclusion
-        val isExcluded = input.transactionType == TransactionType.INTERNAL_TRANSFER ||
-            input.transactionType == TransactionType.CREDIT_CARD_PAYMENT
+        val isExcluded = isPrimaryExcludedFromTotals(
+            transactionType = input.transactionType,
+            direction = input.direction,
+            primaryAccount = newAccount,
+            counterpartyAccount = counterpartyAccount,
+        )
 
-        val updated = existing.copy(
+        val affectedAccounts = linkedSetOf(existing.accountId, newAccount.id)
+        existing.counterpartyAccountId?.let { affectedAccounts += it }
+        counterpartyAccount?.id?.let { affectedAccounts += it }
+
+        val existingPartner = existing.linkedTransactionId?.let { transactionRepository.getById(it) }
+        val isManualMirrorPartner = existingPartner != null &&
+            existingPartner.sourceType == TransactionSourceType.MANUAL &&
+            existingPartner.linkedTransactionId == existing.id
+        existingPartner?.accountId?.let { affectedAccounts += it }
+
+        var updated = existing.copy(
             amountMinor = parsedMoney.amountMinor,
             currency = newAccount.currency,
             transactionType = input.transactionType,
@@ -186,6 +270,7 @@ class TransactionManagementUseCase @Inject constructor(
             occurredAtEpochMs = occurredAtEpochMs,
             localDate = normalizedDate,
             accountId = newAccount.id,
+            counterpartyAccountId = counterpartyAccount?.id,
             merchantId = learning?.merchant?.id ?: existing.merchantId,
             recipientName = cleanMerchant,
             rawMerchantText = existing.rawMerchantText ?: cleanMerchant,
@@ -196,17 +281,50 @@ class TransactionManagementUseCase @Inject constructor(
             confidenceScore = 100,
             verificationStatus = VerificationStatus.USER_VERIFIED,
             isExcludedFromTotals = isExcluded,
+            counterpartyName = cleanMerchant ?: counterpartyAccount?.name ?: existing.counterpartyName,
+            userNote = cleanNote,
+            principalMinor = principalMinor,
+            interestMinor = interestMinor,
             updatedAtEpochMs = now,
         )
 
-        // Reverse prior balance delta on old account, apply new delta on target account
-        if (existing.verificationStatus != VerificationStatus.IGNORED) {
-            applyBalanceDelta(existing.accountId, -signedImpact(existing), now)
+        val wantsPairedLeg = counterpartyAccount != null && shouldCreatePairedLeg(input.transactionType, counterpartyAccount)
+        when {
+            wantsPairedLeg && isManualMirrorPartner -> {
+                val updatedPartner = buildCounterpartyLeg(
+                    pairedId = existingPartner.id,
+                    primary = updated,
+                    primaryAccount = newAccount,
+                    counterpartyAccount = counterpartyAccount,
+                    now = now,
+                    createdAtEpochMs = existingPartner.createdAtEpochMs,
+                )
+                transactionRepository.upsert(updated)
+                transactionRepository.upsert(updatedPartner)
+            }
+            wantsPairedLeg && existingPartner == null -> {
+                val newPartner = buildCounterpartyLeg(
+                    pairedId = "txn_manual_cp_${UUID.randomUUID().toString().take(12)}",
+                    primary = updated,
+                    primaryAccount = newAccount,
+                    counterpartyAccount = counterpartyAccount,
+                    now = now,
+                )
+                updated = updated.copy(linkedTransactionId = newPartner.id)
+                transactionRepository.upsert(updated)
+                transactionRepository.upsert(newPartner)
+            }
+            !wantsPairedLeg && isManualMirrorPartner -> {
+                updated = updated.copy(linkedTransactionId = null)
+                transactionRepository.upsert(updated)
+                transactionRepository.deleteById(existingPartner.id)
+            }
+            else -> {
+                transactionRepository.upsert(updated)
+            }
         }
-        transactionRepository.upsert(updated)
-        if (updated.verificationStatus != VerificationStatus.IGNORED) {
-            applyBalanceDelta(updated.accountId, signedImpact(updated), now)
-        }
+
+        reconcileAccounts(affectedAccounts, now)
 
         // Resolve any open pending clarification tied to this transaction
         clarificationRepository.getByTransactionId(existing.id)?.let { pending ->
@@ -226,23 +344,30 @@ class TransactionManagementUseCase @Inject constructor(
     suspend fun deleteTransaction(transactionId: String): Boolean {
         val existing = transactionRepository.getById(transactionId) ?: return false
         val now = wallClock.nowEpochMs()
+        val affectedAccounts = linkedSetOf(existing.accountId)
 
-        // Unlink paired counterparty transaction if present
         existing.linkedTransactionId?.let { linkedId ->
             transactionRepository.getById(linkedId)?.let { partner ->
-                transactionRepository.upsert(
-                    partner.copy(
-                        linkedTransactionId = null,
-                        updatedAtEpochMs = now,
-                    ),
-                )
+                affectedAccounts += partner.accountId
+                val isAutoMirroredManualLeg = existing.sourceType == TransactionSourceType.MANUAL &&
+                    partner.sourceType == TransactionSourceType.MANUAL &&
+                    partner.linkedTransactionId == existing.id &&
+                    partner.id.startsWith("txn_manual_cp_")
+                if (isAutoMirroredManualLeg) {
+                    transactionRepository.deleteById(partner.id)
+                } else {
+                    transactionRepository.upsert(
+                        partner.copy(
+                            linkedTransactionId = null,
+                            updatedAtEpochMs = now,
+                        ),
+                    )
+                }
             }
         }
 
-        if (existing.verificationStatus != VerificationStatus.IGNORED) {
-            applyBalanceDelta(existing.accountId, -signedImpact(existing), now)
-        }
         transactionRepository.deleteById(transactionId)
+        reconcileAccounts(affectedAccounts, now)
         return true
     }
 
@@ -255,18 +380,158 @@ class TransactionManagementUseCase @Inject constructor(
         )
     }
 
-    private suspend fun applyBalanceDelta(accountId: String, deltaMinor: Long, now: Long) {
-        if (deltaMinor == 0L) return
-        val account = accountRepository.getById(accountId) ?: return
-        accountRepository.updateCalculatedBalance(
-            accountId = accountId,
-            calculatedBalanceMinor = Math.addExact(account.calculatedBalanceMinor, deltaMinor),
+    private suspend fun resolveCounterpartyAccount(
+        primaryAccount: Account,
+        counterpartyAccountId: String?,
+    ): AppResult<Account?> {
+        val cpId = counterpartyAccountId?.trim()?.takeIf { it.isNotEmpty() } ?: return AppResult.Success(null)
+        if (cpId == primaryAccount.id) {
+            return AppResult.Failure(
+                AppError.ValidationError("SAME_ACCOUNT", "Counterparty account must be different from the primary account"),
+            )
+        }
+        val cp = accountRepository.getById(cpId)
+            ?: return AppResult.Failure(AppError.NotFound("Selected counterparty account does not exist"))
+        if (cp.currency != primaryAccount.currency) {
+            return AppResult.Failure(
+                AppError.ValidationError("CURRENCY_MISMATCH", "Both accounts must use the same currency"),
+            )
+        }
+        return AppResult.Success(cp)
+    }
+
+    private fun parsePrincipalAndInterest(
+        principalInput: String?,
+        interestInput: String?,
+        totalMinor: Long,
+        currency: com.cashflow.core.money.CurrencyCode,
+    ): AppResult<Pair<Long?, Long?>> {
+        val principalMinor = principalInput?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            when (val res = Money.parse(raw, currency)) {
+                is AppResult.Failure -> return res
+                is AppResult.Success -> {
+                    if (res.value.amountMinor < 0L) {
+                        return AppResult.Failure(AppError.ValidationError("INVALID_PRINCIPAL", "Principal cannot be negative"))
+                    }
+                    res.value.amountMinor
+                }
+            }
+        }
+        val interestMinor = interestInput?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            when (val res = Money.parse(raw, currency)) {
+                is AppResult.Failure -> return res
+                is AppResult.Success -> {
+                    if (res.value.amountMinor < 0L) {
+                        return AppResult.Failure(AppError.ValidationError("INVALID_INTEREST", "Interest cannot be negative"))
+                    }
+                    res.value.amountMinor
+                }
+            }
+        }
+        if (principalMinor != null && interestMinor != null &&
+            Math.addExact(principalMinor, interestMinor) > totalMinor
+        ) {
+            return AppResult.Failure(
+                AppError.ValidationError("SPLIT_EXCEEDS_TOTAL", "Principal plus interest cannot exceed the total amount"),
+            )
+        }
+        return AppResult.Success(principalMinor to interestMinor)
+    }
+
+    private fun shouldCreatePairedLeg(
+        type: TransactionType,
+        counterpartyAccount: Account,
+    ): Boolean = when (type) {
+        TransactionType.INTERNAL_TRANSFER,
+        TransactionType.CREDIT_CARD_PAYMENT,
+        TransactionType.LOAN_DISBURSEMENT,
+        -> true
+        TransactionType.LOAN_REPAYMENT,
+        TransactionType.EMI,
+        -> counterpartyAccount.accountType == AccountType.LOAN
+        else -> false
+    }
+
+    private fun isPrimaryExcludedFromTotals(
+        transactionType: TransactionType,
+        direction: TransactionDirection,
+        primaryAccount: Account,
+        counterpartyAccount: Account?,
+    ): Boolean = when (transactionType) {
+        TransactionType.INTERNAL_TRANSFER -> true
+        TransactionType.LOAN_DISBURSEMENT -> true
+        TransactionType.CREDIT_CARD_PAYMENT -> {
+            if (direction == TransactionDirection.CREDIT) {
+                true
+            } else {
+                val untrackedCard = (counterpartyAccount?.accountType == AccountType.CREDIT_CARD &&
+                    !counterpartyAccount.trackCardPurchasesIndividually) ||
+                    (primaryAccount.accountType == AccountType.CREDIT_CARD &&
+                        !primaryAccount.trackCardPurchasesIndividually)
+                !untrackedCard
+            }
+        }
+        else -> false
+    }
+
+    private fun buildCounterpartyLeg(
+        pairedId: String,
+        primary: FinancialTransaction,
+        primaryAccount: Account,
+        counterpartyAccount: Account,
+        now: Long,
+        createdAtEpochMs: Long = now,
+    ): FinancialTransaction {
+        val oppositeDirection = if (primary.direction == TransactionDirection.DEBIT) {
+            TransactionDirection.CREDIT
+        } else {
+            TransactionDirection.DEBIT
+        }
+        val fp = SmsAmountAndDateExtractor.sha256Hex(
+            "${counterpartyAccount.id}|${primary.amountMinor}|$oppositeDirection|${primary.localDate}|$pairedId",
+        )
+        return FinancialTransaction(
+            id = pairedId,
+            amountMinor = primary.amountMinor,
+            currency = counterpartyAccount.currency,
+            transactionType = primary.transactionType,
+            direction = oppositeDirection,
+            occurredAtEpochMs = primary.occurredAtEpochMs,
+            localDate = primary.localDate,
+            accountId = counterpartyAccount.id,
+            counterpartyAccountId = primaryAccount.id,
+            merchantId = primary.merchantId,
+            rawMerchantText = primaryAccount.name,
+            recipientName = primaryAccount.name,
+            categoryId = primary.categoryId,
+            description = primary.description,
+            referenceNumber = primary.referenceNumber,
+            sourceType = TransactionSourceType.MANUAL,
+            confidenceLevel = ConfidenceLevel.HIGH,
+            confidenceScore = 100,
+            verificationStatus = primary.verificationStatus,
+            linkedTransactionId = primary.id,
+            dedupFingerprint = fp,
+            isExcludedFromTotals = true,
+            counterpartyName = primaryAccount.name,
+            userNote = primary.userNote,
+            principalMinor = primary.principalMinor,
+            interestMinor = primary.interestMinor,
+            createdAtEpochMs = createdAtEpochMs,
             updatedAtEpochMs = now,
         )
     }
 
-    private fun signedImpact(txn: FinancialTransaction): Long =
-        if (txn.direction == TransactionDirection.CREDIT) txn.amountMinor else -txn.amountMinor
+    private suspend fun reconcileAccounts(accountIds: Set<String>, now: Long) {
+        for (id in accountIds) {
+            AccountBalanceReconciler.reconcileAndPersistAccountBalance(
+                accountId = id,
+                accountRepository = accountRepository,
+                transactionRepository = transactionRepository,
+                nowEpochMs = now,
+            )
+        }
+    }
 
     companion object {
         fun groupByDate(transactions: List<FinancialTransaction>): List<DateGroupedTransactions> =

@@ -1,12 +1,12 @@
 package com.cashflow.feature.clarification.domain
 
+import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.intelligence.LearningResult
 import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.FinancialTransaction
-import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.ClarificationRepository
@@ -127,27 +127,18 @@ class ClarificationResolutionUseCase @Inject constructor(
         val txn = transactionRepository.getById(clarification.transactionId) ?: return false
         val now = wallClock.nowEpochMs()
 
-        if (txn.verificationStatus != VerificationStatus.IGNORED) {
-            val signedImpact = if (txn.direction == TransactionDirection.CREDIT) {
-                txn.amountMinor
-            } else {
-                -txn.amountMinor
-            }
-            accountRepository.getById(txn.accountId)?.let { account ->
-                accountRepository.updateCalculatedBalance(
-                    accountId = account.id,
-                    calculatedBalanceMinor = Math.subtractExact(account.calculatedBalanceMinor, signedImpact),
-                    updatedAtEpochMs = now,
-                )
-            }
-        }
-
         transactionRepository.upsert(
             txn.copy(
                 verificationStatus = VerificationStatus.IGNORED,
                 isExcludedFromTotals = true,
                 updatedAtEpochMs = now,
             ),
+        )
+        AccountBalanceReconciler.reconcileAndPersistAccountBalance(
+            accountId = txn.accountId,
+            accountRepository = accountRepository,
+            transactionRepository = transactionRepository,
+            nowEpochMs = now,
         )
         clarificationRepository.updateStatus(
             clarificationId = clarification.id,

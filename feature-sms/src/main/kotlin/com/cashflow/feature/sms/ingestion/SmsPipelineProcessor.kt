@@ -1,5 +1,6 @@
 package com.cashflow.feature.sms.ingestion
 
+import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
 import com.cashflow.core.intelligence.DeduplicationEngine
 import com.cashflow.core.intelligence.DeduplicationVerdict
@@ -22,7 +23,6 @@ import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
-import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.money.CurrencyCode
@@ -236,7 +236,14 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     batchCache = batchCache,
                 )
                 var snapshotRecorded = false
-                if (!outcome.isCreditLimitAlert) {
+                if (outcome.isCreditLimitAlert) {
+                    val updatedLimitAccount = account.copy(
+                        availableCreditLimitMinor = outcome.reportedBalanceMinor,
+                        updatedAtEpochMs = now,
+                    )
+                    accountRepository.upsert(updatedLimitAccount)
+                    batchCache?.putAccount(updatedLimitAccount)
+                } else {
                     recordBalanceSnapshot(
                         account = account,
                         reportedBalanceMinor = outcome.reportedBalanceMinor,
@@ -309,14 +316,14 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         batchCache = batchCache,
                     )
 
-                    // Stage 6: Layer 2 (UTR/RRN) & Layer 3 (fuzzy window) deduplication
+                    // Stage 6: Layer 2 (UTR/RRN) & Layer 3 (fuzzy + cross-channel window) deduplication
                     val existingByRef = candidate.referenceNumber
                         ?.takeIf { it.length >= 6 }
                         ?.let { transactionRepository.findByReferenceNumber(it) }
                         ?: emptyList()
                     val fuzzyWindowTxns = transactionRepository.getInTimeWindow(
-                        fromEpochMs = candidate.occurredAtEpochMs - DeduplicationEngine.FUZZY_WINDOW_MS,
-                        toEpochMs = candidate.occurredAtEpochMs + DeduplicationEngine.FUZZY_WINDOW_MS,
+                        fromEpochMs = candidate.occurredAtEpochMs - DeduplicationEngine.CROSS_CHANNEL_WINDOW_MS,
+                        toEpochMs = candidate.occurredAtEpochMs + DeduplicationEngine.CROSS_CHANNEL_WINDOW_MS,
                     )
 
                     val dedupVerdict = DeduplicationEngine.evaluate(
@@ -412,12 +419,15 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     val txnId = UUID.randomUUID().toString()
                     val counterpartyAccountId = when (transferMatch) {
                         is TransferSettlementMatch.InternalTransferPaired -> transferMatch.counterpartyAccountId
+                        is TransferSettlementMatch.InternalTransferSingleLeg -> transferMatch.counterpartyAccountId
                         is TransferSettlementMatch.CreditCardSettlement -> transferMatch.creditCardAccountId
+                        is TransferSettlementMatch.LoanSettlement -> transferMatch.loanAccountId
                         else -> null
                     }
                     val linkedTxnId = when (transferMatch) {
                         is TransferSettlementMatch.InternalTransferPaired -> transferMatch.counterpartyTransaction.id
                         is TransferSettlementMatch.CreditCardSettlement -> transferMatch.counterpartyTransaction?.id
+                        is TransferSettlementMatch.LoanSettlement -> transferMatch.counterpartyTransaction?.id
                         is TransferSettlementMatch.RefundOrReversalLinked -> transferMatch.originalDebit.id
                         else -> null
                     }
@@ -470,22 +480,25 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         merchantRepository.incrementRuleHitCount(ruleId, now)
                     }
 
-                    // Update account calculated balance (delta)
-                    val signedDelta = if (candidate.direction == TransactionDirection.CREDIT) {
-                        candidate.amountMinor
-                    } else {
-                        -candidate.amountMinor
-                    }
-                    val updatedCalcBalance = account.calculatedBalanceMinor + signedDelta
-                    accountRepository.updateCalculatedBalance(
+                    // Update account calculated balance authoritatively via AccountBalanceReconciler
+                    val reconciledAccount = AccountBalanceReconciler.reconcileAndPersistAccountBalance(
                         accountId = account.id,
-                        calculatedBalanceMinor = updatedCalcBalance,
-                        updatedAtEpochMs = now,
-                    )
-                    val updatedAccount = account.copy(
-                        calculatedBalanceMinor = updatedCalcBalance,
-                        updatedAtEpochMs = now,
-                    )
+                        accountRepository = accountRepository,
+                        transactionRepository = transactionRepository,
+                        nowEpochMs = now,
+                    ) ?: account
+                    val updatedAccount = if (candidate.availableCreditLimitMinor != null &&
+                        reconciledAccount.accountType == AccountType.CREDIT_CARD
+                    ) {
+                        val withLimit = reconciledAccount.copy(
+                            availableCreditLimitMinor = candidate.availableCreditLimitMinor,
+                            updatedAtEpochMs = now,
+                        )
+                        accountRepository.upsert(withLimit)
+                        withLimit
+                    } else {
+                        reconciledAccount
+                    }
                     batchCache?.putAccount(updatedAccount)
 
                     // Create PendingClarification for Medium/Low confidence or Possible Duplicate
@@ -610,6 +623,29 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 )
             }
 
+            is TransferSettlementMatch.LoanSettlement -> {
+                val other = match.counterpartyTransaction ?: return
+                transactionRepository.upsert(
+                    other.copy(
+                        transactionType = if (match.isDisbursement) {
+                            TransactionType.LOAN_DISBURSEMENT
+                        } else {
+                            TransactionType.LOAN_REPAYMENT
+                        },
+                        counterpartyAccountId = newTxn.accountId,
+                        linkedTransactionId = newTxn.id,
+                        isExcludedFromTotals = true,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+                transactionRepository.linkTransactions(
+                    primaryTransactionId = newTxn.id,
+                    linkedTransactionId = other.id,
+                    excludeFromTotals = match.isDisbursement,
+                    updatedAtEpochMs = now,
+                )
+            }
+
             is TransferSettlementMatch.RefundOrReversalLinked -> {
                 transactionRepository.linkTransactions(
                     primaryTransactionId = newTxn.id,
@@ -619,7 +655,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                 )
             }
 
-            TransferSettlementMatch.InternalTransferSingleLeg,
+            is TransferSettlementMatch.InternalTransferSingleLeg,
             TransferSettlementMatch.None,
             -> Unit
         }

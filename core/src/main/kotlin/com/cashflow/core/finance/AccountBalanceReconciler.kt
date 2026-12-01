@@ -1,11 +1,16 @@
 package com.cashflow.core.finance
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.Money
+import com.cashflow.core.repository.AccountRepository
+import com.cashflow.core.repository.TransactionRepository
+import kotlin.math.abs
 
 enum class ReconciliationStatus {
     RECONCILED,
@@ -14,8 +19,9 @@ enum class ReconciliationStatus {
 }
 
 /**
- * Explicitly separates ledger-calculated balance from bank-reported balance so
- * bank SMS balance notices never silently overwrite the transaction ledger.
+ * Explicitly separates ledger-calculated balance from bank-reported balance and tracks
+ * liability-specific metrics (outstanding debt, available credit limit) separately from
+ * asset cash balances.
  */
 data class AccountReconciliationResult(
     val accountId: String,
@@ -28,17 +34,34 @@ data class AccountReconciliationResult(
     val discrepancy: Money?,
     val status: ReconciliationStatus,
     val includedTransactionCount: Int,
+    val isLiabilityAccount: Boolean = false,
+    val outstandingLiability: Money? = null,
+    val availableCreditLimit: Money? = null,
+    val totalPrincipalRepaid: Money = Money.zero(openingBalance.currency),
+    val totalInterestPaid: Money = Money.zero(openingBalance.currency),
 )
 
 object AccountBalanceReconciler {
 
+    fun isLiabilityAccount(accountType: AccountType): Boolean =
+        accountType == AccountType.CREDIT_CARD || accountType == AccountType.LOAN
+
     /**
      * Computes an account's calculated balance from its opening balance and all non-ignored
-     * ledger transactions belonging to `account.id`, then compares it against the latest
-     * bank-reported snapshot (or `account.lastReportedBalanceMinor` if no snapshot is provided).
-     *
-     * Note: Internal transfers and credit card settlements DO move cash between accounts, so they
-     * MUST affect each account's calculated balance even though they are excluded from income/expense totals.
+     * ledger transactions belonging to `account.id`:
+     * - Asset accounts (`BANK`, `SAVINGS`, `SALARY`, `UPI_LINKED`, `CASH`, `WALLET`, `CUSTOM`):
+     *   `calculatedBalance = opening + credits - debits`
+     * - `CREDIT_CARD` (revolving liability):
+     *   `rawLiability = abs(opening) + debits - credits`
+     *   `outstandingLiability = max(0, rawLiability)`
+     *   `calculatedBalance = -rawLiability` (negative net-worth contribution when owed > 0)
+     *   `availableCreditLimit` is computed separately (`creditLimit - outstanding` or bank-reported `Avl Lmt`)
+     *   and is NEVER added to bank cash balance.
+     * - `LOAN` (installment liability):
+     *   `rawPrincipal = abs(opening) + disbursements/debits - principalRepayments`
+     *   (when EMI/repayment specifies `principalMinor` / `interestMinor`, ONLY principal reduces loan balance)
+     *   `outstandingLiability = max(0, rawPrincipal)`
+     *   `calculatedBalance = -outstandingLiability`
      */
     fun reconcile(
         account: Account,
@@ -47,6 +70,9 @@ object AccountBalanceReconciler {
     ): AccountReconciliationResult {
         var creditsMinor = 0L
         var debitsMinor = 0L
+        var principalAdditionsMinor = 0L
+        var principalReductionsMinor = 0L
+        var interestPaidMinor = 0L
         var count = 0
 
         for (txn in transactions) {
@@ -59,12 +85,72 @@ object AccountBalanceReconciler {
                 TransactionDirection.CREDIT -> creditsMinor = Math.addExact(creditsMinor, txn.amountMinor)
                 TransactionDirection.DEBIT -> debitsMinor = Math.addExact(debitsMinor, txn.amountMinor)
             }
+
+            if (account.accountType == AccountType.LOAN) {
+                when {
+                    txn.transactionType == TransactionType.LOAN_DISBURSEMENT -> {
+                        principalAdditionsMinor = Math.addExact(principalAdditionsMinor, txn.amountMinor)
+                    }
+                    txn.direction == TransactionDirection.CREDIT -> {
+                        val principalPart = when {
+                            txn.principalMinor != null -> txn.principalMinor
+                            txn.interestMinor != null -> maxOf(0L, Math.subtractExact(txn.amountMinor, txn.interestMinor))
+                            else -> txn.amountMinor
+                        }
+                        principalReductionsMinor = Math.addExact(principalReductionsMinor, principalPart)
+                        if (txn.interestMinor != null) {
+                            interestPaidMinor = Math.addExact(interestPaidMinor, txn.interestMinor)
+                        }
+                    }
+                    else -> {
+                        // Capitalized fee or debit adjustment increasing loan principal
+                        principalAdditionsMinor = Math.addExact(principalAdditionsMinor, txn.amountMinor)
+                    }
+                }
+            }
         }
 
-        val calculatedMinor = Math.subtractExact(
-            Math.addExact(account.openingBalanceMinor, creditsMinor),
-            debitsMinor,
-        )
+        val isLiability = isLiabilityAccount(account.accountType)
+        val calculatedMinor: Long
+        val outstandingLiabilityMinor: Long?
+        val availableCreditLimitMinor: Long?
+
+        when (account.accountType) {
+            AccountType.CREDIT_CARD -> {
+                val openingLiability = abs(account.openingBalanceMinor)
+                val rawLiability = Math.subtractExact(
+                    Math.addExact(openingLiability, debitsMinor),
+                    creditsMinor,
+                )
+                val outstanding = maxOf(0L, rawLiability)
+                outstandingLiabilityMinor = outstanding
+                calculatedMinor = Math.negateExact(rawLiability)
+                availableCreditLimitMinor = account.creditLimitMinor?.let { limit ->
+                    maxOf(0L, Math.subtractExact(limit, outstanding))
+                } ?: account.availableCreditLimitMinor
+            }
+
+            AccountType.LOAN -> {
+                val openingPrincipal = abs(account.openingBalanceMinor)
+                val rawPrincipal = Math.subtractExact(
+                    Math.addExact(openingPrincipal, principalAdditionsMinor),
+                    principalReductionsMinor,
+                )
+                val outstanding = maxOf(0L, rawPrincipal)
+                outstandingLiabilityMinor = outstanding
+                calculatedMinor = Math.negateExact(outstanding)
+                availableCreditLimitMinor = null
+            }
+
+            else -> {
+                calculatedMinor = Math.subtractExact(
+                    Math.addExact(account.openingBalanceMinor, creditsMinor),
+                    debitsMinor,
+                )
+                outstandingLiabilityMinor = null
+                availableCreditLimitMinor = null
+            }
+        }
 
         val effectiveReportedMinor: Long?
         val effectiveReportedAt: Long?
@@ -78,8 +164,13 @@ object AccountBalanceReconciler {
             effectiveReportedAt = account.lastReportedBalanceAtEpochMs
         }
 
+        val comparisonTargetMinor = if (isLiability) {
+            outstandingLiabilityMinor ?: abs(calculatedMinor)
+        } else {
+            calculatedMinor
+        }
         val discrepancyMinor = effectiveReportedMinor?.let { reported ->
-            Math.subtractExact(reported, calculatedMinor)
+            Math.subtractExact(reported, comparisonTargetMinor)
         }
         val status = when {
             discrepancyMinor == null -> ReconciliationStatus.UNREPORTED
@@ -98,6 +189,11 @@ object AccountBalanceReconciler {
             discrepancy = discrepancyMinor?.let { Money(it, account.currency) },
             status = status,
             includedTransactionCount = count,
+            isLiabilityAccount = isLiability,
+            outstandingLiability = outstandingLiabilityMinor?.let { Money(it, account.currency) },
+            availableCreditLimit = availableCreditLimitMinor?.let { Money(it, account.currency) },
+            totalPrincipalRepaid = Money(principalReductionsMinor, account.currency),
+            totalInterestPaid = Money(interestPaidMinor, account.currency),
         )
     }
 
@@ -114,5 +210,42 @@ object AccountBalanceReconciler {
                 latestSnapshot = latestSnapshotsByAccount[account.id],
             )
         }
+    }
+
+    /**
+     * Authoritatively recomputes and persists an account's calculated balance (and credit card
+     * outstanding / derived available limit) from the full ledger, eliminating drift from
+     * incremental balance mutations.
+     */
+    suspend fun reconcileAndPersistAccountBalance(
+        accountId: String,
+        accountRepository: AccountRepository,
+        transactionRepository: TransactionRepository,
+        nowEpochMs: Long,
+        latestSnapshot: BalanceSnapshot? = null,
+    ): Account? {
+        val account = accountRepository.getById(accountId) ?: return null
+        val txns = transactionRepository.getByAccountId(accountId)
+        val reconciled = reconcile(account, txns, latestSnapshot)
+        val updated = account.copy(
+            calculatedBalanceMinor = reconciled.calculatedBalance.amountMinor,
+            creditCardOutstandingMinor = if (account.accountType == AccountType.CREDIT_CARD) {
+                reconciled.outstandingLiability?.amountMinor
+            } else {
+                account.creditCardOutstandingMinor
+            },
+            availableCreditLimitMinor = if (account.accountType == AccountType.CREDIT_CARD) {
+                if (account.creditLimitMinor != null) {
+                    reconciled.availableCreditLimit?.amountMinor
+                } else {
+                    account.availableCreditLimitMinor
+                }
+            } else {
+                account.availableCreditLimitMinor
+            },
+            updatedAtEpochMs = nowEpochMs,
+        )
+        accountRepository.upsert(updated)
+        return updated
     }
 }
