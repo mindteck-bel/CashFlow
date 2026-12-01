@@ -44,6 +44,9 @@ import com.cashflow.core.settings.NotificationPreferencesState
 import com.cashflow.core.settings.SmartAssistantMode
 import com.cashflow.core.time.DispatcherProvider
 import com.cashflow.core.ui.components.FeatureShellScreen
+import com.cashflow.core.ui.permissions.SmsPermissionStatusRow
+import com.cashflow.core.ui.permissions.SmsRestrictedSettingsCard
+import com.cashflow.core.ui.permissions.rememberSmsPermissionController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -399,20 +402,13 @@ fun PrivacyAndDataManagementScreen(
     viewModel: PrivacyAndDataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val smsController = rememberSmsPermissionController()
+    val smsState = smsController.state
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
-
-    val receiveSmsGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECEIVE_SMS,
-    ) == PackageManager.PERMISSION_GRANTED
-    val readSmsGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_SMS,
-    ) == PackageManager.PERMISSION_GRANTED
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
+        smsController.refresh()
     }
 
     FeatureShellScreen(
@@ -479,15 +475,39 @@ fun PrivacyAndDataManagementScreen(
                         text = "SMS Access & Read-Only Disclosure",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    PermissionStatusRow(label = "Real-time SMS Intake (RECEIVE_SMS)", granted = receiveSmsGranted)
-                    PermissionStatusRow(label = "Historical SMS Import (READ_SMS)", granted = readSmsGranted)
+                    SmsPermissionStatusRow(
+                        label = "Real-time SMS Intake (RECEIVE_SMS)",
+                        granted = smsState.snapshot.receiveSmsGranted,
+                    )
+                    SmsPermissionStatusRow(
+                        label = "Historical SMS Import (READ_SMS)",
+                        granted = smsState.snapshot.readSmsGranted,
+                    )
                     Text(
                         text = "CashFlow processes financial SMS strictly on-device in read-only mode. " +
                             "Raw unredacted SMS bodies and OTPs are never persisted to disk.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (!smsState.isFullyGranted && !smsState.returnedFromSettingsStillDenied) {
+                        Button(
+                            onClick = smsController.requestPermissions,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Grant SMS Permissions")
+                        }
+                    }
                 }
+            }
+        }
+
+        if (smsState.showAppInfoRecoveryCard) {
+            item(key = "sms_restricted_settings_card") {
+                SmsRestrictedSettingsCard(
+                    state = smsState,
+                    onOpenAppInfo = smsController.openAppInfo,
+                    onRequestPermissions = smsController.requestPermissions,
+                )
             }
         }
 
@@ -608,33 +628,3 @@ fun PrivacyAndDataManagementScreen(
     }
 }
 
-@Composable
-private fun PermissionStatusRow(
-    label: String,
-    granted: Boolean,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        CashFlowStatusBadge(
-            label = if (granted) "Granted" else "Not Granted",
-            containerColor = if (granted) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            contentColor = if (granted) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-    }
-}

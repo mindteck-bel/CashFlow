@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -63,6 +64,10 @@ import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.PinPolicy
 import com.cashflow.core.security.biometric.BiometricAvailability
 import com.cashflow.core.security.hardening.EnvironmentIntegrityReport
+import com.cashflow.core.sms.SmsPermissionGuidanceState
+import com.cashflow.core.ui.permissions.SmsPermissionStatusRow
+import com.cashflow.core.ui.permissions.SmsRestrictedSettingsCard
+import com.cashflow.core.ui.permissions.rememberSmsPermissionController
 
 @Composable
 fun EnvironmentWarningBanner(
@@ -652,7 +657,7 @@ fun RecoveryKeySetupScreen(
             }
             item {
                 CashFlowPrimaryButton(
-                    text = "Verify & Enter CashFlow",
+                    text = "Verify & Continue",
                     onClick = {
                         if (viewModel.verifyRecoveryKeySetup()) {
                             onCompleted()
@@ -660,6 +665,161 @@ fun RecoveryKeySetupScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SmsPermissionSetupScreen(
+    onFinished: () -> Unit,
+) {
+    val controller = rememberSmsPermissionController()
+    val state = controller.state
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text("SMS Tracking Setup") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(
+                horizontal = CashFlowTheme.spacing.screenHorizontal,
+                vertical = CashFlowTheme.spacing.lg,
+            ),
+            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
+        ) {
+            item(key = "sms_setup_badge") {
+                CashFlowStatusBadge(
+                    label = "Optional • 100% On-Device Read-Only",
+                    containerColor = CashFlowTheme.semanticColors.securityVerifiedContainer,
+                    contentColor = CashFlowTheme.semanticColors.securityVerified,
+                    icon = Icons.Rounded.Shield,
+                )
+            }
+
+            item(key = "sms_setup_intro") {
+                CashFlowCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sms,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
+                        Text(
+                            text = "Automatic Local SMS Tracking",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
+                    Text(
+                        text = "Grant RECEIVE_SMS and READ_SMS to detect bank, card, and UPI alerts automatically on-device and run optional read-only historical imports. CashFlow has zero network permissions and never stores OTPs or full raw SMS bodies.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
+                    Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                        SmsPermissionStatusRow(
+                            label = "Real-time SMS Intake (RECEIVE_SMS)",
+                            granted = state.snapshot.receiveSmsGranted,
+                        )
+                        SmsPermissionStatusRow(
+                            label = "Historical SMS Import (READ_SMS)",
+                            granted = state.snapshot.readSmsGranted,
+                        )
+                    }
+                }
+            }
+
+            if (state.isFullyGranted) {
+                item(key = "sms_setup_granted") {
+                    CashFlowCard(containerColor = CashFlowTheme.semanticColors.securityVerifiedContainer) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = CashFlowTheme.semanticColors.securityVerified,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
+                            Text(
+                                text = "SMS Permissions Enabled",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CashFlowTheme.semanticColors.securityVerified,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                        Text(
+                            text = "CashFlow will automatically parse incoming bank and UPI alerts locally inside your encrypted vault.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            if (state.guidanceState == SmsPermissionGuidanceState.DENIED_CAN_RETRY) {
+                item(key = "sms_setup_declined") {
+                    CashFlowCard {
+                        Text(
+                            text = "SMS permissions were not granted",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                        Text(
+                            text = "You can try granting them again below, or skip now and enable SMS anytime in Settings -> SMS Processing & Import.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (state.showAppInfoRecoveryCard) {
+                item(key = "sms_setup_restricted") {
+                    SmsRestrictedSettingsCard(
+                        state = state,
+                        onOpenAppInfo = controller.openAppInfo,
+                        onRequestPermissions = controller.requestPermissions,
+                    )
+                }
+            }
+
+            item(key = "sms_setup_actions") {
+                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                if (state.isFullyGranted) {
+                    CashFlowPrimaryButton(
+                        text = "Enter CashFlow",
+                        onClick = onFinished,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                        if (!state.returnedFromSettingsStillDenied) {
+                            CashFlowPrimaryButton(
+                                text = "Grant SMS Permissions",
+                                icon = Icons.Rounded.Sms,
+                                onClick = controller.requestPermissions,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        CashFlowTonalButton(
+                            text = "Skip for Now (Manual Mode)",
+                            onClick = onFinished,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
     }

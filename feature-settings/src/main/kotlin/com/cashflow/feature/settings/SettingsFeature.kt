@@ -70,7 +70,7 @@ private val financialWorkspaceLinks = listOf(
     SettingsLink("Categories", "Organize income and expense categories", CashFlowRoute.CategoryManagement),
     SettingsLink("Merchants & Rules", "Review learned aliases and deterministic rules", CashFlowRoute.MerchantManagement),
     SettingsLink("Budgets & Goals", "Track monthly spending caps and savings milestones", CashFlowRoute.BudgetsAndGoals),
-    SettingsLink("SMS Processing History", "Inspect local SMS parsing and historical import", CashFlowRoute.SmsProcessingHistory),
+    SettingsLink("SMS Processing History", "SMS permissions, local parsing audit, and historical import", CashFlowRoute.SmsProcessingHistory),
     SettingsLink("Pending Clarifications", "Review transactions awaiting your input", CashFlowRoute.PendingClarifications),
 )
 

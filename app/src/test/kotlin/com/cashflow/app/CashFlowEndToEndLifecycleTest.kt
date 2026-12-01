@@ -461,13 +461,14 @@ class CashFlowEndToEndLifecycleTest {
 
     @Test
     fun `all 25 CashFlow navigation routes deep links and permission revocation degrade safely`() {
-        // Verify all 25 screens + VaultLock + SettingsHub routes are instantiable & distinct
+        // Verify all 26 screens + VaultLock + SettingsHub routes are instantiable & distinct
         val allRoutes: List<CashFlowRoute> = listOf(
             CashFlowRoute.Welcome,
             CashFlowRoute.SecuritySetup,
             CashFlowRoute.PinCreation,
             CashFlowRoute.BiometricConfig,
             CashFlowRoute.RecoveryKeySetup,
+            CashFlowRoute.SmsPermissionSetup,
             CashFlowRoute.VaultLock,
             CashFlowRoute.HomeDashboard,
             CashFlowRoute.TransactionList(),
@@ -491,7 +492,7 @@ class CashFlowEndToEndLifecycleTest {
             CashFlowRoute.BackupAndRestore,
             CashFlowRoute.PrivacyAndData,
         )
-        assertThat(allRoutes.map { it::class }.toSet()).hasSize(27)
+        assertThat(allRoutes.map { it::class }.toSet()).hasSize(28)
         assertThat(TopLevelTab.entries).hasSize(5)
         TopLevelTab.entries.forEach { tab ->
             assertThat(tab.route).isIn(allRoutes)

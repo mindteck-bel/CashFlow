@@ -33,7 +33,8 @@
 | **Phase 20** | UI/UX Polish | Completed & Tested | `dev` (`f304bbf`) | 138/138 unit & Robolectric tests passing across 44 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 21** | Offline Verification & Backup Resilience | Completed & Tested | `dev` (`d6d764e`) | 144/144 unit & Robolectric tests passing across 45 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 22** | Final Testing, Release Build & GitHub Release Workflow | Completed & Verified (Headless/CI) | `dev` (`a9c015b`) | 144/144 tests passing (45 suites); R8 signed release APK/AAB verified via `apksigner` v2/v3 & `aapt2` |
-| **Phase 23** | Final Review | Completed | `dev` | Final audit complete; release-candidate ready for physical-device QA & permanent signing secret setup |
+| **Phase 23** | Final Review | Completed | `dev` (`b446902`) | Final audit complete; release-candidate ready for physical-device QA & permanent signing secret setup |
+| **Post-RC Update** | Android 13+ SMS Permission Onboarding & Restricted Settings Flow | Completed & Tested | `dev` | 153/153 tests passing across 47 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -552,10 +553,21 @@
 
 ---
 
+## Post-RC Update — Android 13+ SMS Permission Onboarding & Restricted Settings Flow
+
+**Status:** Completed & Tested on `dev`
+
+- Added `CashFlowRoute.SmsPermissionSetup` as the final onboarding step after recovery-key verification (`SmsPermissionSetupScreen`) requesting `RECEIVE_SMS` and `READ_SMS` via standard runtime permissions with a skippable manual-entry option.
+- Added the same runtime SMS permission request and `ON_RESUME` permission re-check to `SmsProcessingHistoryScreen` and `PrivacyAndDataManagementScreen` for users who skipped onboarding.
+- Added pure-Kotlin `SmsPermissionStateReducer` (`:core`) and shared `SmsRestrictedSettingsCard` (`:core-ui`) to detect Android 13+ sideloaded Restricted Settings blocks (immediate denial without system dialog / denial without rationale), open `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`, show numbered unlock steps, and re-check on return without adding any network or restricted permissions.
+- Added unit tests in `SmsPermissionStateMachineTest` (7 tests) and `SmsPermissionFlowTest` (2 Robolectric tests).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 144/144 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
+Result: **BUILD SUCCESSFUL — 153/153 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -580,6 +592,7 @@ Result: **BUILD SUCCESSFUL — 144/144 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
+| `:core` | `com.cashflow.core.sms.SmsPermissionStateMachineTest` | 7 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
@@ -602,15 +615,16 @@ Result: **BUILD SUCCESSFUL — 144/144 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.SmsPermissionFlowTest` | 2 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **45 test suites** | **144** | **0** |
+| **Total** | **47 test suites** | **153** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 144 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 153 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

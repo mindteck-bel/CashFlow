@@ -1,7 +1,8 @@
 package com.cashflow.feature.sms
 
-import android.Manifest
 import android.content.Context
+import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -46,7 +48,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
@@ -59,8 +64,14 @@ import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.sms.SmsPermissionGuidanceState
+import com.cashflow.core.sms.SmsPermissionStateReducer
+import com.cashflow.core.sms.SmsPermissionUiState
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.navigation.CashFlowRoute
+import com.cashflow.core.ui.permissions.SmsPermissionAndroidHelper
+import com.cashflow.core.ui.permissions.SmsPermissionStatusRow
+import com.cashflow.core.ui.permissions.SmsRestrictedSettingsCard
 import com.cashflow.feature.sms.worker.HistoricalImportProgress
 import com.cashflow.feature.sms.worker.HistoricalImportRange
 import com.cashflow.feature.sms.worker.HistoricalSmsImportWorker
@@ -82,6 +93,9 @@ import javax.inject.Inject
 
 data class SmsHistoryUiState(
     val permissionStatus: SmsPermissionStatus = SmsPermissionStatus(false, false),
+    val permissionUiState: SmsPermissionUiState = SmsPermissionStateReducer.initial(
+        permissionStatus.toSnapshot(),
+    ),
     val selectedRange: HistoricalImportRange = HistoricalImportRange.LAST_90_DAYS,
     val importProgress: HistoricalImportProgress = HistoricalImportProgress(),
     val recentMessages: List<SmsMessageRecord> = emptyList(),
@@ -96,21 +110,24 @@ class SmsHistoryViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _selectedRange = MutableStateFlow(HistoricalImportRange.LAST_90_DAYS)
-    private val _permissionStatus = MutableStateFlow(SmsPermissionHelper.checkStatus(appContext))
+    private val _permissionUiState = MutableStateFlow(
+        SmsPermissionStateReducer.initial(SmsPermissionAndroidHelper.checkSnapshot(appContext)),
+    )
     private val _importProgress = MutableStateFlow(HistoricalImportProgress())
     private val _purgedNotice = MutableStateFlow<String?>(null)
 
     private val workManager: WorkManager by lazy { WorkManager.getInstance(appContext) }
 
     val uiState: StateFlow<SmsHistoryUiState> = combine(
-        _permissionStatus,
+        _permissionUiState,
         _selectedRange,
         _importProgress,
         smsAuditRepository.observeRecentMessages(limit = 100),
         smsAuditRepository.observeProcessingHistory(limit = 100),
-    ) { perms, range, progress, messages, history ->
+    ) { permState, range, progress, messages, history ->
         SmsHistoryUiState(
-            permissionStatus = perms,
+            permissionStatus = SmsPermissionStatus.fromSnapshot(permState.snapshot),
+            permissionUiState = permState,
             selectedRange = range,
             importProgress = progress,
             recentMessages = messages,
@@ -120,7 +137,15 @@ class SmsHistoryViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SmsHistoryUiState(permissionStatus = SmsPermissionHelper.checkStatus(appContext)),
+        initialValue = run {
+            val initialPerm = SmsPermissionStateReducer.initial(
+                SmsPermissionAndroidHelper.checkSnapshot(appContext),
+            )
+            SmsHistoryUiState(
+                permissionStatus = SmsPermissionStatus.fromSnapshot(initialPerm.snapshot),
+                permissionUiState = initialPerm,
+            )
+        },
     )
 
     init {
@@ -128,7 +153,50 @@ class SmsHistoryViewModel @Inject constructor(
     }
 
     fun refreshPermissions() {
-        _permissionStatus.value = SmsPermissionHelper.checkStatus(appContext)
+        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
+        _permissionUiState.update { current ->
+            SmsPermissionStateReducer.onLifecycleResume(current, latest)
+        }
+    }
+
+    fun onPermissionRequestLaunched(
+        nowElapsedMs: Long,
+        shouldShowRationaleBefore: Boolean,
+    ) {
+        _permissionUiState.update { current ->
+            SmsPermissionStateReducer.onRequestLaunched(
+                state = current,
+                nowElapsedMs = nowElapsedMs,
+                shouldShowRationaleBefore = shouldShowRationaleBefore,
+            )
+        }
+    }
+
+    fun onPermissionRequestResult(
+        shouldShowRationaleAfter: Boolean,
+        nowElapsedMs: Long,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ) {
+        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
+        _permissionUiState.update { current ->
+            SmsPermissionStateReducer.onRequestResult(
+                state = current,
+                snapshot = latest,
+                shouldShowRationaleAfter = shouldShowRationaleAfter,
+                nowElapsedMs = nowElapsedMs,
+                sdkInt = sdkInt,
+            )
+        }
+    }
+
+    fun onOpenedAppSettings() {
+        _permissionUiState.update { current ->
+            SmsPermissionStateReducer.onOpenedAppSettings(current)
+        }
+    }
+
+    fun onLifecycleResume() {
+        refreshPermissions()
     }
 
     fun selectRange(range: HistoricalImportRange) {
@@ -136,8 +204,11 @@ class SmsHistoryViewModel @Inject constructor(
     }
 
     fun startHistoricalImport() {
-        val status = SmsPermissionHelper.checkStatus(appContext)
-        _permissionStatus.value = status
+        val latest = SmsPermissionAndroidHelper.checkSnapshot(appContext)
+        _permissionUiState.update { current ->
+            SmsPermissionStateReducer.onLifecycleResume(current, latest)
+        }
+        val status = SmsPermissionStatus.fromSnapshot(latest)
         if (!status.readSmsGranted) {
             _importProgress.update {
                 it.copy(errorMessage = "Grant Read SMS permission to run read-only historical import.")
@@ -214,15 +285,45 @@ fun SmsProcessingHistoryScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
-        viewModel.refreshPermissions()
+        viewModel.onPermissionRequestResult(
+            shouldShowRationaleAfter = SmsPermissionAndroidHelper.shouldShowRationale(context),
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            sdkInt = Build.VERSION.SDK_INT,
+        )
+    }
+
+    val launchPermissionRequest: () -> Unit = {
+        viewModel.onPermissionRequestLaunched(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            shouldShowRationaleBefore = SmsPermissionAndroidHelper.shouldShowRationale(context),
+        )
+        permissionLauncher.launch(SmsPermissionAndroidHelper.REQUIRED_PERMISSIONS)
+    }
+
+    val openAppInfoSettings: () -> Unit = {
+        viewModel.onOpenedAppSettings()
+        SmsPermissionAndroidHelper.openAppDetailsSettings(context)
     }
 
     LaunchedEffect(context) {
         viewModel.refreshPermissions()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onLifecycleResume()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     val historyBySmsId = state.processingHistory.associateBy { it.smsMessageId }
@@ -252,7 +353,7 @@ fun SmsProcessingHistoryScreen(
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
             if (!state.permissionStatus.fullyEnabled) {
-                item {
+                item(key = "sms_permission_banner", contentType = "sms_permission_banner") {
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(
@@ -279,23 +380,41 @@ fun SmsProcessingHistoryScreen(
                                 )
                             }
                             Text(
-                                text = "Manual entry, accounts, budgets, insights, and encrypted backups continue working normally. Enable SMS permissions for local on-device detection.",
+                                text = "Manual entry, accounts, budgets, insights, and encrypted backups continue working normally. Grant RECEIVE_SMS and READ_SMS for local on-device detection.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Button(
-                                onClick = {
-                                    permissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.RECEIVE_SMS,
-                                            Manifest.permission.READ_SMS,
-                                        ),
-                                    )
-                                },
-                            ) {
-                                Text("Enable SMS Permissions")
+                            SmsPermissionStatusRow(
+                                label = "Real-time SMS Intake (RECEIVE_SMS)",
+                                granted = state.permissionStatus.receiveSmsGranted,
+                            )
+                            SmsPermissionStatusRow(
+                                label = "Historical SMS Import (READ_SMS)",
+                                granted = state.permissionStatus.readSmsGranted,
+                            )
+                            if (state.permissionUiState.guidanceState == SmsPermissionGuidanceState.DENIED_CAN_RETRY) {
+                                Text(
+                                    text = "SMS permissions were declined. Tap below to request them again whenever you are ready.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (!state.permissionUiState.returnedFromSettingsStillDenied) {
+                                Button(onClick = launchPermissionRequest) {
+                                    Text("Grant SMS Permissions")
+                                }
                             }
                         }
                     }
+                }
+            }
+
+            if (state.permissionUiState.showAppInfoRecoveryCard) {
+                item(key = "sms_restricted_settings_card", contentType = "sms_restricted_settings_card") {
+                    SmsRestrictedSettingsCard(
+                        state = state.permissionUiState,
+                        onOpenAppInfo = openAppInfoSettings,
+                        onRequestPermissions = launchPermissionRequest,
+                    )
                 }
             }
 

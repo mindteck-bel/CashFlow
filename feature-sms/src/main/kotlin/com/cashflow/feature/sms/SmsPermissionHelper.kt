@@ -1,9 +1,8 @@
 package com.cashflow.feature.sms
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
+import com.cashflow.core.sms.SmsPermissionSnapshot
+import com.cashflow.core.ui.permissions.SmsPermissionAndroidHelper
 
 data class SmsPermissionStatus(
     val receiveSmsGranted: Boolean,
@@ -11,17 +10,21 @@ data class SmsPermissionStatus(
 ) {
     val fullyEnabled: Boolean get() = receiveSmsGranted && readSmsGranted
     val manualOnlyMode: Boolean get() = !receiveSmsGranted && !readSmsGranted
+
+    fun toSnapshot(): SmsPermissionSnapshot = SmsPermissionSnapshot(
+        receiveSmsGranted = receiveSmsGranted,
+        readSmsGranted = readSmsGranted,
+    )
+
+    companion object {
+        fun fromSnapshot(snapshot: SmsPermissionSnapshot): SmsPermissionStatus = SmsPermissionStatus(
+            receiveSmsGranted = snapshot.receiveSmsGranted,
+            readSmsGranted = snapshot.readSmsGranted,
+        )
+    }
 }
 
 object SmsPermissionHelper {
-    fun checkStatus(context: Context): SmsPermissionStatus = SmsPermissionStatus(
-        receiveSmsGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECEIVE_SMS,
-        ) == PackageManager.PERMISSION_GRANTED,
-        readSmsGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS,
-        ) == PackageManager.PERMISSION_GRANTED,
-    )
+    fun checkStatus(context: Context): SmsPermissionStatus =
+        SmsPermissionStatus.fromSnapshot(SmsPermissionAndroidHelper.checkSnapshot(context))
 }
