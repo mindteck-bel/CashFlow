@@ -40,6 +40,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.cashflow.app.BuildConfig
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionState
 import com.cashflow.core.security.hardening.ValidatedAppIntent
@@ -254,7 +255,13 @@ private fun AuthenticatedAppShell(
                 subscriptionsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
                 accountsNavGraph(onBack = goBack, onNavigate = navigate)
                 insightsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
-                settingsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
+                settingsNavGraph(
+                    onBack = goBack,
+                    onNavigate = navigate,
+                    onLockVault = onLockVault,
+                    appVersionName = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE,
+                )
                 backupNavGraph(onBack = goBack)
             }
         }

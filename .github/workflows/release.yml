@@ -54,18 +54,37 @@ jobs:
             fi
           fi
 
-          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release tag '$TAG'. Expected semantic tag like v1.0.0 or v1.0.0-rc1."
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.?([0-9]+))?$ ]]; then
+            echo "::error::Invalid release tag '$TAG'. Expected semantic tag like v1.0.0 or v1.0.0-rc4."
             exit 1
           fi
 
-          MAJOR="${BASH_REMATCH[1]}"
-          MINOR="${BASH_REMATCH[2]}"
-          PATCH="${BASH_REMATCH[3]}"
+          MAJOR=$(( 10#${BASH_REMATCH[1]} ))
+          MINOR=$(( 10#${BASH_REMATCH[2]} ))
+          PATCH=$(( 10#${BASH_REMATCH[3]} ))
+          PRERELEASE_BLOCK="${BASH_REMATCH[4]}"
+          PRERELEASE_NUM_RAW="${BASH_REMATCH[6]}"
           VERSION_NAME="${TAG#v}"
-          VERSION_CODE=$(( MAJOR * 10000 + MINOR * 100 + PATCH ))
+
+          if [ "$MINOR" -gt 99 ] || [ "$PATCH" -gt 99 ]; then
+            echo "::error::MINOR ($MINOR) and PATCH ($PATCH) must be in 0..99 for monotonic versionCode derivation."
+            exit 1
+          fi
+
+          BASE_CODE=$(( (MAJOR * 10000 + MINOR * 100 + PATCH) * 100 ))
+          if [ -z "$PRERELEASE_BLOCK" ]; then
+            SUFFIX_CODE=99
+          else
+            SUFFIX_CODE=$(( 10#$PRERELEASE_NUM_RAW ))
+            if [ "$SUFFIX_CODE" -lt 1 ] || [ "$SUFFIX_CODE" -gt 98 ]; then
+              echo "::error::Pre-release number '$PRERELEASE_NUM_RAW' in '$TAG' must be between 1 and 98."
+              exit 1
+            fi
+          fi
+          VERSION_CODE=$(( BASE_CODE + SUFFIX_CODE ))
           if [ "$VERSION_CODE" -lt 100 ]; then
-            VERSION_CODE=100
+            echo "::error::Computed versionCode '$VERSION_CODE' for tag '$TAG' is below minimum (100)."
+            exit 1
           fi
 
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -175,7 +194,10 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
           --console=plain
 
-      - name: Verify APK v2/v3 signature and offline-only permissions
+      - name: Verify APK v2/v3 signature, 16 KB alignment, icon, version, and offline-only permissions
+        env:
+          EXPECTED_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          EXPECTED_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
           set -euo pipefail
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/35.* 2>/dev/null | sort -V | tail -n 1)
@@ -184,11 +206,23 @@ jobs:
           fi
 
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          echo "=== Verifying 16 KB page alignment with $BUILD_TOOLS_DIR/zipalign ==="
+          "$BUILD_TOOLS_DIR/zipalign" -c -P 16 -v 4 "$APK_PATH" >/dev/null
+          echo "16 KB page alignment verified."
+
           echo "=== Verifying APK signature with $BUILD_TOOLS_DIR/apksigner ==="
-          VERIFY_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$APK_PATH")
+          VERIFY_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$APK_PATH")
           echo "$VERIFY_OUT"
           echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
           echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+
+          echo "=== Verifying release APK badging (icon, version, & ARM64 native code) ==="
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_PATH")
+          echo "$BADGING" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application:|application-icon|native-code:)"
+          echo "$BADGING" | grep -q "versionCode='$EXPECTED_VERSION_CODE'"
+          echo "$BADGING" | grep -q "versionName='$EXPECTED_VERSION_NAME'"
+          echo "$BADGING" | grep -q "application-icon-"
+          echo "$BADGING" | grep -q "native-code:.*'arm64-v8a'"
 
           echo "=== Verifying release APK permissions with $BUILD_TOOLS_DIR/aapt2 ==="
           PERMS=$("$BUILD_TOOLS_DIR/aapt2" dump permissions "$APK_PATH")

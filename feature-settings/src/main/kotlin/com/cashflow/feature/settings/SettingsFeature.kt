@@ -27,6 +27,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
+import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.settings.AppPreferencesStore
@@ -81,15 +82,24 @@ private val securityAndPrivacyLinks = listOf(
     SettingsLink("Privacy & Data", "Permissions, SMS import, and reset", CashFlowRoute.PrivacyAndData),
 )
 
+fun formatAppVersionLabel(versionName: String, versionCode: Int): String {
+    val cleanName = versionName.trim().removePrefix("v").removePrefix("V")
+    return "v$cleanName ($versionCode)"
+}
+
 fun NavGraphBuilder.settingsNavGraph(
     onBack: () -> Unit,
     onNavigate: (CashFlowRoute) -> Unit,
     onLockVault: () -> Unit,
+    appVersionName: String,
+    appVersionCode: Int,
 ) {
     composable<CashFlowRoute.SettingsHub> {
         SettingsHomeScreen(
             onNavigate = onNavigate,
             onLockVault = onLockVault,
+            appVersionName = appVersionName,
+            appVersionCode = appVersionCode,
         )
     }
     composable<CashFlowRoute.NotificationPreferences> {
@@ -111,6 +121,8 @@ fun NavGraphBuilder.settingsNavGraph(
 fun SettingsHomeScreen(
     onNavigate: (CashFlowRoute) -> Unit,
     onLockVault: () -> Unit,
+    appVersionName: String,
+    appVersionCode: Int,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
@@ -219,6 +231,40 @@ fun SettingsHomeScreen(
         items(securityAndPrivacyLinks.size, key = { "sec_${securityAndPrivacyLinks[it].title}" }, contentType = { "settings_link_row" }) { index ->
             val item = securityAndPrivacyLinks[index]
             SettingsRowCard(item = item, onClick = { onNavigate(item.route) })
+        }
+
+        item(key = "section_about") {
+            CashFlowSectionHeader(title = "About")
+        }
+
+        item(key = "about_version_card") {
+            CashFlowCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xxs),
+                    ) {
+                        Text(
+                            text = "CashFlow",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Offline personal finance vault",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    CashFlowStatusBadge(
+                        label = formatAppVersionLabel(appVersionName, appVersionCode),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
         }
     }
 }

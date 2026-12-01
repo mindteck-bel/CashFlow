@@ -73,6 +73,8 @@ class ManifestSecurityVerificationTest {
         assertThat(foundNotificationListener).isTrue()
 
         val appNode = doc.getElementsByTagName("application").item(0)
+        assertThat(appNode.attributes.getNamedItem("android:icon")?.nodeValue).isEqualTo("@mipmap/ic_launcher")
+        assertThat(appNode.attributes.getNamedItem("android:roundIcon")?.nodeValue).isEqualTo("@mipmap/ic_launcher")
         assertThat(appNode.attributes.getNamedItem("android:allowBackup")?.nodeValue).isEqualTo("false")
         assertThat(appNode.attributes.getNamedItem("android:usesCleartextTraffic")?.nodeValue).isEqualTo("false")
         assertThat(appNode.attributes.getNamedItem("android:dataExtractionRules")?.nodeValue)
@@ -160,6 +162,24 @@ class ManifestSecurityVerificationTest {
         assertThat(proguard).contains("-assumenosideeffects class kotlin.io.ConsoleKt")
         assertThat(proguard).contains("net.zetetic.database.sqlcipher.**")
         assertThat(proguard).contains("org.bouncycastle.crypto.generators.Argon2BytesGenerator")
+    }
+
+    @Test
+    fun `BuildConfig version matches version_properties single source of truth`() {
+        val repoRoot = locateAppModuleRoot().canonicalFile.parentFile
+        val versionFile = File(repoRoot, "version.properties")
+        assertThat(versionFile.exists()).isTrue()
+
+        val props = versionFile.readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+            .associate { line ->
+                line.substringBefore('=').trim() to line.substringAfter('=').trim()
+            }
+
+        assertThat(BuildConfig.VERSION_NAME).isEqualTo(props["VERSION_NAME"])
+        assertThat(BuildConfig.VERSION_CODE).isEqualTo(props["VERSION_CODE"]?.toInt())
+        assertThat(BuildConfig.VERSION_CODE).isGreaterThan(10000)
     }
 
     private fun locateAppModuleRoot(): File {
