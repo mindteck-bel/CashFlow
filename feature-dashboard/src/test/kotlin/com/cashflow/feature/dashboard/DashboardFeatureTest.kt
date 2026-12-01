@@ -1,0 +1,170 @@
+package com.cashflow.feature.dashboard
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.cashflow.core.database.CashFlowDatabase
+import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomCategoryRepository
+import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomSubscriptionRepository
+import com.cashflow.core.database.repository.RoomTransactionRepository
+import com.cashflow.core.database.seed.DatabaseSeeder
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.BillingCycle
+import com.cashflow.core.model.ClarificationPromptReason
+import com.cashflow.core.model.ClarificationStatus
+import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.PendingClarification
+import com.cashflow.core.model.Subscription
+import com.cashflow.core.model.SubscriptionStatus
+import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionSourceType
+import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.money.CurrencyCode
+import com.cashflow.core.time.WallClock
+import androidx.lifecycle.viewModelScope
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class DashboardFeatureTest {
+
+    private lateinit var db: CashFlowDatabase
+    private val clock = object : WallClock {
+        override fun nowEpochMs(): Long = 1_764_500_000_000L
+    }
+
+    @Before
+    fun setup() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Default)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, CashFlowDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        DatabaseSeeder(clock).seedIfNeeded(db, clock.nowEpochMs())
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun dashboardViewModel_aggregatesLiveIncomeExpensesClarificationsAndSubscriptions() = runBlocking {
+        val accountRepo = RoomAccountRepository { db }
+        val categoryRepo = RoomCategoryRepository { db }
+        val txnRepo = RoomTransactionRepository { db }
+        val subRepo = RoomSubscriptionRepository { db }
+        val clarRepo = RoomClarificationRepository { db }
+
+        val today = LocalDate.now()
+        val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+        accountRepo.upsert(
+            Account(
+                id = "acc_1",
+                name = "HDFC Savings",
+                accountType = AccountType.SAVINGS,
+                currency = CurrencyCode.INR,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_inc",
+                amountMinor = 10_000_00L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.INCOME,
+                direction = TransactionDirection.CREDIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_1",
+                categoryId = DatabaseSeeder.CAT_SALARY,
+                sourceType = TransactionSourceType.MANUAL,
+                confidenceLevel = ConfidenceLevel.HIGH,
+                confidenceScore = 100,
+                verificationStatus = VerificationStatus.MANUALLY_ENTERED,
+                dedupFingerprint = "fp_inc",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        txnRepo.upsert(
+            FinancialTransaction(
+                id = "t_exp",
+                amountMinor = 2_500_00L,
+                currency = CurrencyCode.INR,
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                occurredAtEpochMs = epoch,
+                localDate = today.toString(),
+                accountId = "acc_1",
+                categoryId = DatabaseSeeder.CAT_FOOD_DINING,
+                sourceType = TransactionSourceType.SMS_AUTO,
+                confidenceLevel = ConfidenceLevel.LOW,
+                confidenceScore = 40,
+                verificationStatus = VerificationStatus.PENDING_CLARIFICATION,
+                dedupFingerprint = "fp_exp",
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        clarRepo.upsert(
+            PendingClarification(
+                id = "clar_1",
+                transactionId = "t_exp",
+                promptReason = ClarificationPromptReason.UNKNOWN_MERCHANT,
+                status = ClarificationStatus.OPEN,
+                createdAtEpochMs = epoch,
+            ),
+        )
+        subRepo.upsertSubscription(
+            Subscription(
+                id = "sub_1",
+                name = "Netflix",
+                amountMinor = 64_900L,
+                billingCycle = BillingCycle.MONTHLY,
+                status = SubscriptionStatus.ACTIVE,
+                startDateLocal = today.minusMonths(2).toString(),
+                nextDueDateLocal = today.plusDays(5).toString(),
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+
+        val vm = DashboardViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        try {
+            val state = withTimeout(5_000) { vm.uiState.first { it.activeAccountCount == 1 } }
+
+            assertThat(state.snapshot.summary.grossIncome.amountMinor).isEqualTo(1_000_000L)
+            assertThat(state.snapshot.summary.netExpenses.amountMinor).isEqualTo(250_000L)
+            assertThat(state.snapshot.summary.netCashFlow.amountMinor).isEqualTo(750_000L)
+            assertThat(state.snapshot.pendingClarificationsCount).isEqualTo(1)
+            assertThat(state.snapshot.subscriptionPortfolio.monthlyNormalizedTotal.amountMinor).isEqualTo(64_900L)
+            assertThat(state.recentTransactions).hasSize(2)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+}

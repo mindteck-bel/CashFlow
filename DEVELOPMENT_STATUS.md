@@ -19,8 +19,10 @@
 | **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` (`a63b933`) | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` (`d1888aa`) | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` (`57ed275`) | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 9** | Account Management | Completed & Tested | `dev` | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Phase 10** | Next Phase (Home Dashboard, Insights, Budgets & Financial Goals) | Not Started | `dev` | Pending |
+| **Phase 9** | Account Management | Completed & Tested | `dev` (`613c8b6`) | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 11** | Budgets and Financial Goals | Not Started | `dev` | Pending |
+| **Phase 12** | Encrypted Backup, Restore, and Export | Not Started | `dev` | Pending |
 
 ---
 
@@ -243,16 +245,35 @@
 
 ---
 
+## Phase 10 — Financial Dashboard and Insights
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Pure-Kotlin Deterministic Analytics Engine (`:core`):**
+  - `FinancialInsightsEngine`: strictly decimal-safe minor-unit `Long` and `BigDecimal` (`HALF_EVEN`) computations derived purely from stored records (zero speculation), supporting `MONTHLY`, `QUARTERLY`, and `YEARLY` period filters while strictly excluding internal transfers, ignored transactions, and tracked credit card bill settlements.
+  - Computes total income, total expenses, net savings, savings %, total credits/debits, category-wise spending with % share & period-over-period delta, highest spending categories, 6/12-month spending & savings trends, daily spending trends, trailing 7-day weekly summary, active subscription totals, upcoming recurring payments (next 30 days), month-over-month comparison, pending clarifications count, and factual deterministic local insights (`EXPENSES_EXCEED_INCOME`, `TOP_CATEGORY`, `CATEGORY_CHANGE`, `UNUSUALLY_HIGH_SPEND`, `SUBSCRIPTION_SUMMARY`, `UPCOMING_RECURRING`, `PENDING_CLARIFICATIONS`).
+  - Verified by `FinancialInsightsEngineTest` (1 comprehensive pure-JVM test suite covering all metrics, period filters, anti-double-counting, and insight generation).
+- **Native Jetpack Compose Canvas Charts (`:core-ui`):**
+  - `CashFlowCharts.kt`: zero third-party chart libraries; light/dark Material 3 semantic colors via `CashFlowTheme.semanticColors` with TalkBack accessible content descriptions (`IncomeVsExpenseBarChart`, `CategorySpendingDonutChart`, `MonthlySpendingTrendChart`, `SavingsTrendChart`, `SubscriptionBreakdownChart`).
+- **Material 3 Expressive Dashboard & Insights Screens (`:feature-dashboard`, `:feature-insights`):**
+  - `HomeDashboardScreen` & `DashboardViewModel` (Screen 6): hero net balance & savings card, pending clarifications alert banner, 7-day spend & monthly subscription KPI tiles, top spending categories donut chart, deterministic insights, upcoming recurring payments, quick navigation actions, and recent transactions.
+  - `FinancialInsightsScreen` & `InsightsViewModel` (Screen 20): Monthly/Quarterly/Yearly filter chips, summary KPIs, deterministic insight cards, and all 5 native Canvas charts.
+  - Verified by `DashboardFeatureTest` (1 Robolectric + seeded Room ViewModel test) and `InsightsFeatureTest` (1 Robolectric + seeded Room ViewModel test verifying period switching & transfer exclusion).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 81/81 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
+Result: **BUILD SUCCESSFUL — 84/84 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
@@ -271,11 +292,13 @@ Result: **BUILD SUCCESSFUL — 81/81 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
+| `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
+| `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **25 test suites** | **81** | **0** |
+| **Total** | **28 test suites** | **84** | **0** |
 
 ---
 

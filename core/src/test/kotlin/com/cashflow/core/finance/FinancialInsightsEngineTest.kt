@@ -1,0 +1,163 @@
+package com.cashflow.core.finance
+
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.BillingCycle
+import com.cashflow.core.model.CategoryKind
+import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.Subscription
+import com.cashflow.core.model.SubscriptionStatus
+import com.cashflow.core.model.TransactionCategory
+import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionSourceType
+import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.money.CurrencyCode
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+class FinancialInsightsEngineTest {
+
+    private val now = 1_764_500_000_000L
+
+    private fun cat(id: String, name: String) = TransactionCategory(
+        id = id,
+        name = name,
+        kind = CategoryKind.EXPENSE,
+        iconKey = "cat",
+        colorToken = "teal",
+        createdAtEpochMs = now,
+        updatedAtEpochMs = now,
+    )
+
+    private fun txn(
+        id: String,
+        date: String,
+        amountMinor: Long,
+        type: TransactionType,
+        direction: TransactionDirection,
+        accountId: String = "acc_bank",
+        categoryId: String? = "cat_food_dining",
+        excluded: Boolean = false,
+        counterpartyAccountId: String? = null,
+    ): FinancialTransaction {
+        val epoch = LocalDate.parse(date).atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        return FinancialTransaction(
+            id = id,
+            amountMinor = amountMinor,
+            currency = CurrencyCode.INR,
+            transactionType = type,
+            direction = direction,
+            occurredAtEpochMs = epoch,
+            localDate = date,
+            accountId = accountId,
+            counterpartyAccountId = counterpartyAccountId,
+            categoryId = categoryId,
+            sourceType = TransactionSourceType.SMS_AUTO,
+            confidenceLevel = ConfidenceLevel.HIGH,
+            confidenceScore = 95,
+            verificationStatus = VerificationStatus.AUTO_CATEGORIZED,
+            dedupFingerprint = "fp_$id",
+            isExcludedFromTotals = excluded,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+    }
+
+    @Test
+    fun computesMetricsPeriodFiltersExcludesTransfersAndGeneratesDeterministicInsights() {
+        val bank = Account("acc_bank", "HDFC", AccountType.SAVINGS, currency = CurrencyCode.INR, createdAtEpochMs = now, updatedAtEpochMs = now)
+        val card = Account("acc_cc", "HDFC CC", AccountType.CREDIT_CARD, currency = CurrencyCode.INR, trackCardPurchasesIndividually = true, createdAtEpochMs = now, updatedAtEpochMs = now)
+        val categories = listOf(
+            cat("cat_food_dining", "Food & Dining"),
+            cat("cat_shopping", "Shopping"),
+            cat("cat_rent_housing", "Rent"),
+        )
+        val txns = listOf(
+            // Prior 3 months baseline: ₹10,000/month Food
+            txn("p1", "2026-09-10", 1_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining"),
+            txn("p2", "2026-10-10", 1_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining"),
+            txn("p3", "2026-11-10", 1_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining"),
+
+            // Current month (2026-12): Income ₹20,000, Food ₹15,000 (+50% MoM), Shopping ₹10,000 -> total expenses ₹25,000 (> income!)
+            txn("c_inc", "2026-12-01", 2_000_000L, TransactionType.INCOME, TransactionDirection.CREDIT, categoryId = "cat_income_salary"),
+            txn("c_food", "2026-12-03", 1_500_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining"),
+            txn("c_shop", "2026-12-05", 1_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = "acc_cc", categoryId = "cat_shopping"),
+
+            // Excluded internal transfer & credit card settlement -> MUST NOT inflate income or expenses
+            txn("x_tr", "2026-12-04", 5_000_000L, TransactionType.INTERNAL_TRANSFER, TransactionDirection.DEBIT, excluded = true),
+            txn("x_cc", "2026-12-06", 1_000_000L, TransactionType.CREDIT_CARD_PAYMENT, TransactionDirection.DEBIT, counterpartyAccountId = "acc_cc", excluded = true),
+        )
+        val subs = listOf(
+            Subscription(
+                id = "sub_netflix",
+                name = "Netflix",
+                amountMinor = 64_900L,
+                billingCycle = BillingCycle.MONTHLY,
+                status = SubscriptionStatus.ACTIVE,
+                startDateLocal = "2026-01-01",
+                nextDueDateLocal = "2026-12-12",
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+            ),
+        )
+
+        val monthly = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(bank, card),
+            categories = categories,
+            subscriptions = subs,
+            pendingClarificationsCount = 2,
+            period = InsightsPeriod.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+
+        assertThat(monthly.summary.grossIncome.amountMinor).isEqualTo(2_000_000L)
+        assertThat(monthly.summary.netExpenses.amountMinor).isEqualTo(2_500_000L)
+        assertThat(monthly.summary.netCashFlow.amountMinor).isEqualTo(-500_000L)
+        assertThat(monthly.summary.excludedTransferVolume.amountMinor).isEqualTo(5_000_000L)
+        assertThat(monthly.summary.excludedCardSettlementVolume.amountMinor).isEqualTo(1_000_000L)
+        assertThat(monthly.highestSpendingCategories.first().categoryName).isEqualTo("Food & Dining")
+        assertThat(monthly.highestSpendingCategories.first().changePercent).isEqualTo(BigDecimal("50.00"))
+        assertThat(monthly.monthOverMonth.expenseChangePercent).isEqualTo(BigDecimal("150.00"))
+        assertThat(monthly.weeklySummary.totalExpenses.amountMinor).isEqualTo(2_500_000L)
+        assertThat(monthly.upcomingRecurringPayments).hasSize(1)
+        assertThat(monthly.pendingClarificationsCount).isEqualTo(2)
+
+        val insightKinds = monthly.insights.map { it.kind }
+        assertThat(insightKinds).containsAtLeast(
+            InsightKind.EXPENSES_EXCEED_INCOME,
+            InsightKind.TOP_CATEGORY,
+            InsightKind.CATEGORY_CHANGE,
+            InsightKind.UNUSUALLY_HIGH_SPEND,
+            InsightKind.SUBSCRIPTION_SUMMARY,
+            InsightKind.UPCOMING_RECURRING,
+            InsightKind.PENDING_CLARIFICATIONS,
+        )
+
+        // Quarterly (Q4 2026 = Oct + Nov + Dec) -> ₹10k + ₹10k + ₹25k = ₹45k
+        val quarterly = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(bank, card),
+            categories = categories,
+            period = InsightsPeriod.QUARTERLY,
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+        assertThat(quarterly.summary.netExpenses.amountMinor).isEqualTo(4_500_000L)
+
+        // Yearly (2026 = Sep + Oct + Nov + Dec) -> ₹55k, 12 monthly trend points
+        val yearly = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(bank, card),
+            categories = categories,
+            period = InsightsPeriod.YEARLY,
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+        assertThat(yearly.summary.netExpenses.amountMinor).isEqualTo(5_500_000L)
+        assertThat(yearly.monthlyTrends).hasSize(12)
+    }
+}
