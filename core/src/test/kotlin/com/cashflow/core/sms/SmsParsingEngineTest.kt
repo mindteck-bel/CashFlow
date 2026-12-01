@@ -184,11 +184,21 @@ class SmsParsingEngineTest {
         assertThat(otp.classificationOutcome).isEqualTo(SmsClassificationOutcome.OTP_IGNORED)
         assertThat(SmsPreFilter.isLikelyFinancialCandidate("VM-HDFCBK", "482910 is your OTP for Rs. 15,000")).isFalse()
 
-        // Promotional offer — MUST BE REJECTED
-        val promo = engine.parse(
+        // Loan advertisement offer — MUST BE REJECTED as LOAN_AD_IGNORED
+        val loanAd = engine.parse(
             RawSmsInput(
                 senderAddress = "AD-ICICIB-P",
                 body = "Congratulations! You are eligible for a pre-approved Personal Loan offer up to Rs. 10,00,000. Apply now! T&C apply.",
+                receivedAtEpochMs = now,
+            ),
+        ) as SmsParseOutcome.RejectedNonTransaction
+        assertThat(loanAd.classificationOutcome).isEqualTo(SmsClassificationOutcome.LOAN_AD_IGNORED)
+
+        // General promotional offer — MUST BE REJECTED as PROMO_IGNORED
+        val promo = engine.parse(
+            RawSmsInput(
+                senderAddress = "AD-HDFCBK-P",
+                body = "Exclusive festive offer! Get flat 10% cashback up to Rs. 1,500 on dining this weekend. T&C apply.",
                 receivedAtEpochMs = now,
             ),
         ) as SmsParseOutcome.RejectedNonTransaction

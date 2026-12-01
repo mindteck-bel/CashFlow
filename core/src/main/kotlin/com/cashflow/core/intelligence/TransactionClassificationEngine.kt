@@ -184,9 +184,11 @@ object TransactionClassificationEngine {
 
         if (categoryId == null) {
             categoryId = when {
-                resolvedType == TransactionType.EMI -> CAT_EMI_LOANS
+                resolvedType == TransactionType.EMI || resolvedType == TransactionType.LOAN_REPAYMENT -> CAT_EMI_LOANS
+                resolvedType == TransactionType.CREDIT_CARD_PAYMENT -> CAT_CC_SETTLEMENT
                 resolvedType == TransactionType.INVESTMENT -> CAT_INVESTMENTS
                 resolvedType == TransactionType.REFUND || resolvedType == TransactionType.REVERSAL -> CAT_REFUND_CASHBACK
+                resolvedType == TransactionType.LOAN_DISBURSEMENT -> CAT_OTHER_INCOME
                 resolvedType == TransactionType.INCOME && SmsSignalFlag.SALARY_HINT in candidate.signalFlags -> CAT_SALARY
                 resolvedType == TransactionType.INCOME -> CAT_OTHER_INCOME
                 else -> null

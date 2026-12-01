@@ -1,5 +1,7 @@
 package com.cashflow.core.sms
 
+import com.cashflow.core.model.SmsSourceChannel
+
 data class IncomingNotificationEvent(
     val packageName: String,
     val postTimeEpochMs: Long,
@@ -26,11 +28,15 @@ sealed interface NotificationFilterDecision {
 /**
  * Pure-Kotlin privacy-first notification gate and alert normalizer.
  *
+ * Routes every candidate through the exact same centralized [FinancialMessageClassifier]
+ * used by historical `READ_SMS` import — guaranteeing zero divergence between live notifications
+ * and inbox scans.
+ *
  * Guarantees:
  * - Self notifications, ongoing/foreground-service notifications, and group summaries are dropped immediately.
  * - Only explicitly allowlisted financial & SMS apps enabled by the user are inspected.
- * - Non-financial alerts, OTPs, promos, payment requests, and failed attempts are discarded in memory
- *   without ever being persisted or logged.
+ * - Non-financial alerts, OTPs, loan ads, promos, bill reminders, pre-debit notices, and failed
+ *   attempts are discarded in memory without ever being persisted or logged.
  */
 object NotificationAlertNormalizer {
 
@@ -104,18 +110,16 @@ object NotificationAlertNormalizer {
             return NotificationFilterDecision.Ignored("EMPTY_BODY")
         }
 
-        if (!SmsPreFilter.isLikelyFinancialCandidate(senderAddress, normalizedBody)) {
-            return NotificationFilterDecision.Ignored("NON_FINANCIAL_DISCARDED_IN_MEMORY")
+        val senderInfo = SmsSenderClassifier.classify(senderAddress, normalizedBody)
+        val classification = FinancialMessageClassifier.classifyNormalized(normalizedBody, senderInfo)
+        if (!classification.shouldCreateTransaction && !classification.shouldUpdateBalance) {
+            return NotificationFilterDecision.Ignored("CLASSIFIER_REJECTED_${classification.category.name}")
         }
 
-        val senderInfo = SmsSenderClassifier.classify(senderAddress, normalizedBody)
-        when (SmsPreFilter.evaluate(normalizedBody, senderInfo)) {
-            is PreFilterDecision.Reject -> {
-                return NotificationFilterDecision.Ignored("PREFILTER_REJECTED_IN_MEMORY")
-            }
-            is PreFilterDecision.BalanceOnly,
-            PreFilterDecision.ProceedToParse,
-            -> Unit
+        val sourceChannel = when (source.category) {
+            NotificationSourceCategory.SMS_APPS -> SmsSourceChannel.NOTIFICATION_SMS
+            NotificationSourceCategory.UPI_AND_WALLETS -> SmsSourceChannel.NOTIFICATION_UPI
+            NotificationSourceCategory.BANKS_AND_CARDS -> SmsSourceChannel.NOTIFICATION_BANK
         }
 
         return NotificationFilterDecision.Accepted(
@@ -124,6 +128,7 @@ object NotificationAlertNormalizer {
                 body = normalizedBody,
                 receivedAtEpochMs = event.postTimeEpochMs,
                 androidSmsId = null,
+                sourceChannel = sourceChannel,
             ),
             source = source,
         )

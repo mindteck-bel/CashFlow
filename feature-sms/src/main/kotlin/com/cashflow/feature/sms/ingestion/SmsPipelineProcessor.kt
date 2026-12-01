@@ -189,6 +189,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         redactedSnippet = null,
                         retentionState = SmsRetentionState.PURGED,
                         classificationOutcome = outcome.classificationOutcome,
+                        messageCategory = outcome.messageCategory,
+                        sourceChannel = input.sourceChannel,
                         createdAtEpochMs = now,
                     ),
                 )
@@ -220,6 +222,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         redactedSnippet = outcome.redactedSnippet,
                         retentionState = SmsRetentionState.REDACTED,
                         classificationOutcome = SmsClassificationOutcome.BALANCE_ONLY,
+                        messageCategory = outcome.messageCategory,
+                        sourceChannel = input.sourceChannel,
                         createdAtEpochMs = now,
                     ),
                 )
@@ -231,21 +235,25 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     now = now,
                     batchCache = batchCache,
                 )
-                recordBalanceSnapshot(
-                    account = account,
-                    reportedBalanceMinor = outcome.reportedBalanceMinor,
-                    sourceSmsId = smsId,
-                    recordedAtEpochMs = input.receivedAtEpochMs,
-                    now = now,
-                    batchCache = batchCache,
-                )
+                var snapshotRecorded = false
+                if (!outcome.isCreditLimitAlert) {
+                    recordBalanceSnapshot(
+                        account = account,
+                        reportedBalanceMinor = outcome.reportedBalanceMinor,
+                        sourceSmsId = smsId,
+                        recordedAtEpochMs = input.receivedAtEpochMs,
+                        now = now,
+                        batchCache = batchCache,
+                    )
+                    snapshotRecorded = true
+                }
                 smsAuditRepository.insertProcessingHistory(
                     SmsProcessingHistoryRecord(
                         id = UUID.randomUUID().toString(),
                         smsMessageId = smsId,
                         processingRunId = processingRunId,
                         triggerSource = triggerSource,
-                        parserRuleId = "IN_BALANCE_ALERT_V1",
+                        parserRuleId = if (outcome.isCreditLimitAlert) "IN_CREDIT_LIMIT_ALERT_V2" else "IN_BALANCE_ALERT_V2",
                         parserVersion = SmsParsingEngine.PARSER_VERSION,
                         status = SmsProcessingStatus.PARSED,
                         extractedTxnCount = 0,
@@ -253,7 +261,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         processedAtEpochMs = now,
                     ),
                 )
-                SmsIngestionResult(status = SmsProcessingStatus.PARSED, updatedBalanceSnapshot = true)
+                SmsIngestionResult(status = SmsProcessingStatus.PARSED, updatedBalanceSnapshot = snapshotRecorded)
             }
 
             is SmsParseOutcome.ParsedTransactions -> {
@@ -268,6 +276,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         redactedSnippet = outcome.redactedSnippet,
                         retentionState = SmsRetentionState.REDACTED,
                         classificationOutcome = SmsClassificationOutcome.TRANSACTION,
+                        messageCategory = outcome.messageCategory,
+                        sourceChannel = input.sourceChannel,
                         createdAtEpochMs = now,
                     ),
                 )
@@ -440,6 +450,12 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         linkedTransactionId = linkedTxnId,
                         dedupFingerprint = fingerprint,
                         isExcludedFromTotals = decision.isExcludedFromTotals,
+                        counterpartyName = candidate.counterpartyName ?: decision.merchantDisplayName,
+                        upiNarration = candidate.upiNarration,
+                        principalMinor = candidate.principalMinor,
+                        interestMinor = candidate.interestMinor,
+                        detectedAccountHint = candidate.detectedAccountHint,
+                        messageCategory = candidate.messageCategory,
                         createdAtEpochMs = now,
                         updatedAtEpochMs = now,
                     )

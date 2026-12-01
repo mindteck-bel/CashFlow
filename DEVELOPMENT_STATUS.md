@@ -663,10 +663,41 @@
 
 ---
 
+## Overhaul Phase 2 — Unified Indian Financial Classifier & Extraction Engine
+
+**Status:** Completed & Tested on `dev`
+
+- **Single Centralized Classifier & Extractor (`:core`):**
+  - Implemented `FinancialMessageClassifier` as the single deterministic classification authority shared by BOTH live `NotificationListenerService` capture (`NotificationAlertNormalizer`) and historical `READ_SMS` inbox import (`HistoricalSmsInboxScanner` -> `SmsParsingEngine`), removing duplicated rejection regexes from `SmsPreFilter`.
+  - Enforced strict rejection precedence before any settled transaction parsing:
+    1. `OTP_AUTH` (OTPs with monetary amounts, 3DS, HSP, SafeKey, approval/secret/login codes, "don't share", expiry windows, "use NNNN to approve", with guard so `"failed due to invalid MPIN"` stays `FAILED_DECLINED_PAYMENT`).
+    2. `FAILED_DECLINED_PAYMENT` (declined, insufficient funds/balance, bounced NACH, limit exceeded, future-reversal disclaimers `"if debited, will be reversed"`, while allowing genuine settled auto-reversals/refunds).
+    3. `LOAN_ADVERTISEMENT` (TRAI DLT `-P` senders + loan/EMI keywords, `"credited in 2 mins"`, `"disbursed in 5 mins"`, `"pre-approved loan"`, `"EMI starting at / of Rs X/mo"`, `"SmartEMI / convert to EMI"`, `"credit line up to"`, evaluated strictly BEFORE settled verbs).
+    4. `PROMOTIONAL_MARKETING` (all TRAI DLT `-P` promotional senders, cashback/voucher/card-upgrade/limit-increase/scratch-card/refer-and-earn promos).
+    5. `BILL_REMINDER` & `STATEMENT_IGNORED` (RBI 24-hour e-Mandate pre-debit notifications `"will be auto-debited"` / `"scheduled to be debited"`, credit card statements `"statement generated"` / `"Total Amount Due"`, bill due reminders, UPI collect requests — with settled CC payment confirmation guard).
+    6. `MANDATE_OR_INFO_NOTICE` (UPI/e-Mandate created/paused/revoked, monthly spend summaries/digests, card dispatch, KYC, credit limit revisions).
+    7. `BALANCE_ALERT` (bank balance-only and credit-card available-limit-only alerts — never fabricating transactions).
+    8. Non-financial messages that merely contain a monetary amount (order shipment, delivery, ticket fare, chat) are strictly rejected as `UNPARSED`.
+  - Implemented `FinancialMessageExtractor` and upgraded `SmsAmountAndDateExtractor` + `SmsSenderClassifier`:
+    - Preserves TRAI DLT category tags (`-T`, `-S`, `-P`, `-G`), emits `canonicalInstitutionKey`, and recognizes major Indian NBFC/digital lenders.
+    - Multi-amount disambiguation separating primary transaction amount from bank `Avl Bal`, credit card `Avl Lmt` (`availableCreditLimitMinor` — never polluting bank balance snapshots), `Total Due` / `Min Due`, secondary fees/GST/cashback, and loan EMI `principalMinor` / `interestMinor`.
+    - Subject vs beneficiary account mask separation (owner's account vs `to beneficiary A/c XX9988`, regardless of order, and never promoting a beneficiary-only mask to the owner's account).
+    - Credit card purchase vs repayment classification (handling both bank-debit leg and card-credit receipt leg as `CREDIT_CARD_PAYMENT`, never `INCOME`), loan disbursement (`LOAN_DISBURSEMENT`), loan EMI/prepayment (`EMI` / `LOAN_REPAYMENT`), refunds/reversals, and UPI narration/remarks extraction (`Remarks:`, quoted notes, NPCI slash trailing remarks).
+- **Pipeline & Channel Propagation (`:core`, `:feature-sms`):**
+  - Propagated `SmsSourceChannel` (`SMS_INBOX`, `NOTIFICATION_SMS`, `NOTIFICATION_UPI`, `NOTIFICATION_BANK`) through `NotificationAlertNormalizer`, `RawSmsInput`, `SealedSmsPayload`, `CashFlowNotificationListenerService`, and `DefaultSmsPipelineProcessor`.
+  - Persisted `messageCategory`, `sourceChannel`, `counterpartyName`, `upiNarration`, `principalMinor`, `interestMinor`, and `detectedAccountHint` into Room entities and bumped `SmsParsingEngine.PARSER_VERSION = 2`.
+- **Tests Run & Remaining Phases:**
+  - Added `FinancialMessageClassifierCorpusTest` (13 test groups covering OTPs/3DS/HSP, failed/declined, loan ads, promos/DLT `-P`, RBI pre-debit notices, statements/bill reminders, mandate notices, non-financial amounts, balance/limit alerts, multi-amount disambiguation, subject vs beneficiary masks, CC purchase vs both repayment legs, loan disbursement/EMI/refunds/reversals, UPI remarks, missing-info edge cases, and live-notification vs historical-SMS parity) and updated `SmsParsingEngineTest`.
+  - Verified **191/191 tests passing across 52 suites** with 0 Kotlin compiler warnings.
+  - **Remaining Overhaul Phases:** Phase 3 (Account Deduplication, Confirmation & Loan/CC Modeling), Phase 4 (Counterparty, Contacts & Narration/Notes), Phase 5 (Transaction/Account Editing & SMS Data Purge), Phase 6 (Dashboard/Analytics/Insights & UI/UX Polish), Phase 7 (End-to-End Integration & Release Verification).
+  - **Known Limitations:** Credit card `availableCreditLimitMinor` is now extracted cleanly without polluting bank `lastReportedBalanceMinor`, while updating credit card limit/outstanding balances and preventing silent auto-creation of unconfirmed accounts land in Phase 3; optional local Contacts matching and manual note editing land in Phases 4–5.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 178/178 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 191/191 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -690,6 +721,7 @@ Result: **BUILD SUCCESSFUL — 178/178 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.sms.FinancialMessageClassifierCorpusTest` | 13 | 0 |
 | `:core` | `com.cashflow.core.sms.NotificationAccessAndFilterTest` | 10 | 0 |
 | `:core` | `com.cashflow.core.sms.ReadSmsAndHistoricalRangeTest` | 4 | 0 |
 | `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
@@ -721,13 +753,13 @@ Result: **BUILD SUCCESSFUL — 178/178 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **51 test suites** | **178** | **0** |
+| **Total** | **52 test suites** | **191** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 172 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 191 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

@@ -134,6 +134,7 @@ class CashFlowNotificationListenerService : NotificationListenerService() {
                 body = raw.body,
                 receivedAtEpochMs = raw.receivedAtEpochMs,
                 androidSmsId = null,
+                sourceChannelName = raw.sourceChannel.name,
             ),
         )
         val sealedResult = try {

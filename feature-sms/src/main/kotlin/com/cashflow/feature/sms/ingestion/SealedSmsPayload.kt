@@ -1,5 +1,6 @@
 package com.cashflow.feature.sms.ingestion
 
+import com.cashflow.core.model.SmsSourceChannel
 import com.cashflow.core.sms.RawSmsInput
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -17,6 +18,7 @@ data class SealedSmsPayload(
     val body: String,
     val receivedAtEpochMs: Long,
     val androidSmsId: Long? = null,
+    val sourceChannelName: String = SmsSourceChannel.SMS_INBOX.name,
 ) {
     override fun toString(): String =
         "SealedSmsPayload(receivedAtEpochMs=$receivedAtEpochMs, body=[REDACTED])"
@@ -26,6 +28,8 @@ data class SealedSmsPayload(
         body = body,
         receivedAtEpochMs = receivedAtEpochMs,
         androidSmsId = androidSmsId,
+        sourceChannel = runCatching { SmsSourceChannel.valueOf(sourceChannelName) }
+            .getOrDefault(SmsSourceChannel.SMS_INBOX),
     )
 
     companion object {
