@@ -5,10 +5,12 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.cashflow.core.model.FinancialMessageCategory
 import com.cashflow.core.model.SmsClassificationOutcome
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
+import com.cashflow.core.model.SmsSourceChannel
 
 /**
  * Minimal redacted SMS retention table.
@@ -55,6 +57,10 @@ data class SmsMessageEntity(
     val classificationOutcome: SmsClassificationOutcome,
     @ColumnInfo(name = "created_at_epoch_ms")
     val createdAtEpochMs: Long,
+    @ColumnInfo(name = "message_category")
+    val messageCategory: FinancialMessageCategory? = null,
+    @ColumnInfo(name = "source_channel", defaultValue = "SMS_INBOX")
+    val sourceChannel: SmsSourceChannel = SmsSourceChannel.SMS_INBOX,
 )
 
 @Entity(

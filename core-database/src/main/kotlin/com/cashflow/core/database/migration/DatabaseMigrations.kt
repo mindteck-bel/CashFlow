@@ -559,5 +559,70 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * Non-destructive Schema v2 -> v3 migration.
+     * Preserves all existing financial, security, and audit data while adding:
+     * - Account ownership/confirmation metadata, canonical institution key, credit card limit/outstanding
+     *   separation, and loan liability fields on `accounts`
+     * - Counterparty, matched contact, UPI narration, user note, loan principal/interest split,
+     *   detected account hint, and classifier message category columns on `transactions`
+     * - Classifier message category and source channel columns on `sms_messages`
+     * - `ignored_account_references` table for accounts explicitly marked as not belonging to the user
+     */
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 1. accounts extensions
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `ownership_status` TEXT NOT NULL DEFAULT 'CONFIRMED'")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `is_auto_created` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `canonical_institution_key` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `available_credit_limit_minor` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `credit_card_outstanding_minor` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `loan_original_principal_minor` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `loan_interest_rate_bps` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `loan_emi_amount_minor` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `loan_emi_day` INTEGER")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_accounts_canonical_inst_mask` ON `accounts` (`canonical_institution_key`, `masked_number`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_accounts_ownership_status` ON `accounts` (`ownership_status`)",
+            )
+
+            // 2. transactions extensions
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `counterparty_name` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `matched_contact_name` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `upi_narration` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `user_note` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `principal_minor` INTEGER")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `interest_minor` INTEGER")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `detected_account_hint` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `message_category` TEXT")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_source_type` ON `transactions` (`source_type`)",
+            )
+
+            // 3. sms_messages extensions
+            db.execSQL("ALTER TABLE `sms_messages` ADD COLUMN `message_category` TEXT")
+            db.execSQL("ALTER TABLE `sms_messages` ADD COLUMN `source_channel` TEXT NOT NULL DEFAULT 'SMS_INBOX'")
+
+            // 4. ignored_account_references
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `ignored_account_references` (
+                    `id` TEXT NOT NULL,
+                    `canonical_institution_key` TEXT,
+                    `masked_number` TEXT,
+                    `account_type` TEXT NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_ignored_account_refs_inst_mask_type` ON `ignored_account_references` (`canonical_institution_key`, `masked_number`, `account_type`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

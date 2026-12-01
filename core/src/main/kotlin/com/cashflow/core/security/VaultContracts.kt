@@ -118,6 +118,7 @@ enum class SecurityEventType {
     ROOT_WARNING,
     SIGNATURE_WARNING,
     DATA_WIPED,
+    SMS_IMPORTED_DATA_DELETED,
 }
 
 enum class SecurityEventSeverity {

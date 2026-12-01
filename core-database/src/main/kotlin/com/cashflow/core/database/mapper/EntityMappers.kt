@@ -5,6 +5,7 @@ import com.cashflow.core.database.entity.BackupMetadataEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
@@ -22,6 +23,7 @@ import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
@@ -109,6 +111,15 @@ internal object EntityMappers {
         isArchived = isArchived,
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs,
+        ownershipStatus = ownershipStatus,
+        isAutoCreated = isAutoCreated,
+        canonicalInstitutionKey = canonicalInstitutionKey,
+        availableCreditLimitMinor = availableCreditLimitMinor,
+        creditCardOutstandingMinor = creditCardOutstandingMinor,
+        loanOriginalPrincipalMinor = loanOriginalPrincipalMinor,
+        loanInterestRateBps = loanInterestRateBps,
+        loanEmiAmountMinor = loanEmiAmountMinor,
+        loanEmiDay = loanEmiDay,
     )
 
     fun Account.toEntity(): AccountEntity = AccountEntity(
@@ -129,6 +140,31 @@ internal object EntityMappers {
         isArchived = isArchived,
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs,
+        ownershipStatus = ownershipStatus,
+        isAutoCreated = isAutoCreated,
+        canonicalInstitutionKey = canonicalInstitutionKey,
+        availableCreditLimitMinor = availableCreditLimitMinor,
+        creditCardOutstandingMinor = creditCardOutstandingMinor,
+        loanOriginalPrincipalMinor = loanOriginalPrincipalMinor,
+        loanInterestRateBps = loanInterestRateBps,
+        loanEmiAmountMinor = loanEmiAmountMinor,
+        loanEmiDay = loanEmiDay,
+    )
+
+    fun IgnoredAccountReferenceEntity.toDomain(): IgnoredAccountReference = IgnoredAccountReference(
+        id = id,
+        canonicalInstitutionKey = canonicalInstitutionKey,
+        maskedNumber = maskedNumber,
+        accountType = accountType,
+        createdAtEpochMs = createdAtEpochMs,
+    )
+
+    fun IgnoredAccountReference.toEntity(): IgnoredAccountReferenceEntity = IgnoredAccountReferenceEntity(
+        id = id,
+        canonicalInstitutionKey = canonicalInstitutionKey,
+        maskedNumber = maskedNumber,
+        accountType = accountType,
+        createdAtEpochMs = createdAtEpochMs,
     )
 
     fun TransactionCategoryEntity.toDomain(): TransactionCategory = TransactionCategory(
@@ -255,6 +291,8 @@ internal object EntityMappers {
         retentionState = retentionState,
         classificationOutcome = classificationOutcome,
         createdAtEpochMs = createdAtEpochMs,
+        messageCategory = messageCategory,
+        sourceChannel = sourceChannel,
     )
 
     fun SmsMessageRecord.toEntity(): SmsMessageEntity = SmsMessageEntity(
@@ -269,6 +307,8 @@ internal object EntityMappers {
         retentionState = retentionState,
         classificationOutcome = classificationOutcome,
         createdAtEpochMs = createdAtEpochMs,
+        messageCategory = messageCategory,
+        sourceChannel = sourceChannel,
     )
 
     fun SmsProcessingHistoryEntity.toDomain(): SmsProcessingHistoryRecord = SmsProcessingHistoryRecord(
@@ -327,6 +367,14 @@ internal object EntityMappers {
         isExcludedFromTotals = isExcludedFromTotals,
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs,
+        counterpartyName = counterpartyName,
+        matchedContactName = matchedContactName,
+        upiNarration = upiNarration,
+        userNote = userNote,
+        principalMinor = principalMinor,
+        interestMinor = interestMinor,
+        detectedAccountHint = detectedAccountHint,
+        messageCategory = messageCategory,
     )
 
     fun FinancialTransaction.toEntity(): TransactionEntity = TransactionEntity(
@@ -357,6 +405,14 @@ internal object EntityMappers {
         isExcludedFromTotals = isExcludedFromTotals,
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs,
+        counterpartyName = counterpartyName,
+        matchedContactName = matchedContactName,
+        upiNarration = upiNarration,
+        userNote = userNote,
+        principalMinor = principalMinor,
+        interestMinor = interestMinor,
+        detectedAccountHint = detectedAccountHint,
+        messageCategory = messageCategory,
     )
 
     fun PendingClarificationEntity.toDomain(): PendingClarification = PendingClarification(

@@ -10,6 +10,7 @@ import com.cashflow.core.database.dao.BackupSnapshotDao
 import com.cashflow.core.database.dao.BalanceSnapshotDao
 import com.cashflow.core.database.dao.BudgetDao
 import com.cashflow.core.database.dao.FinancialGoalDao
+import com.cashflow.core.database.dao.IgnoredAccountReferenceDao
 import com.cashflow.core.database.dao.MerchantAliasDao
 import com.cashflow.core.database.dao.MerchantDao
 import com.cashflow.core.database.dao.MerchantRuleDao
@@ -28,6 +29,7 @@ import com.cashflow.core.database.entity.BackupMetadataEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
@@ -47,6 +49,7 @@ import com.cashflow.core.database.entity.VaultMetadataEntity
         VaultMetadataEntity::class,
         UserSecurityEntity::class,
         AccountEntity::class,
+        IgnoredAccountReferenceEntity::class,
         TransactionCategoryEntity::class,
         MerchantEntity::class,
         MerchantAliasEntity::class,
@@ -71,6 +74,7 @@ abstract class CashFlowDatabase : RoomDatabase() {
     abstract fun vaultMetadataDao(): VaultMetadataDao
     abstract fun userSecurityDao(): UserSecurityDao
     abstract fun accountDao(): AccountDao
+    abstract fun ignoredAccountReferenceDao(): IgnoredAccountReferenceDao
     abstract fun transactionCategoryDao(): TransactionCategoryDao
     abstract fun merchantDao(): MerchantDao
     abstract fun merchantAliasDao(): MerchantAliasDao
@@ -90,6 +94,6 @@ abstract class CashFlowDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "cashflow_vault.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
     }
 }

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshotSource
 import com.cashflow.core.money.CurrencyCode
@@ -18,6 +19,11 @@ import com.cashflow.core.money.CurrencyCode
             name = "index_accounts_institution_masked_type",
         ),
         Index(value = ["is_archived"], name = "index_accounts_is_archived"),
+        Index(
+            value = ["canonical_institution_key", "masked_number"],
+            name = "index_accounts_canonical_inst_mask",
+        ),
+        Index(value = ["ownership_status"], name = "index_accounts_ownership_status"),
     ],
 )
 data class AccountEntity(
@@ -56,6 +62,48 @@ data class AccountEntity(
     val createdAtEpochMs: Long,
     @ColumnInfo(name = "updated_at_epoch_ms")
     val updatedAtEpochMs: Long,
+    @ColumnInfo(name = "ownership_status", defaultValue = "CONFIRMED")
+    val ownershipStatus: AccountOwnershipStatus = AccountOwnershipStatus.CONFIRMED,
+    @ColumnInfo(name = "is_auto_created", defaultValue = "0")
+    val isAutoCreated: Boolean = false,
+    @ColumnInfo(name = "canonical_institution_key")
+    val canonicalInstitutionKey: String? = null,
+    @ColumnInfo(name = "available_credit_limit_minor")
+    val availableCreditLimitMinor: Long? = null,
+    @ColumnInfo(name = "credit_card_outstanding_minor")
+    val creditCardOutstandingMinor: Long? = null,
+    @ColumnInfo(name = "loan_original_principal_minor")
+    val loanOriginalPrincipalMinor: Long? = null,
+    @ColumnInfo(name = "loan_interest_rate_bps")
+    val loanInterestRateBps: Int? = null,
+    @ColumnInfo(name = "loan_emi_amount_minor")
+    val loanEmiAmountMinor: Long? = null,
+    @ColumnInfo(name = "loan_emi_day")
+    val loanEmiDay: Int? = null,
+)
+
+@Entity(
+    tableName = "ignored_account_references",
+    indices = [
+        Index(
+            value = ["canonical_institution_key", "masked_number", "account_type"],
+            unique = true,
+            name = "index_ignored_account_refs_inst_mask_type",
+        ),
+    ],
+)
+data class IgnoredAccountReferenceEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "canonical_institution_key")
+    val canonicalInstitutionKey: String? = null,
+    @ColumnInfo(name = "masked_number")
+    val maskedNumber: String? = null,
+    @ColumnInfo(name = "account_type")
+    val accountType: AccountType,
+    @ColumnInfo(name = "created_at_epoch_ms")
+    val createdAtEpochMs: Long,
 )
 
 @Entity(

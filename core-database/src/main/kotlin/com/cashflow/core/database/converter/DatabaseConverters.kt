@@ -1,6 +1,7 @@
 package com.cashflow.core.database.converter
 
 import androidx.room.TypeConverter
+import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BackupOperationType
 import com.cashflow.core.model.BackupVerificationStatus
@@ -13,6 +14,7 @@ import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialMessageCategory
 import com.cashflow.core.model.MerchantAliasMatchType
 import com.cashflow.core.model.MerchantAliasSource
 import com.cashflow.core.model.MerchantRuleMatchField
@@ -22,6 +24,7 @@ import com.cashflow.core.model.SmsClassificationOutcome
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
+import com.cashflow.core.model.SmsSourceChannel
 import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
@@ -240,4 +243,25 @@ class DatabaseConverters {
     @TypeConverter
     fun toBackupVerificationStatus(name: String?): BackupVerificationStatus? =
         name?.let { enumValueOf<BackupVerificationStatus>(it) }
+
+    @TypeConverter
+    fun fromAccountOwnershipStatus(value: AccountOwnershipStatus?): String? = value?.name
+
+    @TypeConverter
+    fun toAccountOwnershipStatus(name: String?): AccountOwnershipStatus? =
+        name?.let { enumValueOf<AccountOwnershipStatus>(it) }
+
+    @TypeConverter
+    fun fromFinancialMessageCategory(value: FinancialMessageCategory?): String? = value?.name
+
+    @TypeConverter
+    fun toFinancialMessageCategory(name: String?): FinancialMessageCategory? =
+        name?.let { enumValueOf<FinancialMessageCategory>(it) }
+
+    @TypeConverter
+    fun fromSmsSourceChannel(value: SmsSourceChannel?): String? = value?.name
+
+    @TypeConverter
+    fun toSmsSourceChannel(name: String?): SmsSourceChannel? =
+        name?.let { enumValueOf<SmsSourceChannel>(it) }
 }

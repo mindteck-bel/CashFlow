@@ -431,7 +431,10 @@ class AddEditTransactionViewModel @Inject constructor(
 
 internal fun preferredCategoryKindFor(type: TransactionType): CategoryKind = when (type) {
     TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> CategoryKind.INCOME
-    TransactionType.INTERNAL_TRANSFER, TransactionType.CREDIT_CARD_PAYMENT -> CategoryKind.TRANSFER
+    TransactionType.INTERNAL_TRANSFER,
+    TransactionType.CREDIT_CARD_PAYMENT,
+    TransactionType.LOAN_DISBURSEMENT,
+    -> CategoryKind.TRANSFER
     else -> CategoryKind.EXPENSE
 }
 

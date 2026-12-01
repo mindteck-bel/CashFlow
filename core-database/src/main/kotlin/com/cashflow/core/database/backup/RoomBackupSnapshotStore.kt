@@ -49,6 +49,7 @@ class RoomBackupSnapshotStore(
                 } else {
                     emptyList()
                 },
+                ignoredAccountReferences = dao.getAllIgnoredAccountReferences().map { it.toDomain() },
             )
         }
     }
@@ -93,6 +94,7 @@ class RoomBackupSnapshotStore(
             }
             if (snapshot.transactions.isNotEmpty()) {
                 val validSmsIds = snapshot.smsMessages.mapTo(hashSetOf()) { it.id }
+                val validTxnIds = snapshot.transactions.mapTo(hashSetOf()) { it.id }
                 // Insert transactions first with null linkedTransactionId, then restore self-FK links
                 val sanitized = snapshot.transactions.map { txn ->
                     txn.copy(
@@ -103,7 +105,7 @@ class RoomBackupSnapshotStore(
                 dao.insertTransactions(sanitized)
                 for (txn in snapshot.transactions) {
                     val linked = txn.linkedTransactionId
-                    if (!linked.isNullOrBlank()) {
+                    if (!linked.isNullOrBlank() && linked in validTxnIds) {
                         dao.restoreTransactionLink(txn.id, linked)
                     }
                 }
@@ -124,6 +126,9 @@ class RoomBackupSnapshotStore(
                         snap.copy(sourceSmsId = snap.sourceSmsId?.takeIf { it in validSmsIds }).toEntity()
                     },
                 )
+            }
+            if (snapshot.ignoredAccountReferences.isNotEmpty()) {
+                dao.insertIgnoredAccountReferences(snapshot.ignoredAccountReferences.map { it.toEntity() })
             }
         }
     }
@@ -152,5 +157,6 @@ class RoomBackupSnapshotStore(
         dao.clearCategoryParents()
         dao.deleteAllCategories()
         dao.deleteAllAccounts()
+        dao.deleteAllIgnoredAccountReferences()
     }
 }

@@ -140,17 +140,29 @@ object FinancialSummaryCalculator {
                     }
                 }
 
-                TransactionType.EMI -> {
+                TransactionType.EMI,
+                TransactionType.LOAN_REPAYMENT,
+                -> {
                     if (txn.direction == TransactionDirection.DEBIT) {
-                        grossExpensesMinor = Math.addExact(grossExpensesMinor, txn.amountMinor)
+                        val interestExpense = txn.interestMinor
+                        val expensePortion = if (txn.principalMinor != null || interestExpense != null) {
+                            interestExpense ?: 0L
+                        } else {
+                            txn.amountMinor
+                        }
+                        if (expensePortion > 0L) {
+                            grossExpensesMinor = Math.addExact(grossExpensesMinor, expensePortion)
+                            accumulateCategory(categoryTotalsMinor, txn.categoryId, expensePortion)
+                        }
                         emiOutflowMinor = Math.addExact(emiOutflowMinor, txn.amountMinor)
-                        accumulateCategory(categoryTotalsMinor, txn.categoryId, txn.amountMinor)
                     } else {
                         refundsAndReversalsMinor = Math.addExact(refundsAndReversalsMinor, txn.amountMinor)
                         emiOutflowMinor = Math.subtractExact(emiOutflowMinor, txn.amountMinor)
                         accumulateCategory(categoryTotalsMinor, txn.categoryId, Math.negateExact(txn.amountMinor))
                     }
                 }
+
+                TransactionType.LOAN_DISBURSEMENT -> Unit // Liability inflow, never income
 
                 TransactionType.REFUND,
                 TransactionType.REVERSAL,

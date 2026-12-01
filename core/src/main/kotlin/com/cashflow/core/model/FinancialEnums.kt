@@ -4,13 +4,56 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class AccountType {
+    BANK,
     SAVINGS,
     SALARY,
     CREDIT_CARD,
+    LOAN,
     CASH,
     UPI_LINKED,
     WALLET,
     CUSTOM,
+    ;
+
+    val isBankAccount: Boolean
+        get() = this == BANK || this == SAVINGS || this == SALARY || this == UPI_LINKED
+
+    val isLiability: Boolean
+        get() = this == CREDIT_CARD || this == LOAN
+}
+
+@Serializable
+enum class AccountOwnershipStatus {
+    CONFIRMED,
+    PENDING_CONFIRMATION,
+    UNASSIGNED_SYSTEM,
+}
+
+@Serializable
+enum class FinancialMessageCategory {
+    OTP_AUTH,
+    FAILED_DECLINED_PAYMENT,
+    LOAN_ADVERTISEMENT,
+    PROMOTIONAL_MARKETING,
+    BILL_REMINDER,
+    MANDATE_OR_INFO_NOTICE,
+    BALANCE_ALERT,
+    CREDIT_CARD_PURCHASE,
+    CREDIT_CARD_REPAYMENT,
+    LOAN_DISBURSEMENT,
+    LOAN_REPAYMENT_EMI,
+    REFUND_REVERSAL,
+    OWN_ACCOUNT_TRANSFER,
+    TRANSACTION_ALERT,
+    NON_FINANCIAL_INFO,
+}
+
+@Serializable
+enum class SmsSourceChannel {
+    SMS_INBOX,
+    NOTIFICATION_SMS,
+    NOTIFICATION_UPI,
+    NOTIFICATION_BANK,
 }
 
 @Serializable
@@ -62,6 +105,10 @@ enum class SmsClassificationOutcome {
     BALANCE_ONLY,
     OTP_IGNORED,
     PROMO_IGNORED,
+    BILL_REMINDER_IGNORED,
+    LOAN_AD_IGNORED,
+    STATEMENT_IGNORED,
+    MANDATE_NOTICE_IGNORED,
     FAILED_TXN,
     UNPARSED,
 }
@@ -92,6 +139,8 @@ enum class TransactionType {
     REVERSAL,
     CREDIT_CARD_PAYMENT,
     EMI,
+    LOAN_DISBURSEMENT,
+    LOAN_REPAYMENT,
     INVESTMENT,
     OTHER,
 }
@@ -132,6 +181,9 @@ enum class ClarificationPromptReason {
     AMBIGUOUS_TRANSFER,
     POSSIBLE_DUPLICATE,
     MISSING_ACCOUNT,
+    CONFIRM_ACCOUNT_OWNERSHIP,
+    CONFIRM_LOAN_OR_EMI,
+    CONFIRM_CC_REPAYMENT,
 }
 
 @Serializable

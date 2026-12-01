@@ -38,6 +38,7 @@
 | **Post-RC Update 2** | Zero-SMS Privacy-First `NotificationListenerService` Migration | Completed & Tested | `dev` | 157/157 tests passing across 47 suites; R8 APK verified zero `RECEIVE_SMS`/`READ_SMS`/`INTERNET` via `aapt2` |
 | **Post-RC Update 3** | Real-Device UI/UX Polish, Budget & Goal CRUD, Card Cleanup & INR Formatting | Completed & Tested | `dev` | 159/159 tests passing across 47 suites; 0 Kotlin warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Post-RC Update 4** | On-Demand Historical SMS Inbox Import (`READ_SMS`) Alongside Live Notification Access | Completed & Tested | `dev` | 172/172 tests passing across 50 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Overhaul Phase 1** | Schema v3, Non-Destructive `MIGRATION_2_3`, Domain Extensions & v2/v3 `.cfbk` Backup Compatibility | Completed & Tested | `dev` | 178/178 tests passing across 51 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -640,10 +641,32 @@
 
 ---
 
+## Overhaul Phase 1 — Schema v3, Non-Destructive `MIGRATION_2_3` & v2/v3 Backup Compatibility
+
+**Status:** Completed & Tested on `dev`
+
+- **Room Schema v3 & Non-Destructive Migration (`:core-database`):**
+  - Exported `core-database/schemas/com.cashflow.core.database.CashFlowDatabase/3.json` alongside preserved `1.json` and `2.json` and bumped `CashFlowDatabase.SCHEMA_VERSION = 3`.
+  - Implemented explicit non-destructive `DatabaseMigrations.MIGRATION_2_3` preserving all existing v2 user accounts, transactions, SMS audit records, balance snapshots, budgets, goals, and hash-chained `security_events`.
+  - Added `ignored_account_references` table (`IgnoredAccountReferenceEntity`, `IgnoredAccountReferenceDao`, `RoomIgnoredAccountReferenceRepository`) with unique `(canonical_institution_key, masked_number, account_type)` index.
+  - Added 3 default loan categories (`CAT_LOAN_INTEREST`, `CAT_LOAN_PRINCIPAL`, `CAT_LOAN_DISBURSEMENT`) in `DatabaseSeeder` with defensive FK-safe alias seeding.
+- **Domain Model & Enum Extensions (`:core`):**
+  - Extended `AccountType` with `BANK` and `LOAN` (`isBankAccount`, `isLiability`), added `AccountOwnershipStatus`, `FinancialMessageCategory`, and `SmsSourceChannel`, and extended `TransactionType` (`LOAN_DISBURSEMENT`, `LOAN_REPAYMENT`), `SmsClassificationOutcome`, `ClarificationPromptReason`, and `SecurityEventType` (`SMS_IMPORTED_DATA_DELETED`).
+  - Extended `Account` (ownership/auto-created status, `canonicalInstitutionKey`, credit card `availableCreditLimitMinor` / `creditCardOutstandingMinor`, loan principal/rate/EMI fields), `FinancialTransaction` (counterparty, matched contact, UPI narration, user note, principal/interest split, detected account hint, `messageCategory`), and `SmsMessageRecord` (`messageCategory`, `sourceChannel`) with backward-compatible defaults.
+- **Backward-Compatible `.cfbk` Backup & Restore (`:core`, `:core-security`, `:core-database`):**
+  - Updated `CashFlowBackupSnapshot` (`schemaVersion = 3`, `ignoredAccountReferences`), `RoomBackupSnapshotStore`, and `EncryptedBackupEngine` (`MAX_SUPPORTED_SCHEMA_VERSION = 3`, `ignoreUnknownKeys = true`) while preserving exact 14-key v2 manifest verification for legacy v2 `.cfbk` archives.
+- **Tests Run & Remaining Phases:**
+  - Added `DatabaseMigration2To3Test` (2 tests: realistic v2->v3 data/schema validation + full 1->2->3 chain) and expanded `BackupAndExportSecurityTest` (+2 tests: full v3 round-trip + authentic stripped legacy v2 `.cfbk` restore into v3 DB).
+  - Verified **178/178 tests passing across 51 suites** with 0 Kotlin warnings.
+  - **Remaining Overhaul Phases:** Phase 2 (Unified Indian Financial Classifier & Extraction Engine), Phase 3 (Account Deduplication, Confirmation & Loan/CC Modeling), Phase 4 (Counterparty, Contacts & Narration/Notes), Phase 5 (Transaction/Account Editing & SMS Data Purge), Phase 6 (Dashboard/Analytics/Insights & UI/UX Polish), Phase 7 (End-to-End Integration & Release Verification).
+  - **Known Limitations:** New Phase 1 columns and `ignored_account_references` are persisted and backed up, while classifier population, account confirmation UI, and SMS-imported data deletion workflows land in Phases 2–5.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 174/174 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 178/178 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -673,6 +696,7 @@ Result: **BUILD SUCCESSFUL — 174/174 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core` | `com.cashflow.core.time.CashFlowDateFormatterTest` | 5 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
+| `:core-database` | `com.cashflow.core.database.DatabaseMigration2To3Test` | 2 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
 | `:core-database` | `com.cashflow.core.database.SecurityEventAuditPersistenceTest` | 1 | 0 |
 | `:core-design-system` | `com.cashflow.core.designsystem.DesignSystemAccessibilityAndTokensTest` | 3 | 0 |
@@ -685,7 +709,7 @@ Result: **BUILD SUCCESSFUL — 174/174 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core-ui` | `com.cashflow.core.ui.ChartAndUiFormattingTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
 | `:feature-authentication` | `com.cashflow.feature.authentication.AuthenticationViewModelsTest` | 3 | 0 |
-| `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 4 | 0 |
+| `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 6 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 3 | 0 |
@@ -697,7 +721,7 @@ Result: **BUILD SUCCESSFUL — 174/174 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **50 test suites** | **174** | **0** |
+| **Total** | **51 test suites** | **178** | **0** |
 
 ---
 

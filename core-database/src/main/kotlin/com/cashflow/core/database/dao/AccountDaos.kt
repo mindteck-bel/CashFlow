@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import com.cashflow.core.database.entity.AccountEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
+import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.model.AccountType
 import kotlinx.coroutines.flow.Flow
 
@@ -113,4 +114,35 @@ interface BalanceSnapshotDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: BalanceSnapshotEntity)
+}
+
+@Dao
+interface IgnoredAccountReferenceDao {
+    @Query("SELECT * FROM ignored_account_references ORDER BY created_at_epoch_ms DESC")
+    fun observeAll(): Flow<List<IgnoredAccountReferenceEntity>>
+
+    @Query("SELECT * FROM ignored_account_references ORDER BY created_at_epoch_ms DESC")
+    suspend fun getAll(): List<IgnoredAccountReferenceEntity>
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM ignored_account_references
+            WHERE ((canonical_institution_key IS NULL AND :canonicalInstitutionKey IS NULL) OR canonical_institution_key = :canonicalInstitutionKey)
+              AND ((masked_number IS NULL AND :maskedNumber IS NULL) OR masked_number = :maskedNumber)
+              AND account_type = :accountType
+        )
+        """,
+    )
+    suspend fun exists(
+        canonicalInstitutionKey: String?,
+        maskedNumber: String?,
+        accountType: AccountType,
+    ): Boolean
+
+    @Upsert
+    suspend fun upsert(entity: IgnoredAccountReferenceEntity)
+
+    @Query("DELETE FROM ignored_account_references WHERE id = :id")
+    suspend fun deleteById(id: String)
 }

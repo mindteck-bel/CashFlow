@@ -314,7 +314,11 @@ class TransactionManagementUseCase @Inject constructor(
                 ?.toEpochMilli()
 
         fun defaultDirectionFor(type: TransactionType): TransactionDirection = when (type) {
-            TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> TransactionDirection.CREDIT
+            TransactionType.INCOME,
+            TransactionType.REFUND,
+            TransactionType.REVERSAL,
+            TransactionType.LOAN_DISBURSEMENT,
+            -> TransactionDirection.CREDIT
             else -> TransactionDirection.DEBIT
         }
     }

@@ -39,7 +39,9 @@ class DatabaseSeeder @Inject constructor(
         database.withTransaction {
             database.transactionCategoryDao().insertIgnore(categories)
             database.merchantDao().insertIgnore(merchants)
-            database.merchantAliasDao().insertIgnore(aliases)
+            val existingMerchantIds = database.merchantDao().getAll().mapTo(hashSetOf()) { it.id }
+            val safeAliases = aliases.filter { it.merchantId in existingMerchantIds }
+            database.merchantAliasDao().insertIgnore(safeAliases)
         }
     }
 
@@ -68,6 +70,9 @@ class DatabaseSeeder @Inject constructor(
 
         const val CAT_INTERNAL_TRANSFER = "cat_transfer_internal"
         const val CAT_CC_SETTLEMENT = "cat_transfer_cc_settlement"
+        const val CAT_LOAN_INTEREST = "cat_loan_interest"
+        const val CAT_LOAN_PRINCIPAL = "cat_transfer_loan_principal"
+        const val CAT_LOAN_DISBURSEMENT = "cat_transfer_loan_disbursement"
         const val CAT_UNCATEGORIZED = "cat_system_uncategorized"
 
         fun defaultCategories(nowEpochMs: Long): List<TransactionCategoryEntity> = listOf(
@@ -83,6 +88,7 @@ class DatabaseSeeder @Inject constructor(
             cat(CAT_RENT_HOUSING, "Rent & Housing", CategoryKind.EXPENSE, "home", "slate", 90, nowEpochMs),
             cat(CAT_TRAVEL, "Travel", CategoryKind.EXPENSE, "flight", "cyan", 100, nowEpochMs),
             cat(CAT_EMI_LOANS, "EMI & Loans", CategoryKind.EXPENSE, "account_balance", "orange", 110, nowEpochMs),
+            cat(CAT_LOAN_INTEREST, "Loan Interest & Fees", CategoryKind.EXPENSE, "percent", "orange", 115, nowEpochMs),
             cat(CAT_INVESTMENTS, "Investments", CategoryKind.EXPENSE, "trending_up", "emerald_deep", 120, nowEpochMs),
             cat(CAT_PERSONAL_TRANSFER, "Personal Transfer", CategoryKind.EXPENSE, "people", "neutral", 130, nowEpochMs),
             cat(CAT_OTHER_EXPENSE, "Other", CategoryKind.EXPENSE, "category", "muted", 140, nowEpochMs),
@@ -97,6 +103,8 @@ class DatabaseSeeder @Inject constructor(
             // Transfer & System categories
             cat(CAT_INTERNAL_TRANSFER, "Internal Transfer", CategoryKind.TRANSFER, "swap_horiz", "slate", 300, nowEpochMs),
             cat(CAT_CC_SETTLEMENT, "Credit Card Payment", CategoryKind.TRANSFER, "credit_card", "slate", 310, nowEpochMs),
+            cat(CAT_LOAN_PRINCIPAL, "Loan Principal Repayment", CategoryKind.TRANSFER, "account_balance", "slate", 320, nowEpochMs),
+            cat(CAT_LOAN_DISBURSEMENT, "Loan Disbursement", CategoryKind.TRANSFER, "account_balance_wallet", "slate", 330, nowEpochMs),
             cat(CAT_UNCATEGORIZED, "Uncategorized", CategoryKind.SYSTEM, "help_outline", "muted", 999, nowEpochMs),
         )
 

@@ -16,6 +16,7 @@ import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
@@ -35,6 +36,7 @@ import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.SubscriptionRepository
@@ -536,5 +538,37 @@ class RoomBackupMetadataRepository constructor(
 
     override suspend fun insert(record: BackupMetadataRecord) {
         dbProvider().backupMetadataDao().insert(record.toEntity())
+    }
+}
+
+@Singleton
+class RoomIgnoredAccountReferenceRepository constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : IgnoredAccountReferenceRepository {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override fun observeAll(): Flow<List<IgnoredAccountReference>> =
+        dbProvider().ignoredAccountReferenceDao().observeAll().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAll(): List<IgnoredAccountReference> =
+        dbProvider().ignoredAccountReferenceDao().getAll().map { it.toDomain() }
+
+    override suspend fun isIgnored(
+        canonicalInstitutionKey: String?,
+        maskedNumber: String?,
+        accountType: AccountType,
+    ): Boolean = dbProvider().ignoredAccountReferenceDao().exists(
+        canonicalInstitutionKey = canonicalInstitutionKey,
+        maskedNumber = maskedNumber,
+        accountType = accountType,
+    )
+
+    override suspend fun upsert(reference: IgnoredAccountReference) {
+        dbProvider().ignoredAccountReferenceDao().upsert(reference.toEntity())
+    }
+
+    override suspend fun deleteById(id: String) {
+        dbProvider().ignoredAccountReferenceDao().deleteById(id)
     }
 }

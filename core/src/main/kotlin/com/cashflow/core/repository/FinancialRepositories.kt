@@ -10,6 +10,7 @@ import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
@@ -167,4 +168,16 @@ interface BackupMetadataRepository {
     fun observeHistory(limit: Int = 50): Flow<List<BackupMetadataRecord>>
     suspend fun getLatest(): BackupMetadataRecord?
     suspend fun insert(record: BackupMetadataRecord)
+}
+
+interface IgnoredAccountReferenceRepository {
+    fun observeAll(): Flow<List<IgnoredAccountReference>>
+    suspend fun getAll(): List<IgnoredAccountReference>
+    suspend fun isIgnored(
+        canonicalInstitutionKey: String?,
+        maskedNumber: String?,
+        accountType: AccountType,
+    ): Boolean
+    suspend fun upsert(reference: IgnoredAccountReference)
+    suspend fun deleteById(id: String)
 }

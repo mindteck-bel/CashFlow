@@ -98,6 +98,15 @@ data class Account(
     val isArchived: Boolean = false,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val ownershipStatus: AccountOwnershipStatus = AccountOwnershipStatus.CONFIRMED,
+    val isAutoCreated: Boolean = false,
+    val canonicalInstitutionKey: String? = null,
+    val availableCreditLimitMinor: Long? = null,
+    val creditCardOutstandingMinor: Long? = null,
+    val loanOriginalPrincipalMinor: Long? = null,
+    val loanInterestRateBps: Int? = null,
+    val loanEmiAmountMinor: Long? = null,
+    val loanEmiDay: Int? = null,
 ) {
     init {
         require(maskedNumber == null || maskedNumber.length <= 4) {
@@ -106,12 +115,37 @@ data class Account(
         require(billingCycleDay == null || billingCycleDay in 1..31) {
             "billingCycleDay must be in 1..31"
         }
+        require(loanEmiDay == null || loanEmiDay in 1..31) {
+            "loanEmiDay must be in 1..31"
+        }
+        require(loanInterestRateBps == null || loanInterestRateBps >= 0) {
+            "loanInterestRateBps must be non-negative"
+        }
     }
 
     val openingBalance: Money get() = Money(openingBalanceMinor, currency)
     val calculatedBalance: Money get() = Money(calculatedBalanceMinor, currency)
     val lastReportedBalance: Money? get() = lastReportedBalanceMinor?.let { Money(it, currency) }
     val creditLimit: Money? get() = creditLimitMinor?.let { Money(it, currency) }
+    val availableCreditLimit: Money? get() = availableCreditLimitMinor?.let { Money(it, currency) }
+    val creditCardOutstanding: Money? get() = creditCardOutstandingMinor?.let { Money(it, currency) }
+    val loanOriginalPrincipal: Money? get() = loanOriginalPrincipalMinor?.let { Money(it, currency) }
+    val loanEmiAmount: Money? get() = loanEmiAmountMinor?.let { Money(it, currency) }
+}
+
+@Serializable
+data class IgnoredAccountReference(
+    val id: String,
+    val canonicalInstitutionKey: String? = null,
+    val maskedNumber: String? = null,
+    val accountType: AccountType,
+    val createdAtEpochMs: Long,
+) {
+    init {
+        require(maskedNumber == null || maskedNumber.length <= 4) {
+            "maskedNumber must contain at most 4 trailing digits"
+        }
+    }
 }
 
 @Serializable
@@ -191,6 +225,8 @@ data class SmsMessageRecord(
     val retentionState: SmsRetentionState = SmsRetentionState.REDACTED,
     val classificationOutcome: SmsClassificationOutcome,
     val createdAtEpochMs: Long,
+    val messageCategory: FinancialMessageCategory? = null,
+    val sourceChannel: SmsSourceChannel = SmsSourceChannel.SMS_INBOX,
 ) {
     init {
         require(maskedAccountSuffix == null || maskedAccountSuffix.length <= 4) {
@@ -254,10 +290,20 @@ data class FinancialTransaction(
     val isExcludedFromTotals: Boolean = false,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val counterpartyName: String? = null,
+    val matchedContactName: String? = null,
+    val upiNarration: String? = null,
+    val userNote: String? = null,
+    val principalMinor: Long? = null,
+    val interestMinor: Long? = null,
+    val detectedAccountHint: String? = null,
+    val messageCategory: FinancialMessageCategory? = null,
 ) {
     init {
         require(amountMinor >= 0L) { "amountMinor must be non-negative" }
         require(confidenceScore in 0..100) { "confidenceScore must be in 0..100" }
+        require(principalMinor == null || principalMinor >= 0L) { "principalMinor must be non-negative" }
+        require(interestMinor == null || interestMinor >= 0L) { "interestMinor must be non-negative" }
     }
 
     val amount: Money get() = Money(amountMinor, currency)

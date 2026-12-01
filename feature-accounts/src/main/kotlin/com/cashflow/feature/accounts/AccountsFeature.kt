@@ -667,9 +667,11 @@ private fun SummaryRow(label: String, value: String) {
 }
 
 fun AccountType.displayLabel(): String = when (this) {
+    AccountType.BANK -> "Bank"
     AccountType.SAVINGS -> "Savings"
     AccountType.SALARY -> "Salary"
     AccountType.CREDIT_CARD -> "Credit Card"
+    AccountType.LOAN -> "Loan"
     AccountType.CASH -> "Cash"
     AccountType.UPI_LINKED -> "UPI-Linked"
     AccountType.WALLET -> "Wallet"

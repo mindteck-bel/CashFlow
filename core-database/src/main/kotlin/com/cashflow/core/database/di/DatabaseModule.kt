@@ -12,6 +12,7 @@ import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
@@ -25,6 +26,7 @@ import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.SubscriptionRepository
@@ -173,4 +175,10 @@ abstract class DatabaseRepositoryBindingsModule {
     @Binds
     @Singleton
     abstract fun bindBackupSnapshotStore(impl: RoomBackupSnapshotStore): BackupSnapshotStore
+
+    @Binds
+    @Singleton
+    abstract fun bindIgnoredAccountReferenceRepository(
+        impl: RoomIgnoredAccountReferenceRepository,
+    ): IgnoredAccountReferenceRepository
 }

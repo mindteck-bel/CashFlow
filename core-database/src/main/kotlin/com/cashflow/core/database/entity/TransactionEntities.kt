@@ -9,6 +9,7 @@ import com.cashflow.core.model.ClarificationChannel
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.FinancialMessageCategory
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
@@ -89,6 +90,7 @@ import com.cashflow.core.money.CurrencyCode
         Index(value = ["counterparty_account_id"], name = "index_transactions_counterparty_account_id"),
         Index(value = ["linked_transaction_id"], name = "index_transactions_linked_transaction_id"),
         Index(value = ["subscription_id"], name = "index_transactions_subscription_id"),
+        Index(value = ["source_type"], name = "index_transactions_source_type"),
     ],
 )
 data class TransactionEntity(
@@ -147,6 +149,22 @@ data class TransactionEntity(
     val createdAtEpochMs: Long,
     @ColumnInfo(name = "updated_at_epoch_ms")
     val updatedAtEpochMs: Long,
+    @ColumnInfo(name = "counterparty_name")
+    val counterpartyName: String? = null,
+    @ColumnInfo(name = "matched_contact_name")
+    val matchedContactName: String? = null,
+    @ColumnInfo(name = "upi_narration")
+    val upiNarration: String? = null,
+    @ColumnInfo(name = "user_note")
+    val userNote: String? = null,
+    @ColumnInfo(name = "principal_minor")
+    val principalMinor: Long? = null,
+    @ColumnInfo(name = "interest_minor")
+    val interestMinor: Long? = null,
+    @ColumnInfo(name = "detected_account_hint")
+    val detectedAccountHint: String? = null,
+    @ColumnInfo(name = "message_category")
+    val messageCategory: FinancialMessageCategory? = null,
 )
 
 @Entity(

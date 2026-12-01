@@ -1286,6 +1286,8 @@ fun TransactionType.displayLabel(): String = when (this) {
     TransactionType.INTERNAL_TRANSFER -> "Transfer"
     TransactionType.CREDIT_CARD_PAYMENT -> "Card bill"
     TransactionType.EMI -> "EMI"
+    TransactionType.LOAN_DISBURSEMENT -> "Loan disbursement"
+    TransactionType.LOAN_REPAYMENT -> "Loan repayment"
     TransactionType.INVESTMENT -> "Investment"
     TransactionType.REFUND -> "Refund"
     TransactionType.REVERSAL -> "Reversal"

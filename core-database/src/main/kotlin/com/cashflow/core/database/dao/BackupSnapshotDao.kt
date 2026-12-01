@@ -8,6 +8,7 @@ import com.cashflow.core.database.entity.AccountEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
@@ -63,6 +64,9 @@ interface BackupSnapshotDao {
     @Query("SELECT * FROM sms_processing_history")
     suspend fun getAllSmsProcessingHistory(): List<SmsProcessingHistoryEntity>
 
+    @Query("SELECT * FROM ignored_account_references")
+    suspend fun getAllIgnoredAccountReferences(): List<IgnoredAccountReferenceEntity>
+
     // Child-to-parent wipe queries (respecting SQLite foreign keys)
     @Query("DELETE FROM pending_clarifications")
     suspend fun deleteAllPendingClarifications()
@@ -112,6 +116,9 @@ interface BackupSnapshotDao {
     @Query("DELETE FROM accounts")
     suspend fun deleteAllAccounts()
 
+    @Query("DELETE FROM ignored_account_references")
+    suspend fun deleteAllIgnoredAccountReferences()
+
     // Parent-to-child insert queries
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAccounts(items: List<AccountEntity>)
@@ -157,4 +164,7 @@ interface BackupSnapshotDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBalanceSnapshots(items: List<BalanceSnapshotEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertIgnoredAccountReferences(items: List<IgnoredAccountReferenceEntity>)
 }
