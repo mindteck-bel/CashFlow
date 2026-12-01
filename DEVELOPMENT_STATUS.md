@@ -24,7 +24,8 @@
 | **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` (`6a7dd0b`) | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` (`9a26b11`) | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 13** | Settings, Security/Privacy Screens & Complete 25-Screen Parity | Completed & Tested | `dev` (`81da816`) | 97/97 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 14** | Notifications and Battery-Optimized Background Processing | Completed & Tested | `dev` | 103/103 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 14** | Notifications and Battery-Optimized Background Processing | Completed & Tested | `dev` (`90ffbef`) | 103/103 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 15** | Comprehensive Testing and Quality Assurance | Completed & Tested | `dev` | 111/111 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -344,19 +345,41 @@
 
 ---
 
+## Phase 15 — Comprehensive Testing and Quality Assurance
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **`:feature-authentication` ViewModel Tests (`AuthenticationViewModelsTest` — 3 Robolectric tests):**
+  - `OnboardingViewModel`: enforces `PinPolicy` (rejects short, repeated, sequential, and blank PINs), confirmation mismatch rejection, vault creation with 8-group Recovery Key & 2-group quiz generation, mandatory permanent data-loss acknowledgment, wrong-quiz rejection, case-normalized quiz verification, and immediate secret clearing from UI state upon verification.
+  - `VaultLockViewModel`: tracks 5 consecutive wrong PIN attempts, applies exponential backoff lockout (`lockoutRemainingSeconds > 0`), rejects mismatched Recovery Key PIN confirmation, executes full Recovery Key PIN reset, clears lockout, and unlocks cleanly with the new PIN.
+  - `ReauthViewModel`: rejects invalid PINs without refreshing session freshness, and refreshes `VaultSessionManager.isReauthFresh()` upon valid PIN re-authentication.
+- **Full Local Lifecycle Integration Suite (`:app` `CashFlowEndToEndLifecycleTest` — 2 Robolectric + seeded Room tests):**
+  - Exercises the entire local offline workflow in one coherent integration scenario: seeded catalog + Savings & Credit Card accounts -> raw SMS intake (`DefaultSmsPipelineProcessor` + `SmsParsingEngine`) -> L2 UTR cross-channel deduplication merge -> Credit Card spend + Credit Card bill settlement anti-double-counting -> unknown merchant `PendingClarification` -> `ClarificationResolutionUseCase` with local `MerchantLearningEngine` rule creation -> subsequent SMS auto-categorized by learned rule -> `AccountBalanceReconciler` zero-discrepancy reconciliation -> `FinancialInsightsEngine` & `BudgetAndGoalCalculator` verification -> authenticated `.cfbk` encrypted backup (`BackupAndExportUseCase` + `EncryptedBackupEngine` + `RoomBackupSnapshotStore`) -> confirmed atomic wipe -> atomic restore -> bit-for-bit parity verification across all accounts, transactions, learned rules, budgets, and insight metrics.
+  - Verifies all 27 distinct `CashFlowRoute` destinations (all 25 screens + `VaultLock` + `SettingsHub`), all 5 `TopLevelTab` entries, `IntentSecurityValidator` allowlist/traversal blocking, and graceful degradation when `RECEIVE_SMS`, `READ_SMS`, and `POST_NOTIFICATIONS` are all denied.
+- **Multi-Currency, Calendar & Precision Edge Cases (`:core` `FinancialEdgeCasesTest` — 3 pure-JVM tests):**
+  - Strict multi-currency isolation (`INR`, `USD`, `EUR`) across `FinancialSummaryCalculator`, `FinancialInsightsEngine`, and `BudgetAndGoalCalculator`.
+  - Leap-year (`Jan 31, 2024` -> `Feb 29, 2024`; `Feb 29, 2024` annual -> `Feb 28, 2025`), non-leap month-end (`Jan 31, 2025` -> `Feb 28, 2025`), and year-boundary (`Dec 31, 2025` -> `Jan 1, 2026`) MoM & 6-month trend calculations.
+  - Exact large minor-unit arithmetic (`₹9,99,99,999.99 + ₹0.01 = ₹10,00,00,000.00`) without floating-point drift.
+- **Clean Full Re-run Verification:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks` passed **111/111 tests across 37 test suites** (0 failures, 0 errors, 0 skipped, 0 Kotlin compiler warnings).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 103/103 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
+Result: **BUILD SUCCESSFUL — 111/111 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
+| `:app` | `com.cashflow.app.CashFlowEndToEndLifecycleTest` | 2 | 0 |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.BudgetAndGoalCalculatorTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.finance.FinancialEdgeCasesTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialInsightsEngineTest` | 1 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.intelligence.SubscriptionDetectionEngineTest` | 3 | 0 |
@@ -375,6 +398,7 @@ Result: **BUILD SUCCESSFUL — 103/103 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
+| `:feature-authentication` | `com.cashflow.feature.authentication.AuthenticationViewModelsTest` | 3 | 0 |
 | `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
@@ -385,16 +409,16 @@ Result: **BUILD SUCCESSFUL — 103/103 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **34 test suites** | **103** | **0** |
+| **Total** | **37 test suites** | **111** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-The following items are implemented in production code and compiled into the debug APK, but cannot be executed in headless JVM/Robolectric CI and remain to be verified on a physical Android device or emulator (`connectedDebugAndroidTest`):
+All 111 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.
 3. **SQLCipher Native `.so` Encryption & `PRAGMA rekey` Runtime:** `CashFlowDatabaseTest` and `SecurityEventAuditPersistenceTest` validate Room schema, DAOs, and audit hash chaining using Robolectric's SQLite driver; native SQLCipher file encryption and `PRAGMA rekey` require Android ABI execution (`connectedDebugAndroidTest`).
-4. **`:feature-authentication` ViewModel & Compose UI Tests:** ViewModels and Compose screens compile cleanly into the debug APK, but dedicated ViewModel unit tests and Compose instrumentation tests are not yet added.
+4. **Compose UI Pixel / Accessibility / TalkBack Instrumentation Tests:** All 25 screens, ViewModels, navigation routes, and Canvas charts compile cleanly and have ViewModel/use-case coverage, while interactive Jetpack Compose UI instrumentation tests (`createAndroidComposeRule`), screen-reader traversal, and light/dark visual rendering verification require an Android emulator or physical device.
 5. **Release Signing Certificate Pinning (`SignatureIntegrityChecker`):** Release expected SHA-256 certificate digest must be populated when release signing keys are provisioned.
