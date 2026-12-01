@@ -29,7 +29,8 @@
 | **Phase 16** | Full End-to-End Integration, Polishing & Release Verification | Completed & Tested | `dev` (`4283828`) | 111/111 unit & Robolectric tests passing; 0 warnings (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 17** | Security Audit & OWASP MASVS Hardening | Completed & Tested | `dev` (`68f8758`) | 120/120 unit & Robolectric tests passing across 38 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Phase 18** | Financial Accuracy & Data Integrity | Completed & Tested | `dev` (`e1f6bd0`) | 127/127 unit & Robolectric tests passing across 40 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Phase 19** | Performance & Reliability | Completed & Tested | `dev` | 133/133 unit & Robolectric tests passing across 42 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 19** | Performance & Reliability | Completed & Tested | `dev` (`54f4cba`) | 133/133 unit & Robolectric tests passing across 42 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 20** | UI/UX Polish | Completed & Tested | `dev` | 138/138 unit & Robolectric tests passing across 44 suites (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -427,7 +428,7 @@
 
 ## Phase 19 — Performance & Reliability
 
-**Status:** Completed & Tested (`dev`)
+**Status:** Completed & Tested (`dev` @ `54f4cba`)
 
 ### Audit Findings & Fixes
 1. **Eliminated N+1 Catalog & Account DB Queries on Large SMS Imports (`SmsPipelineProcessor`, `HistoricalSmsImportWorker`):**
@@ -452,10 +453,41 @@
 
 ---
 
+## Phase 20 — UI/UX Polish
+
+**Status:** Completed & Tested (`dev`)
+
+### Audit Findings & Polish Improvements
+1. **WCAG 2.1 AA Contrast Hardening & On-Hero Semantic Tokens (`:core-design-system`):**
+   - Audited all light and dark `ColorScheme` and `CashFlowSemanticColors` pairs against WCAG 2.1 AA (`>= 4.5:1` contrast ratio) and corrected failing tokens:
+     - `TealPrimaryLight` (`#0D9488` -> `#0F766E`, `5.47:1` on white/light surface)
+     - `CashFlowLightColorScheme.error` & `LightSemanticColors.expense` (`#DC2626` -> `#B91C1C`, `6.47:1` on canvas, `4.96:1` on `expenseContainer`)
+     - `LightSemanticColors.securityVerified` (`#0D9488` -> `#0F766E`, `4.81:1` on `securityVerifiedContainer`)
+     - `GraphiteMutedInkDark` (`#8B949E` -> `#94A3B8`, `5.28:1` on `GraphiteSurfaceContainerHighDark`)
+     - `DarkSemanticColors.securityCritical` (`#EF4444` -> `#F87171`, `5.79:1` on `securityCriticalContainer`)
+   - Added dedicated on-hero semantic tokens (`heroContent`, `heroContentMuted`, `heroIncome`, `heroExpense`) to `CashFlowSemanticColors`, eliminating low-contrast light-mode income/expense text rendered over the dark dashboard hero gradient (`~1.5:1` -> `>= 9.0:1`).
+2. **Typography, Tabular Numerals & Touch Target Polish (`:core-design-system`):**
+   - Extended OpenType tabular numerals (`tnum`) to `headlineMedium`, `headlineSmall`, and `titleLarge` so financial totals and KPI rows align cleanly across all screens.
+   - Raised `CashFlowSectionHeader` action button minimum height to `48.dp`, added a `1.dp` translucent border on `CashFlowHeroCard` for crisp dark-mode separation, and enforced single-line ellipsis on `CashFlowPrimaryButton` / `CashFlowTonalButton`.
+3. **Theme-Aware Compose Charts & Empty/Edge States (`:core-ui` `CashFlowCharts.kt`):**
+   - Replaced hardcoded light-only `CHART_PALETTE` with theme-aware `themeChartPalette()` backed by `CashFlowTheme.semanticColors` and `MaterialTheme.colorScheme`.
+   - Added `formatShortMonthLabel("2026-05") -> "May"`, clean empty-data states for all 5 charts, single-point rendering for `MonthlySpendingTrendChart`, subtle horizontal baselines, `Surplus`/`Deficit` legend and month labels on `SavingsTrendChart`, ellipsized legend labels, and tabular numerals on formatted chart amounts.
+4. **Screen & Navigation Polish (`DashboardFeature`, `TransactionsFeature`, `ClarificationFeature`, `InsightsFeature`, `CashFlowAppNavHost`):**
+   - `DashboardFeature`: Applied on-hero tokens on the Net Balance hero card, added tabular numerals, ellipsis, and semantic income/expense colors on Recent Activity, made metric cards tappable, added `"View All"` / `"All"` section shortcuts, and fixed `onTertiaryContainer` text styling on the pending clarifications banner.
+   - `TransactionsFeature`: Formatted human-readable sticky date headers (`"20 May 2026"` with entry count), color-coded `VerificationStatus` (all 5 states) and duplicate badges using semantic container/content pairs, enforced tabular numerals + ellipsis on transaction rows, and raised `+ Add` and `Filters` action buttons to `>= 48.dp` touch targets.
+   - `ClarificationFeature`: Fixed blank loading state in `SmartClarificationSheetScreen` by rendering `CashFlowLoadingView`, added an instant-classify hint on `PendingClarificationsScreen`, and applied tabular numerals + ellipsis.
+   - `InsightsFeature`: Added explicit matching `contentColor` on severity insight cards and ellipsized `KpiRow` labels with tabular values.
+   - `CashFlowAppNavHost`: Unified top-level tab navigation shortcuts with the bottom bar's `popUpTo(startDestination) + saveState + restoreState + launchSingleTop` behavior, added a `HomeDashboard` fallback on empty back-stack in `goBack` to prevent deep-link dead ends, and added `TextOverflow.Ellipsis` on bottom navigation labels.
+5. **Phase 20 Automated Design-System & UI Formatting Suites Added:**
+   - `:core-design-system` `DesignSystemAccessibilityAndTokensTest` (3 tests): verifies WCAG 2.1 AA (`>= 4.5:1`) contrast across all light & dark `ColorScheme` pairs, semantic container/content pairs, and hero gradient pairs, plus tabular numeral `tnum` coverage and monotonic spacing tokens.
+   - `:core-ui` `ChartAndUiFormattingTest` (2 tests): verifies `formatShortMonthLabel` across all 12 months + malformed input fallback, `TopLevelTab` uniqueness, and `AsyncUiState` wrappers.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 133/133 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 138/138 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -483,12 +515,14 @@ Result: **BUILD SUCCESSFUL — 133/133 tests passed, 0 failed, 0 errors, 0 skipp
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
 | `:core-database` | `com.cashflow.core.database.SecurityEventAuditPersistenceTest` | 1 | 0 |
+| `:core-design-system` | `com.cashflow.core.designsystem.DesignSystemAccessibilityAndTokensTest` | 3 | 0 |
 | `:core-security` | `com.cashflow.core.security.Argon2idPasswordKdfTest` | 2 | 0 |
 | `:core-security` | `com.cashflow.core.security.CryptoPrimitivesSecurityTest` | 5 | 0 |
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.Phase17SecurityHardeningRegressionTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
+| `:core-ui` | `com.cashflow.core.ui.ChartAndUiFormattingTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
 | `:feature-authentication` | `com.cashflow.feature.authentication.AuthenticationViewModelsTest` | 3 | 0 |
 | `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 4 | 0 |
@@ -501,13 +535,13 @@ Result: **BUILD SUCCESSFUL — 133/133 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **42 test suites** | **133** | **0** |
+| **Total** | **44 test suites** | **138** | **0** |
 
 ---
 
 ## Known Gaps & Device-Level Verification Deferred
 
-All 133 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
+All 138 automated tests above are verified on headless JVM and Robolectric (`:core:test` and `testDebugUnitTest`). The following device-level instrumentation checks (`connectedDebugAndroidTest`) cannot execute without an Android emulator or physical device and remain to be verified on target hardware:
 
 1. **Hardware StrongBox / TEE `AndroidKeyStore` (`AndroidKeystoreKeyManager`):** Unit tests exercise the full vault protocol via `InMemoryKeystoreProvider` with real JCA AES-256-GCM/HMAC-SHA256 primitives; hardware StrongBox fallback and real biometric enrollment invalidation require an Android device/emulator.
 2. **Real `BiometricPrompt` + `CryptoObject` UI (`BiometricAuthHelper`):** Compiled and wired to `FragmentActivity`, requires emulator/device biometric hardware to exercise interactively.

@@ -12,7 +12,7 @@ val GraphiteSurfaceContainerDark = Color(0xFF1C232D)
 val GraphiteSurfaceContainerHighDark = Color(0xFF252E3B)
 val GraphiteBorderDark = Color(0xFF2D3642)
 val GraphiteInkDark = Color(0xFFE6EDF3)
-val GraphiteMutedInkDark = Color(0xFF8B949E)
+val GraphiteMutedInkDark = Color(0xFF94A3B8)
 
 val EmeraldPrimaryDark = Color(0xFF2EC4A6)
 val EmeraldOnPrimaryDark = Color(0xFF052E2B)
@@ -27,7 +27,7 @@ val LightBorder = Color(0xFFD8E0E8)
 val LightInk = Color(0xFF111827)
 val LightMutedInk = Color(0xFF52606D)
 
-val TealPrimaryLight = Color(0xFF0D9488)
+val TealPrimaryLight = Color(0xFF0F766E)
 val TealOnPrimaryLight = Color(0xFFFFFFFF)
 val TealContainerLight = Color(0xFFCCFBF1)
 val TealOnContainerLight = Color(0xFF0F3530)
@@ -90,7 +90,7 @@ val CashFlowLightColorScheme = lightColorScheme(
     surfaceContainerHighest = Color(0xFFD7E0E8),
     outline = Color(0xFF94A3B8),
     outlineVariant = LightBorder,
-    error = Color(0xFFDC2626),
+    error = Color(0xFFB91C1C),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEE2E2),
     onErrorContainer = Color(0xFF7F1D1D),
@@ -116,23 +116,31 @@ data class CashFlowSemanticColors(
     val securityCriticalContainer: Color,
     val heroGradientStart: Color,
     val heroGradientEnd: Color,
+    val heroContent: Color,
+    val heroContentMuted: Color,
+    val heroIncome: Color,
+    val heroExpense: Color,
 )
 
 val LightSemanticColors = CashFlowSemanticColors(
     income = Color(0xFF15803D),
     incomeContainer = Color(0xFFDCFCE7),
-    expense = Color(0xFFDC2626),
+    expense = Color(0xFFB91C1C),
     expenseContainer = Color(0xFFFEE2E2),
     warning = Color(0xFFB45309),
     warningContainer = Color(0xFFFEF3C7),
     pending = Color(0xFF4338CA),
     pendingContainer = Color(0xFFE0E7FF),
-    securityVerified = Color(0xFF0D9488),
+    securityVerified = Color(0xFF0F766E),
     securityVerifiedContainer = Color(0xFFCCFBF1),
     securityCritical = Color(0xFFB91C1C),
     securityCriticalContainer = Color(0xFFFEE2E2),
     heroGradientStart = Color(0xFF111827),
     heroGradientEnd = Color(0xFF134E4A),
+    heroContent = Color(0xFFF8FAFC),
+    heroContentMuted = Color(0xFFCBD5E1),
+    heroIncome = Color(0xFF6EE7B7),
+    heroExpense = Color(0xFFFCA5A5),
 )
 
 val DarkSemanticColors = CashFlowSemanticColors(
@@ -146,8 +154,12 @@ val DarkSemanticColors = CashFlowSemanticColors(
     pendingContainer = Color(0xFF1E2046),
     securityVerified = Color(0xFF2EC4A6),
     securityVerifiedContainer = Color(0xFF0F3530),
-    securityCritical = Color(0xFFEF4444),
+    securityCritical = Color(0xFFF87171),
     securityCriticalContainer = Color(0xFF3B181B),
     heroGradientStart = Color(0xFF161F2C),
     heroGradientEnd = Color(0xFF103431),
+    heroContent = Color(0xFFF8FAFC),
+    heroContentMuted = Color(0xFFCBD5E1),
+    heroIncome = Color(0xFF6EE7B7),
+    heroExpense = Color(0xFFFCA5A5),
 )

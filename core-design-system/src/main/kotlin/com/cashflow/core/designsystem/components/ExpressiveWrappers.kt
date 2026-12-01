@@ -2,6 +2,7 @@ package com.cashflow.core.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cashflow.core.designsystem.theme.CashFlowTheme
@@ -111,6 +113,11 @@ fun CashFlowHeroCard(
                     colors = listOf(semantics.heroGradientStart, semantics.heroGradientEnd),
                 ),
             )
+            .border(
+                width = 1.dp,
+                color = semantics.heroContent.copy(alpha = 0.10f),
+                shape = shape,
+            )
             .padding(CashFlowTheme.spacing.xl),
     ) {
         Column(content = content)
@@ -172,10 +179,15 @@ fun CashFlowSectionHeader(
             FilledTonalButton(
                 onClick = onActionClick,
                 shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                modifier = Modifier.heightIn(min = 36.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text(text = actionLabel, style = MaterialTheme.typography.labelMedium)
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -204,7 +216,12 @@ fun CashFlowPrimaryButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -227,6 +244,11 @@ fun CashFlowTonalButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(text = text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

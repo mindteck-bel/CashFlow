@@ -196,7 +196,13 @@ private fun AuthenticatedAppShell(
                                     contentDescription = tab.label,
                                 )
                             },
-                            label = { Text(text = tab.label, maxLines = 1) },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
                         )
                     }
                 }
@@ -208,8 +214,29 @@ private fun AuthenticatedAppShell(
                 navController = navController,
                 startDestination = CashFlowRoute.HomeDashboard,
             ) {
-                val navigate: (CashFlowRoute) -> Unit = { route -> navController.navigate(route) }
-                val goBack: () -> Unit = { navController.popBackStack() }
+                val navigate: (CashFlowRoute) -> Unit = { route ->
+                    val isTopLevel = TopLevelTab.entries.any { it.route::class == route::class }
+                    if (isTopLevel) {
+                        navController.navigate(route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    } else {
+                        navController.navigate(route) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
+                val goBack: () -> Unit = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(CashFlowRoute.HomeDashboard) {
+                            launchSingleTop = true
+                        }
+                    }
+                }
 
                 authenticationNavGraph(onBack = goBack, onNavigate = navigate)
                 dashboardNavGraph(onNavigate = navigate, onLockVault = onLockVault)

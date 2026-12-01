@@ -36,4 +36,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.serialization.json)
     api(libs.androidx.navigation.compose)
+
+    testImplementation(libs.junit4)
+    testImplementation(libs.truth)
 }

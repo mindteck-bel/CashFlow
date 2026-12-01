@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -32,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +43,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
@@ -180,8 +184,11 @@ fun TransactionListScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                Button(onClick = { onNavigate(CashFlowRoute.AddTransaction()) }) {
-                    Text("+ Add")
+                Button(
+                    onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("+ Add", maxLines = 1)
                 }
             }
         }
@@ -192,7 +199,10 @@ fun TransactionListScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(onClick = viewModel::toggleFiltersExpanded) {
+                OutlinedButton(
+                    onClick = viewModel::toggleFiltersExpanded,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text(
                         if (state.activeFilterCount > 0) {
                             "Filters (${state.activeFilterCount})"
@@ -350,13 +360,25 @@ fun TransactionListScreen(
         } else {
             state.groupedTransactions.forEach { group ->
                 item(key = "header_${group.localDate}", contentType = "date_header") {
-                    Text(
-                        text = group.localDate,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = formatReadableDateHeader(group.localDate),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${group.transactions.size} ${if (group.transactions.size == 1) "entry" else "entries"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 items(
                     items = group.transactions,
@@ -376,6 +398,12 @@ fun TransactionListScreen(
     }
 }
 
+private val DATE_HEADER_FORMATTER = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
+
+internal fun formatReadableDateHeader(localDateIso: String): String =
+    runCatching { java.time.LocalDate.parse(localDateIso).format(DATE_HEADER_FORMATTER) }
+        .getOrElse { localDateIso }
+
 @Composable
 private fun TransactionRowCard(
     txn: FinancialTransaction,
@@ -384,9 +412,23 @@ private fun TransactionRowCard(
     isPossibleDuplicate: Boolean,
     onClick: () -> Unit,
 ) {
+    val semantics = CashFlowTheme.semanticColors
     val sign = if (txn.direction == TransactionDirection.CREDIT) "+" else "-"
     val formatted = "$sign${Money(txn.amountMinor, txn.currency).formatDisplay()}"
     val title = txn.recipientName ?: txn.rawMerchantText ?: categoryName
+    val amountColor = when {
+        txn.isExcludedFromTotals || txn.verificationStatus == VerificationStatus.IGNORED ->
+            MaterialTheme.colorScheme.onSurfaceVariant
+        txn.direction == TransactionDirection.CREDIT -> semantics.income
+        else -> semantics.expense
+    }
+    val (statusContainer, statusContent) = when (txn.verificationStatus) {
+        VerificationStatus.USER_VERIFIED -> semantics.securityVerifiedContainer to semantics.securityVerified
+        VerificationStatus.PENDING_CLARIFICATION -> semantics.pendingContainer to semantics.pending
+        VerificationStatus.MANUALLY_ENTERED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        VerificationStatus.IGNORED -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
+        VerificationStatus.AUTO_CATEGORIZED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    }
 
     Card(
         modifier = Modifier
@@ -402,36 +444,53 @@ private fun TransactionRowCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         text = "$categoryName • $accountName",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = formatted,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                     fontWeight = FontWeight.Bold,
-                    color = if (txn.direction == TransactionDirection.CREDIT) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                    color = amountColor,
+                    maxLines = 1,
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatusBadgeChip(label = txn.verificationStatus.displayLabel())
+                StatusBadgeChip(
+                    label = txn.verificationStatus.displayLabel(),
+                    containerColor = statusContainer,
+                    contentColor = statusContent,
+                )
                 if (isPossibleDuplicate) {
-                    StatusBadgeChip(label = "Possible duplicate", isWarning = true)
+                    StatusBadgeChip(
+                        label = "Possible duplicate",
+                        containerColor = semantics.warningContainer,
+                        contentColor = semantics.warning,
+                    )
                 }
                 if (txn.isExcludedFromTotals) {
-                    StatusBadgeChip(label = "Excluded from totals")
+                    StatusBadgeChip(
+                        label = "Excluded from totals",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -439,15 +498,21 @@ private fun TransactionRowCard(
 }
 
 @Composable
-private fun StatusBadgeChip(label: String, isWarning: Boolean = false) {
+private fun StatusBadgeChip(
+    label: String,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+) {
     Surface(
-        color = if (isWarning) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        color = containerColor,
         shape = MaterialTheme.shapes.small,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (isWarning) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }

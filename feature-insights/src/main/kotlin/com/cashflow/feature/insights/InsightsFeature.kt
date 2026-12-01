@@ -197,22 +197,34 @@ fun FinancialInsightsScreen(
                 key = { idx, insight -> "insight_${idx}_${insight.kind}_${insight.title}" },
                 contentType = { _, _ -> "insight_card" },
             ) { _, insight ->
-                val containerColor = when (insight.severity) {
-                    InsightSeverity.WARNING -> MaterialTheme.colorScheme.errorContainer
-                    InsightSeverity.POSITIVE -> MaterialTheme.colorScheme.primaryContainer
-                    InsightSeverity.INFO -> MaterialTheme.colorScheme.surfaceContainerLow
+                val (containerColor, contentColor) = when (insight.severity) {
+                    InsightSeverity.WARNING -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                    InsightSeverity.POSITIVE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+                    InsightSeverity.INFO -> MaterialTheme.colorScheme.surfaceContainerLow to MaterialTheme.colorScheme.onSurface
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = containerColor),
+                    colors = CardDefaults.cardColors(
+                        containerColor = containerColor,
+                        contentColor = contentColor,
+                    ),
                 ) {
                     Column(
                         modifier = Modifier.padding(CashFlowTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(insight.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(insight.detail, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = insight.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor,
+                        )
+                        Text(
+                            text = insight.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = contentColor,
+                        )
                     }
                 }
             }
@@ -268,8 +280,25 @@ fun FinancialInsightsScreen(
 
 @Composable
 private fun KpiRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }

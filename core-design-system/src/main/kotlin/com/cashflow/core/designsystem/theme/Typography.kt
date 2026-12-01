@@ -41,18 +41,21 @@ val CashFlowTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 28.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,

@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,10 +37,12 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.ui.components.CashFlowEmptyView
+import com.cashflow.core.ui.components.CashFlowLoadingView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.clarification.policy.ClarificationInteractionMode
@@ -183,13 +186,17 @@ private fun PendingClarificationCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "${item.formattedAmount} ${item.directionLabel}",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = item.accountLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 ConfidenceBadge(level = item.confidenceLevel, score = item.confidenceScore, status = item.status)
@@ -199,6 +206,14 @@ private fun PendingClarificationCard(
                 text = item.merchantOrRawText + (item.upiVpa?.let { " • $it" }.orEmpty()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
+            Text(
+                text = "Tap to classify instantly",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             FlowRow(
@@ -209,7 +224,7 @@ private fun PendingClarificationCard(
                     FilterChip(
                         selected = false,
                         onClick = { onQuickCategorize(cat.id, cat.label) },
-                        label = { Text(cat.label, style = MaterialTheme.typography.labelMedium) },
+                        label = { Text(cat.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
                     )
                 }
             }
@@ -311,7 +326,11 @@ fun SmartClarificationSheetScreen(
             return@FeatureShellScreen
         }
 
-        if (!state.isLoading) {
+        if (state.isLoading) {
+            item(key = "clarification_loading") {
+                CashFlowLoadingView(message = "Loading transaction details...")
+            }
+        } else {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -330,7 +349,7 @@ fun SmartClarificationSheetScreen(
                         )
                         Text(
                             text = state.formattedAmountHeader,
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineMedium.withTabularNumerals(),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
