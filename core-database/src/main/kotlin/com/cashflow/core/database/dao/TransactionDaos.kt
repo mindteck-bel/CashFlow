@@ -40,6 +40,15 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE account_id = :accountId ORDER BY occurred_at_epoch_ms DESC")
     suspend fun getByAccountId(accountId: String): List<TransactionEntity>
 
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE occurred_at_epoch_ms >= :fromEpochMs AND occurred_at_epoch_ms <= :toEpochMs
+        ORDER BY occurred_at_epoch_ms DESC
+        """,
+    )
+    suspend fun getInTimeWindow(fromEpochMs: Long, toEpochMs: Long): List<TransactionEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: TransactionEntity)
 
@@ -71,8 +80,14 @@ interface PendingClarificationDao {
     @Query("SELECT * FROM pending_clarifications WHERE status = :status ORDER BY created_at_epoch_ms DESC")
     fun observeByStatus(status: ClarificationStatus): Flow<List<PendingClarificationEntity>>
 
-    @Query("SELECT COUNT(*) FROM pending_clarifications WHERE status = 'OPEN'")
+    @Query("SELECT * FROM pending_clarifications WHERE status IN ('OPEN', 'SNOOZED') ORDER BY created_at_epoch_ms DESC")
+    fun observeActionableQueue(): Flow<List<PendingClarificationEntity>>
+
+    @Query("SELECT COUNT(*) FROM pending_clarifications WHERE status IN ('OPEN', 'SNOOZED')")
     fun observeOpenCount(): Flow<Int>
+
+    @Query("SELECT * FROM pending_clarifications WHERE id = :clarificationId LIMIT 1")
+    suspend fun getById(clarificationId: String): PendingClarificationEntity?
 
     @Query("SELECT * FROM pending_clarifications WHERE transaction_id = :transactionId LIMIT 1")
     suspend fun getByTransactionId(transactionId: String): PendingClarificationEntity?

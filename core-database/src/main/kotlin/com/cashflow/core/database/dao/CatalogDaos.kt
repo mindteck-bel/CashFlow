@@ -46,6 +46,9 @@ interface MerchantDao {
     @Query("SELECT * FROM merchants ORDER BY canonical_name ASC")
     fun observeAll(): Flow<List<MerchantEntity>>
 
+    @Query("SELECT * FROM merchants ORDER BY canonical_name ASC")
+    suspend fun getAll(): List<MerchantEntity>
+
     @Query("SELECT * FROM merchants WHERE id = :merchantId LIMIT 1")
     suspend fun getById(merchantId: String): MerchantEntity?
 
@@ -67,6 +70,9 @@ interface MerchantDao {
 
 @Dao
 interface MerchantAliasDao {
+    @Query("SELECT * FROM merchant_aliases ORDER BY normalized_alias ASC")
+    suspend fun getAll(): List<MerchantAliasEntity>
+
     @Query("SELECT * FROM merchant_aliases WHERE merchant_id = :merchantId ORDER BY normalized_alias ASC")
     suspend fun getForMerchant(merchantId: String): List<MerchantAliasEntity>
 
@@ -88,6 +94,12 @@ interface MerchantAliasDao {
 
 @Dao
 interface MerchantRuleDao {
+    @Query("SELECT * FROM merchant_rules ORDER BY priority DESC, created_at_epoch_ms ASC")
+    fun observeAll(): Flow<List<MerchantRuleEntity>>
+
+    @Query("SELECT * FROM merchant_rules ORDER BY priority DESC, created_at_epoch_ms ASC")
+    suspend fun getAll(): List<MerchantRuleEntity>
+
     @Query("SELECT * FROM merchant_rules WHERE is_enabled = 1 ORDER BY priority DESC, created_at_epoch_ms ASC")
     fun observeEnabled(): Flow<List<MerchantRuleEntity>>
 

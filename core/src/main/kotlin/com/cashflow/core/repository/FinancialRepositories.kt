@@ -34,6 +34,7 @@ interface UserSecurityRepository {
 interface AccountRepository {
     fun observeActiveAccounts(): Flow<List<Account>>
     fun observeAllAccounts(): Flow<List<Account>>
+    suspend fun getAll(): List<Account>
     suspend fun getById(accountId: String): Account?
     suspend fun findByInstitutionAndMask(
         institutionName: String,
@@ -62,15 +63,19 @@ interface CategoryRepository {
 
 interface MerchantRepository {
     fun observeAllMerchants(): Flow<List<Merchant>>
+    suspend fun getAllMerchants(): List<Merchant>
     suspend fun getMerchantById(merchantId: String): Merchant?
     suspend fun findByCanonicalName(canonicalName: String): Merchant?
     suspend fun upsertMerchant(merchant: Merchant)
 
+    suspend fun getAllAliases(): List<MerchantAlias>
     suspend fun getAliasesForMerchant(merchantId: String): List<MerchantAlias>
     suspend fun findAliasByNormalized(normalizedAlias: String): MerchantAlias?
     suspend fun upsertAlias(alias: MerchantAlias)
 
+    fun observeAllRules(): Flow<List<MerchantRule>>
     fun observeEnabledRules(): Flow<List<MerchantRule>>
+    suspend fun getAllRules(): List<MerchantRule>
     suspend fun getEnabledRulesOrderedByPriority(): List<MerchantRule>
     suspend fun upsertRule(rule: MerchantRule)
     suspend fun incrementRuleHitCount(ruleId: String, updatedAtEpochMs: Long)
@@ -101,6 +106,7 @@ interface TransactionRepository {
     suspend fun findByReferenceNumber(referenceNumber: String): List<FinancialTransaction>
     suspend fun findByDedupFingerprint(dedupFingerprint: String): List<FinancialTransaction>
     suspend fun getByAccountId(accountId: String): List<FinancialTransaction>
+    suspend fun getInTimeWindow(fromEpochMs: Long, toEpochMs: Long): List<FinancialTransaction>
     suspend fun upsert(transaction: FinancialTransaction)
     suspend fun linkTransactions(
         primaryTransactionId: String,
@@ -113,7 +119,9 @@ interface TransactionRepository {
 
 interface ClarificationRepository {
     fun observeByStatus(status: ClarificationStatus): Flow<List<PendingClarification>>
+    fun observeActionableQueue(): Flow<List<PendingClarification>>
     fun observeOpenCount(): Flow<Int>
+    suspend fun getById(clarificationId: String): PendingClarification?
     suspend fun getByTransactionId(transactionId: String): PendingClarification?
     suspend fun upsert(clarification: PendingClarification)
     suspend fun updateStatus(

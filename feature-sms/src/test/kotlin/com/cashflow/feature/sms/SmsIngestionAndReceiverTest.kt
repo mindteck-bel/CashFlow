@@ -7,8 +7,12 @@ import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
+import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
+import com.cashflow.core.database.seed.DatabaseSeeder
+import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
 import com.cashflow.core.logging.NoOpSafeLogger
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
@@ -76,6 +80,11 @@ class SmsIngestionAndReceiverTest {
         txnRepo = RoomTransactionRepository { database }
         snapshotRepo = RoomBalanceSnapshotRepository { database }
         smsRepo = RoomSmsAuditRepository { database }
+        val merchantRepo = RoomMerchantRepository { database }
+        val clarificationRepo = RoomClarificationRepository { database }
+        kotlinx.coroutines.runBlocking {
+            DatabaseSeeder(testWallClock).seedIfNeeded(database, nowEpochMs)
+        }
 
         vaultSessionManager = VaultSessionManagerImpl(testMonoClock, NoOpSafeLogger)
         intakeQueue = IntakeDropBoxQueue(File(tempDir, "intake_queue"))
@@ -101,7 +110,10 @@ class SmsIngestionAndReceiverTest {
             smsAuditRepository = smsRepo,
             accountRepository = accountRepo,
             transactionRepository = txnRepo,
+            merchantRepository = merchantRepo,
+            clarificationRepository = clarificationRepo,
             balanceSnapshotRepository = snapshotRepo,
+            clarificationDispatcher = ClarificationNotificationDispatcher.NoOp,
             wallClock = testWallClock,
         )
     }

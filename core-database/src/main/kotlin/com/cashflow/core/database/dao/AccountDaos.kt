@@ -17,6 +17,9 @@ interface AccountDao {
     @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
     fun observeAll(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
+    suspend fun getAll(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE id = :accountId LIMIT 1")
     suspend fun getById(accountId: String): AccountEntity?
 

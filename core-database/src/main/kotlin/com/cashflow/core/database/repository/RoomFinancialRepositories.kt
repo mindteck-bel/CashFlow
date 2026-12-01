@@ -76,6 +76,9 @@ class RoomAccountRepository constructor(
     override fun observeAllAccounts(): Flow<List<Account>> =
         dbProvider().accountDao().observeAll().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun getAll(): List<Account> =
+        dbProvider().accountDao().getAll().map { it.toDomain() }
+
     override suspend fun getById(accountId: String): Account? =
         dbProvider().accountDao().getById(accountId)?.toDomain()
 
@@ -156,6 +159,9 @@ class RoomMerchantRepository constructor(
     override fun observeAllMerchants(): Flow<List<Merchant>> =
         dbProvider().merchantDao().observeAll().map { list -> list.map { it.toDomain() } }
 
+    override suspend fun getAllMerchants(): List<Merchant> =
+        dbProvider().merchantDao().getAll().map { it.toDomain() }
+
     override suspend fun getMerchantById(merchantId: String): Merchant? =
         dbProvider().merchantDao().getById(merchantId)?.toDomain()
 
@@ -165,6 +171,9 @@ class RoomMerchantRepository constructor(
     override suspend fun upsertMerchant(merchant: Merchant) {
         dbProvider().merchantDao().upsert(merchant.toEntity())
     }
+
+    override suspend fun getAllAliases(): List<MerchantAlias> =
+        dbProvider().merchantAliasDao().getAll().map { it.toDomain() }
 
     override suspend fun getAliasesForMerchant(merchantId: String): List<MerchantAlias> =
         dbProvider().merchantAliasDao().getForMerchant(merchantId).map { it.toDomain() }
@@ -176,8 +185,14 @@ class RoomMerchantRepository constructor(
         dbProvider().merchantAliasDao().upsert(alias.toEntity())
     }
 
+    override fun observeAllRules(): Flow<List<MerchantRule>> =
+        dbProvider().merchantRuleDao().observeAll().map { list -> list.map { it.toDomain() } }
+
     override fun observeEnabledRules(): Flow<List<MerchantRule>> =
         dbProvider().merchantRuleDao().observeEnabled().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAllRules(): List<MerchantRule> =
+        dbProvider().merchantRuleDao().getAll().map { it.toDomain() }
 
     override suspend fun getEnabledRulesOrderedByPriority(): List<MerchantRule> =
         dbProvider().merchantRuleDao().getEnabledOrderedByPriority().map { it.toDomain() }
@@ -267,6 +282,9 @@ class RoomTransactionRepository constructor(
 
     override suspend fun getByAccountId(accountId: String): List<FinancialTransaction> =
         dbProvider().transactionDao().getByAccountId(accountId).map { it.toDomain() }
+
+    override suspend fun getInTimeWindow(fromEpochMs: Long, toEpochMs: Long): List<FinancialTransaction> =
+        dbProvider().transactionDao().getInTimeWindow(fromEpochMs, toEpochMs).map { it.toDomain() }
 
     override suspend fun upsert(transaction: FinancialTransaction) {
         dbProvider().transactionDao().upsert(transaction.toEntity())
@@ -361,8 +379,14 @@ class RoomClarificationRepository constructor(
     override fun observeByStatus(status: ClarificationStatus): Flow<List<PendingClarification>> =
         dbProvider().pendingClarificationDao().observeByStatus(status).map { list -> list.map { it.toDomain() } }
 
+    override fun observeActionableQueue(): Flow<List<PendingClarification>> =
+        dbProvider().pendingClarificationDao().observeActionableQueue().map { list -> list.map { it.toDomain() } }
+
     override fun observeOpenCount(): Flow<Int> =
         dbProvider().pendingClarificationDao().observeOpenCount()
+
+    override suspend fun getById(clarificationId: String): PendingClarification? =
+        dbProvider().pendingClarificationDao().getById(clarificationId)?.toDomain()
 
     override suspend fun getByTransactionId(transactionId: String): PendingClarification? =
         dbProvider().pendingClarificationDao().getByTransactionId(transactionId)?.toDomain()

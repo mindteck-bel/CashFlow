@@ -14,8 +14,9 @@
 | **Phase 1** | Multi-Module Project Foundation & Security Scaffolding | Completed & Tested | `feat/phase-1-foundation` (`6e4cbf7`, merged into `dev`) | 16/16 baseline tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` (`641bfdb`) | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` (`56d1727`) | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 5** | Next Phase (Transaction Classification, Dedup & Local Merchant Intelligence) | Not Started | `dev` | Pending |
+| **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` (`4707d41`) | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Not Started | `dev` | Pending |
 
 ---
 
@@ -141,10 +142,30 @@
 
 ---
 
+## Phase 5 — Transaction Classification, 3-Layer Deduplication & Local Merchant Intelligence
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Deterministic Classification, 3-Layer Dedup & Transfer/Settlement Engines (`:core`):**
+  - `MerchantNormalizer`: strips payment rail/gateway prefixes (`UPI/`, `IMPS/`, `NEFT/`, `POS `, `RAZORPAY*`, `PAYU*`, `BILLDESK*`, `CASHFREE*`), strips trailing city/terminal noise, extracts gateway sub-merchants, detects aggregator-only descriptors, and classifies personal P2P UPI VPAs.
+  - `DeduplicationEngine` (3 layers): L1 SMS key (`(sender, bodySha256, minuteBucket)` + `androidSmsId`), L2 exact UTR/RRN + amount + direction within ±24h with cross-channel field enrichment merge (e.g. bank alert + UPI alert -> single enriched transaction), and L3 same-account + amount + direction within ±120s (suppresses compatible duplicates; flags divergent merchants with `ClarificationPromptReason.POSSIBLE_DUPLICATE`).
+  - `TransferAndSettlementMatcher`: pairs opposite-direction transactions of equal amount across user accounts within ±15 min (or matching UTR) as `INTERNAL_TRANSFER` (`isExcludedFromTotals = true`, bidirectionally linked); detects `CREDIT_CARD_PAYMENT` bill settlements and excludes them from totals when `trackCardPurchasesIndividually = true`; links `REFUND`/`REVERSAL` credits to prior debits within 30 days and inherits original category.
+  - `TransactionClassificationEngine`: resolves enabled user `MerchantRule`s by descending priority -> exact `MerchantAlias` (VPA then descriptor) -> seeded Indian merchant catalog; computes deterministic 0–100 confidence routing **HIGH (`80..100`)** -> `AUTO_CATEGORIZED`, **MEDIUM (`50..79`)** -> `PENDING_CLARIFICATION`, **LOW (`0..49`)** -> manual review queue.
+  - `MerchantLearningEngine`: 100% local learning with strict anti-over-generalization guards (blocks broad rules for payment aggregators such as Razorpay/PayU/BillDesk/Cashfree unless scoped to a specific sub-merchant/VPA; keeps personal P2P VPAs unchecked by default) plus full rule edit, enable/disable toggle, and deletion CRUD.
+  - Verified by `TransactionIntelligenceTest` (5 pure-JVM unit tests).
+
+- **End-to-End 8-Stage SMS Intelligence Pipeline (`:feature-sms`, `:core-database`):**
+  - Upgraded `DefaultSmsPipelineProcessor` to run the complete end-to-end flow: Parse -> L1/L2/L3 Dedup (with merge re-classification) -> Transfer/CC Settlement/Refund matching & bidirectional linking -> Classification -> Persist `FinancialTransaction` + `PendingClarification` + `BalanceSnapshot` + account calculated balance update + rule hit-count tracking + decoupled `ClarificationNotificationDispatcher` callback.
+  - Added indexed DAO/repository query helpers (`AccountRepository.getAll`, `MerchantRepository.getAllMerchants/Aliases/Rules`, `TransactionRepository.getInTimeWindow`, `ClarificationRepository.getById/observeActionableQueue`).
+  - Verified by `SmsEndToEndIntelligencePipelineTest` (3 Robolectric + seeded Room integration tests).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 53/53 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 61/61 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -152,6 +173,7 @@ Result: **BUILD SUCCESSFUL — 53/53 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.intelligence.TransactionIntelligenceTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
@@ -165,8 +187,9 @@ Result: **BUILD SUCCESSFUL — 53/53 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
+| `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
-| **Total** | **18 test suites** | **53** | **0** |
+| **Total** | **20 test suites** | **61** | **0** |
 
 ---
 

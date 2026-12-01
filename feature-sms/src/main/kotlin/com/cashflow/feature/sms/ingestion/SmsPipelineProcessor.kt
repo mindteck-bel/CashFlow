@@ -1,24 +1,40 @@
 package com.cashflow.feature.sms.ingestion
 
+import com.cashflow.core.intelligence.ClarificationNotificationDispatcher
+import com.cashflow.core.intelligence.DeduplicationEngine
+import com.cashflow.core.intelligence.DeduplicationVerdict
+import com.cashflow.core.intelligence.MerchantLearningEngine
+import com.cashflow.core.intelligence.TransactionClassificationEngine
+import com.cashflow.core.intelligence.TransferAndSettlementMatcher
+import com.cashflow.core.intelligence.TransferSettlementMatch
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.BalanceSnapshotSource
-import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.ClarificationChannel
+import com.cashflow.core.model.ClarificationPromptReason
+import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.SmsClassificationOutcome
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
+import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
-import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.model.TransactionType
+import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
+import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.sms.ParsedTransactionCandidate
 import com.cashflow.core.sms.RawSmsInput
+import com.cashflow.core.sms.SmsAmountAndDateExtractor
 import com.cashflow.core.sms.SmsParseOutcome
 import com.cashflow.core.sms.SmsParsingEngine
 import com.cashflow.core.time.WallClock
@@ -29,6 +45,7 @@ import javax.inject.Singleton
 data class SmsIngestionResult(
     val status: SmsProcessingStatus,
     val createdTransactionIds: List<String> = emptyList(),
+    val mergedTransactionIds: List<String> = emptyList(),
     val pendingClarificationIds: List<String> = emptyList(),
     val updatedBalanceSnapshot: Boolean = false,
     val duplicateSkipped: Boolean = false,
@@ -46,9 +63,13 @@ interface SmsPipelineProcessor {
 }
 
 /**
- * Default SMS ingestion pipeline: parses via [SmsParsingEngine], persists minimal redacted SMS audit
- * records (`SmsMessageRecord` + `SmsProcessingHistoryRecord`), updates `BalanceSnapshot` on balance
- * alerts or trailing balance clauses, and persists parsed transactions.
+ * End-to-end 8-stage local SMS ingestion pipeline:
+ * 1-5. Parse via [SmsParsingEngine] (sender classification, OTP/promo/failed rejection, multi-txn split).
+ * 6. 3-Layer Deduplication (L1 SMS key, L2 UTR/RRN merge, L3 ±120s fuzzy window).
+ * 7. Transfer, Credit Card Settlement, and Refund/Reversal pairing via [TransferAndSettlementMatcher].
+ * 8. Deterministic Classification & Confidence scoring via [TransactionClassificationEngine] using
+ *    local [MerchantRepository] rules/aliases/catalog -> Persist Transaction + PendingClarification
+ *    + BalanceSnapshot + Account calculated balance.
  */
 @Singleton
 class DefaultSmsPipelineProcessor @Inject constructor(
@@ -56,7 +77,10 @@ class DefaultSmsPipelineProcessor @Inject constructor(
     private val smsAuditRepository: SmsAuditRepository,
     private val accountRepository: AccountRepository,
     private val transactionRepository: TransactionRepository,
+    private val merchantRepository: MerchantRepository,
+    private val clarificationRepository: ClarificationRepository,
     private val balanceSnapshotRepository: BalanceSnapshotRepository,
+    private val clarificationDispatcher: ClarificationNotificationDispatcher,
     private val wallClock: WallClock,
 ) : SmsPipelineProcessor {
 
@@ -72,9 +96,10 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         if (input.androidSmsId != null && smsAuditRepository.existsByAndroidSmsId(input.androidSmsId!!)) {
             return SmsIngestionResult(status = SmsProcessingStatus.DUPLICATE, duplicateSkipped = true)
         }
+        val senderKey = outcome.senderInfo.normalizedCode.ifEmpty { input.senderAddress.trim() }
         val minuteBucket = input.receivedAtEpochMs / 60_000L
         val existingSms = smsAuditRepository.findByDeduplicationKey(
-            senderAddress = outcome.senderInfo.normalizedCode.ifEmpty { input.senderAddress.trim() },
+            senderAddress = senderKey,
             bodySha256 = outcome.bodySha256,
             receivedMinuteBucket = minuteBucket,
         )
@@ -82,7 +107,6 @@ class DefaultSmsPipelineProcessor @Inject constructor(
             return SmsIngestionResult(status = SmsProcessingStatus.DUPLICATE, duplicateSkipped = true)
         }
 
-        val senderKey = outcome.senderInfo.normalizedCode.ifEmpty { input.senderAddress.trim() }
         val smsId = UUID.randomUUID().toString()
 
         return when (outcome) {
@@ -179,8 +203,23 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     ),
                 )
 
+                val enabledRules = merchantRepository.getEnabledRulesOrderedByPriority()
+                val aliasesByKey = merchantRepository.getAllAliases().associateBy { it.normalizedAlias }
+                val merchantsById = merchantRepository.getAllMerchants().associateBy { it.id }
+
                 val createdIds = mutableListOf<String>()
+                val mergedIds = mutableListOf<String>()
+                val pendingClarificationIds = mutableListOf<String>()
                 var updatedBalance = false
+                var duplicateCount = 0
+                var minConfidence = 100
+
+                val sourceType = if (triggerSource == SmsProcessingTriggerSource.HISTORICAL_IMPORT) {
+                    TransactionSourceType.SMS_IMPORT
+                } else {
+                    TransactionSourceType.SMS_AUTO
+                }
+
                 for (candidate in outcome.candidates) {
                     val account = resolveOrCreateAccount(
                         institutionName = candidate.bankName ?: outcome.senderInfo.bankName,
@@ -189,12 +228,200 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         currency = candidate.currency,
                         now = now,
                     )
-                    val txnId = persistCandidate(candidate, account, smsId, now)
+
+                    // Stage 6: Layer 2 (UTR/RRN) & Layer 3 (fuzzy window) deduplication
+                    val existingByRef = candidate.referenceNumber
+                        ?.takeIf { it.length >= 6 }
+                        ?.let { transactionRepository.findByReferenceNumber(it) }
+                        ?: emptyList()
+                    val fuzzyWindowTxns = transactionRepository.getInTimeWindow(
+                        fromEpochMs = candidate.occurredAtEpochMs - DeduplicationEngine.FUZZY_WINDOW_MS,
+                        toEpochMs = candidate.occurredAtEpochMs + DeduplicationEngine.FUZZY_WINDOW_MS,
+                    )
+
+                    val dedupVerdict = DeduplicationEngine.evaluate(
+                        candidate = candidate,
+                        resolvedAccountId = account.id,
+                        existingByReference = existingByRef,
+                        recentWindowTransactions = fuzzyWindowTxns,
+                        nowEpochMs = now,
+                    )
+
+                    when (dedupVerdict) {
+                        is DeduplicationVerdict.MergeByReference -> {
+                            // Re-classify merged transaction if merchant/VPA improved and wasn't user-verified
+                            val merged = enrichMergedTransactionIfHelpful(
+                                merged = dedupVerdict.merged,
+                                candidate = candidate,
+                                senderCode = senderKey,
+                                enabledRules = enabledRules,
+                                aliasesByKey = aliasesByKey,
+                                merchantsById = merchantsById,
+                            )
+                            transactionRepository.upsert(merged)
+                            mergedIds += merged.id
+                            duplicateCount++
+                            // Still record balance snapshot if this second alert carries an available balance
+                            val reportedBal = candidate.availableBalanceMinor ?: outcome.reportedBalanceMinor
+                            if (reportedBal != null && !updatedBalance) {
+                                recordBalanceSnapshot(
+                                    account = account,
+                                    reportedBalanceMinor = reportedBal,
+                                    sourceSmsId = smsId,
+                                    recordedAtEpochMs = candidate.occurredAtEpochMs,
+                                    now = now,
+                                )
+                                updatedBalance = true
+                            }
+                            continue
+                        }
+
+                        is DeduplicationVerdict.SuppressFuzzyDuplicate -> {
+                            duplicateCount++
+                            continue
+                        }
+
+                        is DeduplicationVerdict.PossibleDuplicateNeedsReview,
+                        DeduplicationVerdict.Unique,
+                        -> Unit
+                    }
+
+                    val possibleDuplicate = dedupVerdict is DeduplicationVerdict.PossibleDuplicateNeedsReview
+
+                    // Stage 7: Transfer, Credit Card Settlement & Refund/Reversal matching
+                    val allAccountsById = accountRepository.getAll().associateBy { it.id }
+                    val lookbackMs = if (candidate.transactionType == TransactionType.REFUND ||
+                        candidate.transactionType == TransactionType.REVERSAL
+                    ) {
+                        TransferAndSettlementMatcher.REFUND_LOOKBACK_MS
+                    } else {
+                        TransferAndSettlementMatcher.CC_SETTLEMENT_WINDOW_MS
+                    }
+                    val matchingCandidates = transactionRepository.getInTimeWindow(
+                        fromEpochMs = candidate.occurredAtEpochMs - lookbackMs,
+                        toEpochMs = candidate.occurredAtEpochMs + TransferAndSettlementMatcher.CC_SETTLEMENT_WINDOW_MS,
+                    )
+                    val transferMatch = TransferAndSettlementMatcher.match(
+                        candidate = candidate,
+                        resolvedAccount = account,
+                        allAccountsById = allAccountsById,
+                        recentTransactions = matchingCandidates,
+                    )
+
+                    // Stage 8: Deterministic Classification & Confidence Rubric
+                    val decision = TransactionClassificationEngine.classify(
+                        candidate = candidate,
+                        senderCode = senderKey,
+                        enabledRulesOrdered = enabledRules,
+                        aliasesByNormalizedKey = aliasesByKey,
+                        merchantsById = merchantsById,
+                        transferMatch = transferMatch,
+                        possibleDuplicate = possibleDuplicate,
+                    )
+                    minConfidence = minOf(minConfidence, decision.confidenceScore)
+
+                    val txnId = UUID.randomUUID().toString()
+                    val counterpartyAccountId = when (transferMatch) {
+                        is TransferSettlementMatch.InternalTransferPaired -> transferMatch.counterpartyAccountId
+                        is TransferSettlementMatch.CreditCardSettlement -> transferMatch.creditCardAccountId
+                        else -> null
+                    }
+                    val linkedTxnId = when (transferMatch) {
+                        is TransferSettlementMatch.InternalTransferPaired -> transferMatch.counterpartyTransaction.id
+                        is TransferSettlementMatch.CreditCardSettlement -> transferMatch.counterpartyTransaction?.id
+                        is TransferSettlementMatch.RefundOrReversalLinked -> transferMatch.originalDebit.id
+                        else -> null
+                    }
+
+                    val fingerprint = SmsAmountAndDateExtractor.sha256Hex(
+                        "${account.id}|${candidate.amountMinor}|${candidate.direction}|${candidate.localDate}|${candidate.referenceNumber ?: smsId}",
+                    )
+                    val transaction = FinancialTransaction(
+                        id = txnId,
+                        amountMinor = candidate.amountMinor,
+                        currency = candidate.currency,
+                        transactionType = decision.transactionType,
+                        direction = candidate.direction,
+                        occurredAtEpochMs = candidate.occurredAtEpochMs,
+                        localDate = candidate.localDate,
+                        accountId = account.id,
+                        counterpartyAccountId = counterpartyAccountId,
+                        merchantId = decision.merchantId,
+                        rawMerchantText = candidate.rawMerchantText,
+                        recipientName = decision.merchantDisplayName,
+                        recipientUpiVpa = candidate.upiVpa,
+                        categoryId = decision.categoryId,
+                        description = candidate.description,
+                        referenceNumber = candidate.referenceNumber,
+                        sourceSmsId = smsId,
+                        sourceType = sourceType,
+                        confidenceLevel = decision.confidenceLevel,
+                        confidenceScore = decision.confidenceScore,
+                        verificationStatus = decision.verificationStatus,
+                        linkedTransactionId = linkedTxnId,
+                        dedupFingerprint = fingerprint,
+                        isExcludedFromTotals = decision.isExcludedFromTotals,
+                        createdAtEpochMs = now,
+                        updatedAtEpochMs = now,
+                    )
+                    transactionRepository.upsert(transaction)
                     createdIds += txnId
+
+                    // Bidirectional link & reclassification for paired counterparty transaction
+                    applyCounterpartyLink(transferMatch, transaction, now)
+
+                    // Update matched merchant rule hit count
+                    decision.matchedRuleId?.let { ruleId ->
+                        merchantRepository.incrementRuleHitCount(ruleId, now)
+                    }
+
+                    // Update account calculated balance (delta)
+                    val signedDelta = if (candidate.direction == TransactionDirection.CREDIT) {
+                        candidate.amountMinor
+                    } else {
+                        -candidate.amountMinor
+                    }
+                    val updatedCalcBalance = account.calculatedBalanceMinor + signedDelta
+                    accountRepository.updateCalculatedBalance(
+                        accountId = account.id,
+                        calculatedBalanceMinor = updatedCalcBalance,
+                        updatedAtEpochMs = now,
+                    )
+                    val updatedAccount = account.copy(calculatedBalanceMinor = updatedCalcBalance)
+
+                    // Create PendingClarification for Medium/Low confidence or Possible Duplicate
+                    if (decision.needsClarification) {
+                        val clarification = PendingClarification(
+                            id = UUID.randomUUID().toString(),
+                            transactionId = txnId,
+                            promptReason = decision.clarificationReason ?: ClarificationPromptReason.LOW_CONFIDENCE_CATEGORY,
+                            suggestedCategoryIds = decision.suggestedCategoryIds,
+                            status = ClarificationStatus.OPEN,
+                            interactionChannel = if (triggerSource == SmsProcessingTriggerSource.HISTORICAL_IMPORT) {
+                                ClarificationChannel.IN_APP
+                            } else {
+                                ClarificationChannel.NOTIFICATION
+                            },
+                            createdAtEpochMs = now,
+                        )
+                        clarificationRepository.upsert(clarification)
+                        pendingClarificationIds += clarification.id
+
+                        // Only trigger live notification for real-time / intake drain (never spam during historical import!)
+                        if (triggerSource != SmsProcessingTriggerSource.HISTORICAL_IMPORT) {
+                            clarificationDispatcher.onClarificationCreated(
+                                clarification = clarification,
+                                transaction = transaction,
+                                account = updatedAccount,
+                            )
+                        }
+                    }
+
+                    // Update balance snapshot if trailing available balance was parsed
                     val reportedBal = candidate.availableBalanceMinor ?: outcome.reportedBalanceMinor
                     if (reportedBal != null && !updatedBalance) {
                         recordBalanceSnapshot(
-                            account = account,
+                            account = updatedAccount,
                             reportedBalanceMinor = reportedBal,
                             sourceSmsId = smsId,
                             recordedAtEpochMs = candidate.occurredAtEpochMs,
@@ -202,6 +429,12 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         )
                         updatedBalance = true
                     }
+                }
+
+                val finalStatus = when {
+                    createdIds.isEmpty() && duplicateCount > 0 -> SmsProcessingStatus.DUPLICATE
+                    createdIds.isNotEmpty() -> SmsProcessingStatus.PARSED
+                    else -> SmsProcessingStatus.PARTIAL
                 }
 
                 smsAuditRepository.insertProcessingHistory(
@@ -212,26 +445,124 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         triggerSource = triggerSource,
                         parserRuleId = outcome.candidates.firstOrNull()?.parserRuleId,
                         parserVersion = SmsParsingEngine.PARSER_VERSION,
-                        status = SmsProcessingStatus.PARSED,
+                        status = finalStatus,
                         extractedTxnCount = createdIds.size,
-                        confidenceScore = if (outcome.candidates.any { it.isGenericFallback }) 55 else 80,
+                        confidenceScore = if (createdIds.isNotEmpty()) minConfidence else 80,
                         processedAtEpochMs = now,
                     ),
                 )
+
                 SmsIngestionResult(
-                    status = SmsProcessingStatus.PARSED,
+                    status = finalStatus,
                     createdTransactionIds = createdIds,
+                    mergedTransactionIds = mergedIds,
+                    pendingClarificationIds = pendingClarificationIds,
                     updatedBalanceSnapshot = updatedBalance,
+                    duplicateSkipped = finalStatus == SmsProcessingStatus.DUPLICATE,
                 )
             }
         }
     }
 
+    private suspend fun applyCounterpartyLink(
+        match: TransferSettlementMatch,
+        newTxn: FinancialTransaction,
+        now: Long,
+    ) {
+        when (match) {
+            is TransferSettlementMatch.InternalTransferPaired -> {
+                val other = match.counterpartyTransaction
+                transactionRepository.upsert(
+                    other.copy(
+                        transactionType = TransactionType.INTERNAL_TRANSFER,
+                        categoryId = TransactionClassificationEngine.CAT_INTERNAL_TRANSFER,
+                        counterpartyAccountId = newTxn.accountId,
+                        linkedTransactionId = newTxn.id,
+                        isExcludedFromTotals = true,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+                transactionRepository.linkTransactions(
+                    primaryTransactionId = newTxn.id,
+                    linkedTransactionId = other.id,
+                    excludeFromTotals = true,
+                    updatedAtEpochMs = now,
+                )
+            }
+
+            is TransferSettlementMatch.CreditCardSettlement -> {
+                val other = match.counterpartyTransaction ?: return
+                transactionRepository.upsert(
+                    other.copy(
+                        transactionType = TransactionType.CREDIT_CARD_PAYMENT,
+                        categoryId = TransactionClassificationEngine.CAT_CC_SETTLEMENT,
+                        counterpartyAccountId = newTxn.accountId,
+                        linkedTransactionId = newTxn.id,
+                        isExcludedFromTotals = match.excludeFromTotals,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+                transactionRepository.linkTransactions(
+                    primaryTransactionId = newTxn.id,
+                    linkedTransactionId = other.id,
+                    excludeFromTotals = match.excludeFromTotals,
+                    updatedAtEpochMs = now,
+                )
+            }
+
+            is TransferSettlementMatch.RefundOrReversalLinked -> {
+                transactionRepository.linkTransactions(
+                    primaryTransactionId = newTxn.id,
+                    linkedTransactionId = match.originalDebit.id,
+                    excludeFromTotals = false,
+                    updatedAtEpochMs = now,
+                )
+            }
+
+            TransferSettlementMatch.InternalTransferSingleLeg,
+            TransferSettlementMatch.None,
+            -> Unit
+        }
+    }
+
+    private fun enrichMergedTransactionIfHelpful(
+        merged: FinancialTransaction,
+        candidate: ParsedTransactionCandidate,
+        senderCode: String,
+        enabledRules: List<com.cashflow.core.model.MerchantRule>,
+        aliasesByKey: Map<String, com.cashflow.core.model.MerchantAlias>,
+        merchantsById: Map<String, com.cashflow.core.model.Merchant>,
+    ): FinancialTransaction {
+        if (merged.categoryId != null && merged.merchantId != null) return merged
+        val reDecision = TransactionClassificationEngine.classify(
+            candidate = candidate.copy(
+                rawMerchantText = merged.rawMerchantText,
+                upiVpa = merged.recipientUpiVpa,
+                description = merged.description,
+            ),
+            senderCode = senderCode,
+            enabledRulesOrdered = enabledRules,
+            aliasesByNormalizedKey = aliasesByKey,
+            merchantsById = merchantsById,
+        )
+        return merged.copy(
+            merchantId = merged.merchantId ?: reDecision.merchantId,
+            recipientName = merged.recipientName ?: reDecision.merchantDisplayName,
+            categoryId = merged.categoryId ?: reDecision.categoryId,
+            confidenceScore = maxOf(merged.confidenceScore, reDecision.confidenceScore),
+            confidenceLevel = if (reDecision.confidenceScore > merged.confidenceScore) {
+                reDecision.confidenceLevel
+            } else {
+                merged.confidenceLevel
+            },
+        )
+    }
+
     private suspend fun resolveOrCreateAccount(
         institutionName: String?,
         maskedSuffix: String?,
-        accountType: com.cashflow.core.model.AccountType,
-        currency: com.cashflow.core.money.CurrencyCode,
+        accountType: AccountType,
+        currency: CurrencyCode,
         now: Long,
     ): Account {
         val normalizedInstitution = institutionName?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown Bank"
@@ -271,49 +602,6 @@ class DefaultSmsPipelineProcessor @Inject constructor(
         )
         accountRepository.upsert(created)
         return created
-    }
-
-    private suspend fun persistCandidate(
-        candidate: ParsedTransactionCandidate,
-        account: Account,
-        smsId: String,
-        now: Long,
-    ): String {
-        val txnId = UUID.randomUUID().toString()
-        val confidenceScore = if (candidate.isGenericFallback) 55 else 75
-        val confidenceLevel = if (confidenceScore >= 80) ConfidenceLevel.HIGH else ConfidenceLevel.MEDIUM
-        val fingerprint = com.cashflow.core.sms.SmsAmountAndDateExtractor.sha256Hex(
-            "${account.id}|${candidate.amountMinor}|${candidate.direction}|${candidate.localDate}|${candidate.referenceNumber ?: smsId}",
-        )
-        transactionRepository.upsert(
-            FinancialTransaction(
-                id = txnId,
-                amountMinor = candidate.amountMinor,
-                currency = candidate.currency,
-                transactionType = candidate.transactionType,
-                direction = candidate.direction,
-                occurredAtEpochMs = candidate.occurredAtEpochMs,
-                localDate = candidate.localDate,
-                accountId = account.id,
-                rawMerchantText = candidate.rawMerchantText,
-                recipientUpiVpa = candidate.upiVpa,
-                description = candidate.description,
-                referenceNumber = candidate.referenceNumber,
-                sourceSmsId = smsId,
-                sourceType = TransactionSourceType.SMS_AUTO,
-                confidenceLevel = confidenceLevel,
-                confidenceScore = confidenceScore,
-                verificationStatus = if (confidenceLevel == ConfidenceLevel.HIGH) {
-                    VerificationStatus.AUTO_CATEGORIZED
-                } else {
-                    VerificationStatus.PENDING_CLARIFICATION
-                },
-                dedupFingerprint = fingerprint,
-                createdAtEpochMs = now,
-                updatedAtEpochMs = now,
-            ),
-        )
-        return txnId
     }
 
     private suspend fun recordBalanceSnapshot(
