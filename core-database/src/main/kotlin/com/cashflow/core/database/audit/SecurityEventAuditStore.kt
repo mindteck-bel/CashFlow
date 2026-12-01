@@ -6,6 +6,7 @@ import com.cashflow.core.database.di.VaultDatabaseManager
 import com.cashflow.core.database.entity.SecurityEventEntity
 import com.cashflow.core.security.ChainedSecurityEvent
 import com.cashflow.core.security.SecurityAuditHashChain
+import com.cashflow.core.security.SecurityAuditReader
 import com.cashflow.core.security.SecurityEventRecord
 import com.cashflow.core.security.SecurityEventSink
 import kotlinx.coroutines.sync.Mutex
@@ -20,9 +21,9 @@ import javax.inject.Singleton
  * (or `GENESIS` for `seq_id = 1`) and verifies full chain integrity on demand.
  */
 @Singleton
-class SecurityEventAuditStore internal constructor(
+class SecurityEventAuditStore(
     private val databaseProvider: () -> CashFlowDatabase?,
-) : SecurityEventSink {
+) : SecurityEventSink, SecurityAuditReader {
 
     @Inject
     constructor(vaultDatabaseManager: VaultDatabaseManager) : this(
@@ -53,6 +54,29 @@ class SecurityEventAuditStore internal constructor(
             true
         }.getOrDefault(false)
     }
+
+    override suspend fun getRecentEvents(limit: Int): List<ChainedSecurityEvent> {
+        val db = databaseProvider() ?: return emptyList()
+        return db.securityEventDao().getAllOrderedAsc()
+            .takeLast(limit.coerceAtLeast(1))
+            .asReversed()
+            .map { entity ->
+                ChainedSecurityEvent(
+                    seqId = entity.seqId,
+                    eventId = entity.eventId,
+                    eventType = entity.eventType,
+                    severity = entity.severity,
+                    actorContext = entity.actorContext,
+                    detailCode = entity.detailCode,
+                    prevEventHash = entity.prevEventHash,
+                    eventHash = entity.eventHash,
+                    occurredAtEpochMs = entity.occurredAt.toEpochMilli(),
+                )
+            }
+    }
+
+    override suspend fun verifyAuditChain(): SecurityAuditHashChain.VerificationResult =
+        verifyIntegrity()
 
     suspend fun verifyIntegrity(): SecurityAuditHashChain.VerificationResult {
         val db = databaseProvider()

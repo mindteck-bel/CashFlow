@@ -31,6 +31,7 @@ import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.repository.UserSecurityRepository
 import com.cashflow.core.security.DatabaseRekeyHook
+import com.cashflow.core.security.SecurityAuditReader
 import com.cashflow.core.security.SecurityEventSink
 import com.cashflow.core.security.VaultKeyProvider
 import dagger.Binds
@@ -115,6 +116,10 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideSecurityEventSink(store: SecurityEventAuditStore): SecurityEventSink = store
+
+    @Provides
+    @Singleton
+    fun provideSecurityAuditReader(store: SecurityEventAuditStore): SecurityAuditReader = store
 }
 
 @Module

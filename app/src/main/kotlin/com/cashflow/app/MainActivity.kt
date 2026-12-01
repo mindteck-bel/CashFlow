@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -21,6 +22,8 @@ import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.security.VaultSessionState
 import com.cashflow.core.security.hardening.IntentSecurityValidator
 import com.cashflow.core.security.hardening.ValidatedAppIntent
+import com.cashflow.core.settings.AppPreferencesStore
+import com.cashflow.core.settings.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -29,6 +32,9 @@ class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var vaultSessionManager: VaultSessionManager
+
+    @Inject
+    lateinit var appPreferencesStore: AppPreferencesStore
 
     @Inject
     lateinit var safeLogger: SafeLogger
@@ -43,7 +49,16 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             val sessionState by vaultSessionManager.sessionState.collectAsStateWithLifecycle()
-            CashFlowTheme {
+            val appearance by appPreferencesStore.appearance.collectAsStateWithLifecycle()
+            val darkTheme = when (appearance.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            CashFlowTheme(
+                darkTheme = darkTheme,
+                dynamicColor = appearance.dynamicColorEnabled,
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     CashFlowRootApp(
                         sessionState = sessionState,

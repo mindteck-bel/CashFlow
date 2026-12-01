@@ -900,6 +900,46 @@ class VaultManager(
         }
     }
 
+    /**
+     * Generates a brand-new 256-bit Recovery Key and atomically replaces Slot 4 while keeping
+     * the existing `DB_DEK` and all other slots intact. Requires an unlocked vault with fresh re-auth.
+     */
+    suspend fun regenerateRecoveryKey(): AppResult<RecoveryKeyCodec.GeneratedRecoveryKey> {
+        if (!vaultSessionManager.isReauthFresh()) {
+            return AppResult.Failure(AppError.Security("Recent identity verification is required to regenerate the Recovery Key"))
+        }
+        val dbDek = vaultKeyProvider.copyActiveDbKeyOrNull()
+            ?: return AppResult.Failure(AppError.Security("Vault must be unlocked to regenerate the Recovery Key"))
+        val generated = RecoveryKeyCodec.generate()
+        return try {
+            val header = when (val readRes = headerStore.read()) {
+                is AppResult.Success -> readRes.value
+                is AppResult.Failure -> return readRes
+            }
+            val now = wallClock.nowEpochMs()
+            val newRecoverySlot = wrapRecoverySlot(generated.rawKeyBytes, dbDek, header.keyVersion, now)
+            val updatedHeader = header.copy(
+                recoverySlot = newRecoverySlot,
+                updatedAtEpochMs = now,
+            )
+            when (val writeRes = headerStore.writeAtomic(updatedHeader)) {
+                is AppResult.Success -> {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.RECOVERY_KEY_CREATED,
+                        severity = SecurityEventSeverity.INFO,
+                        detailCode = "REGENERATED",
+                    )
+                    AppResult.Success(generated)
+                }
+                is AppResult.Failure -> writeRes
+            }
+        } catch (t: Throwable) {
+            AppResult.Failure(AppError.Security("Recovery Key regeneration failed", t))
+        } finally {
+            Arrays.fill(dbDek, 0.toByte())
+        }
+    }
+
     suspend fun updateInactivityTimeout(seconds: Long): AppResult<Unit> {
         val clamped = seconds.coerceIn(0L, 900L)
         val header = when (val readRes = headerStore.read()) {

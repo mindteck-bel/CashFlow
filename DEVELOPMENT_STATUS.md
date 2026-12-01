@@ -22,7 +22,8 @@
 | **Phase 9** | Account Management | Completed & Tested | `dev` (`613c8b6`) | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` (`2cfddba`) | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` (`6a7dd0b`) | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` (`9a26b11`) | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 13** | Settings, Security/Privacy Screens & Complete 25-Screen Parity | Completed & Tested | `dev` | 97/97 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 
 ---
 
@@ -302,10 +303,30 @@
 
 ---
 
+## Phase 13 — Settings, Security/Privacy Screens & Complete 25-Screen Material 3 Expressive Parity
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Persisted Appearance & Notification Preferences (`:core`, `:core-security`, `:app`):**
+  - `AppPreferencesStore` & `SharedPrefsAppPreferencesStore`: persists `ThemeMode` (`SYSTEM`, `LIGHT`, `DARK`), `dynamicColorEnabled` (default `false` preserving Emerald & Graphite), `SmartAssistantMode` (`SMART_NOTIFICATION`, `NOTIFICATION_ONLY`, `SILENT_REVIEW`, synchronized with `cashflow_clarification_prefs`), and all 6 per-category notification toggles without persisting any sensitive financial data.
+  - Wired `AppPreferencesStore.appearance` directly into `:app` `MainActivity` -> `CashFlowTheme(darkTheme = ..., dynamicColor = ...)`.
+- **Vault Recovery Key Regeneration & Security Audit Reader (`:core`, `:core-security`, `:core-database`):**
+  - Added `VaultManager.regenerateRecoveryKey()` requiring an unlocked vault and fresh re-auth to atomically replace Slot 4 (`recoverySlot`), invalidate the prior Recovery Key, and log `SecurityEventType.RECOVERY_KEY_CREATED`.
+  - Added `SecurityAuditReader` contract implemented by `SecurityEventAuditStore` to expose chronological `ChainedSecurityEvent` records and live SHA-256 hash-chain integrity verification to the Settings UI.
+- **Complete `:feature-settings` Screens & 25-Screen Parity (Zero Placeholders Remaining):**
+  - `SettingsHomeScreen` & `SettingsViewModel`: immediate `"Lock Vault Now"` action, persisted Theme Mode + Dynamic Color controls, and full navigation hub to all 10 workspace/security destinations (Accounts, Categories, Merchants & Rules, Budgets & Goals, SMS Processing History, Pending Clarifications, Notification Preferences, Security Settings, Backup & Restore, Privacy & Data Management).
+  - `NotificationPreferencesScreen` & `NotificationPreferencesViewModel` (Screen 22): Smart Assistant interaction mode selector, all 6 per-category notification toggles, lock-screen `VISIBILITY_SECRET` redaction disclosure, and live Android `POST_NOTIFICATIONS` permission status badge.
+  - `SecuritySettingsScreen` & `SecuritySettingsViewModel` (Screen 23): fresh re-auth banner, Change PIN (enforcing `PinPolicy` 8+ digits & fresh re-auth), `BIOMETRIC_STRONG` toggle, opt-in Device Credential fallback toggle with explicit security trade-off notice, configurable auto-lock inactivity timeout chips, atomic `DB_DEK` key rotation (`VaultManager.rotateDatabaseKey`), Recovery Key regeneration with confirmation, live `EnvironmentIntegrityChecker` advisory status card, and tamper-evident Security Event Audit Log viewer with `INTACT`/`TAMPERED` hash-chain verification badge.
+  - `PrivacyAndDataManagementScreen` & `PrivacyAndDataViewModel` (Screen 25): zero-network offline guarantee summary, live `RECEIVE_SMS` / `READ_SMS` permission status & read-only disclosure, live encrypted record counts across all tables, `"Clear Redacted SMS Snippets"` purge control, and `"Secure Local Vault Wipe"` gated by fresh re-auth + explicit `"DELETE ALL"` confirmation.
+  - Verified by `SettingsFeatureTest` (3 Robolectric + Room integration tests covering preference persistence & vault lock, full security settings lifecycle + re-auth gating + PIN change + `DB_DEK` rotation + Recovery Key regeneration + hash-chain audit log, and privacy record counts + snippet purge + atomic local wipe).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 94/94 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
+Result: **BUILD SUCCESSFUL — 97/97 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -337,11 +358,12 @@ Result: **BUILD SUCCESSFUL — 94/94 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
+| `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **32 test suites** | **94** | **0** |
+| **Total** | **33 test suites** | **97** | **0** |
 
 ---
 

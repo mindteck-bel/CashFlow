@@ -15,8 +15,10 @@ import com.cashflow.core.security.VaultSessionManagerImpl
 import com.cashflow.core.security.crypto.AndroidKeystoreKeyManager
 import com.cashflow.core.security.crypto.IntakeDropBoxQueue
 import com.cashflow.core.security.crypto.KeystoreProvider
+import com.cashflow.core.security.preferences.SharedPrefsAppPreferencesStore
 import com.cashflow.core.security.vault.VaultHeaderStore
 import com.cashflow.core.security.vault.VaultManager
+import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.time.DispatcherProvider
 import com.cashflow.core.time.MonotonicClock
 import com.cashflow.core.time.SystemWallClock
@@ -51,6 +53,10 @@ abstract class SecurityBindingsModule {
     @Binds
     @Singleton
     abstract fun bindSecurityEventLogger(impl: SecurityEventLoggerImpl): SecurityEventLogger
+
+    @Binds
+    @Singleton
+    abstract fun bindAppPreferencesStore(impl: SharedPrefsAppPreferencesStore): AppPreferencesStore
 }
 
 @Module

@@ -151,3 +151,8 @@ interface SecurityEventLogger {
 
     suspend fun flushToPersistentSink()
 }
+
+interface SecurityAuditReader {
+    suspend fun getRecentEvents(limit: Int = 50): List<ChainedSecurityEvent>
+    suspend fun verifyAuditChain(): SecurityAuditHashChain.VerificationResult
+}

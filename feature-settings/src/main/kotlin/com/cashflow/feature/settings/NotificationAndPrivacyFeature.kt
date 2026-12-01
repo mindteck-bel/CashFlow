@@ -1,0 +1,639 @@
+package com.cashflow.feature.settings
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.cashflow.core.backup.BackupSnapshotStore
+import com.cashflow.core.designsystem.components.CashFlowStatusBadge
+import com.cashflow.core.designsystem.components.CashFlowCard
+import com.cashflow.core.designsystem.components.CashFlowSectionHeader
+import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.security.SecurityEventLogger
+import com.cashflow.core.security.SecurityEventSeverity
+import com.cashflow.core.security.SecurityEventType
+import com.cashflow.core.security.VaultSessionManager
+import com.cashflow.core.settings.AppPreferencesStore
+import com.cashflow.core.settings.NotificationPreferencesState
+import com.cashflow.core.settings.SmartAssistantMode
+import com.cashflow.core.time.DispatcherProvider
+import com.cashflow.core.ui.components.FeatureShellScreen
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+// --- Screen 22: Notification Preferences ---
+
+@HiltViewModel
+class NotificationPreferencesViewModel @Inject constructor(
+    private val appPreferencesStore: AppPreferencesStore,
+) : ViewModel() {
+
+    val state: StateFlow<NotificationPreferencesState> = appPreferencesStore.notifications
+
+    fun selectSmartAssistantMode(mode: SmartAssistantMode) {
+        appPreferencesStore.setSmartAssistantMode(mode)
+    }
+
+    fun setNewTransactionAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(newTransactionAlerts = enabled) }
+    }
+
+    fun setPendingClarificationAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(pendingClarificationAlerts = enabled) }
+    }
+
+    fun setUpcomingSubscriptionAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(upcomingSubscriptionAlerts = enabled) }
+    }
+
+    fun setEmiReminderAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(emiReminderAlerts = enabled) }
+    }
+
+    fun setBudgetWarningAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(budgetWarningAlerts = enabled) }
+    }
+
+    fun setMonthlySummaryAlerts(enabled: Boolean) {
+        appPreferencesStore.updateNotifications { it.copy(monthlySummaryAlerts = enabled) }
+    }
+}
+
+@Composable
+fun NotificationPreferencesScreen(
+    onBack: () -> Unit,
+    viewModel: NotificationPreferencesViewModel = hiltViewModel(),
+) {
+    val prefs by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    } else {
+        true
+    }
+
+    FeatureShellScreen(
+        title = "Notification Preferences",
+        subtitle = "Configure Smart Assistant mode and local reminder categories. All alerts remain lock-screen safe.",
+        badgeLabel = "Screen 22 • Notifications",
+        onBack = onBack,
+    ) {
+        item(key = "permission_status") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Android Notification Permission",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        CashFlowStatusBadge(
+                            label = if (notificationsGranted) "Granted" else "Denied",
+                            containerColor = if (notificationsGranted) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            contentColor = if (notificationsGranted) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
+                        )
+                    }
+                    Text(
+                        text = if (notificationsGranted) {
+                            "CashFlow can deliver local, battery-friendly notifications on this device."
+                        } else {
+                            "POST_NOTIFICATIONS is currently denied. CashFlow will silently queue updates in-app without crashing."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "lockscreen_redaction") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                    Text(
+                        text = "Lock-Screen Privacy Redaction",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Every CashFlow notification uses VISIBILITY_SECRET with a redacted public placeholder. " +
+                            "Amounts, merchants, and account details are never shown while your device or vault is locked.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "assistant_mode_header") {
+            CashFlowSectionHeader(title = "Smart Assistant Interaction Mode")
+        }
+
+        item(key = "assistant_mode_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    SmartAssistantMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
+                        ) {
+                            RadioButton(
+                                selected = prefs.smartAssistantMode == mode,
+                                onClick = { viewModel.selectSmartAssistantMode(mode) },
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mode.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = mode.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "categories_header") {
+            CashFlowSectionHeader(title = "Notification Categories")
+        }
+
+        item(key = "category_toggles") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md)) {
+                    NotificationToggleRow(
+                        title = "New Transactions",
+                        subtitle = "Alert when an SMS transaction is parsed and recorded locally",
+                        checked = prefs.newTransactionAlerts,
+                        onCheckedChange = viewModel::setNewTransactionAlerts,
+                    )
+                    NotificationToggleRow(
+                        title = "Pending Clarifications",
+                        subtitle = "Prompt when a transaction needs category or transfer confirmation",
+                        checked = prefs.pendingClarificationAlerts,
+                        onCheckedChange = viewModel::setPendingClarificationAlerts,
+                    )
+                    NotificationToggleRow(
+                        title = "Upcoming Subscriptions",
+                        subtitle = "Advance reminders before active recurring charges renew",
+                        checked = prefs.upcomingSubscriptionAlerts,
+                        onCheckedChange = viewModel::setUpcomingSubscriptionAlerts,
+                    )
+                    NotificationToggleRow(
+                        title = "EMI & Mandate Reminders",
+                        subtitle = "Advance alerts for upcoming loan EMIs and auto-debits",
+                        checked = prefs.emiReminderAlerts,
+                        onCheckedChange = viewModel::setEmiReminderAlerts,
+                    )
+                    NotificationToggleRow(
+                        title = "Budget Threshold Warnings",
+                        subtitle = "Notify once when a monthly budget hits 80% or 100%",
+                        checked = prefs.budgetWarningAlerts,
+                        onCheckedChange = viewModel::setBudgetWarningAlerts,
+                    )
+                    NotificationToggleRow(
+                        title = "Monthly Financial Summaries",
+                        subtitle = "Local-only month-end cash flow recap notification",
+                        checked = prefs.monthlySummaryAlerts,
+                        onCheckedChange = viewModel::setMonthlySummaryAlerts,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xxs),
+        ) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+// --- Screen 25: Privacy & Data Management ---
+
+data class PrivacyDataUiState(
+    val isLoading: Boolean = false,
+    val isReauthFresh: Boolean = false,
+    val recordCounts: Map<String, Int> = emptyMap(),
+    val statusMessage: String? = null,
+    val errorMessage: String? = null,
+)
+
+@HiltViewModel
+class PrivacyAndDataViewModel @Inject constructor(
+    private val backupSnapshotStore: BackupSnapshotStore,
+    private val smsAuditRepository: SmsAuditRepository,
+    private val vaultSessionManager: VaultSessionManager,
+    private val securityEventLogger: SecurityEventLogger,
+    private val dispatchers: DispatcherProvider,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(PrivacyDataUiState())
+    val uiState: StateFlow<PrivacyDataUiState> = _uiState.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, isReauthFresh = vaultSessionManager.isReauthFresh()) }
+            val counts = withContext(dispatchers.io) {
+                runCatching {
+                    backupSnapshotStore.captureSnapshot(includeSmsHistory = true).recordCounts()
+                }.getOrDefault(emptyMap())
+            }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isReauthFresh = vaultSessionManager.isReauthFresh(),
+                    recordCounts = counts,
+                )
+            }
+        }
+    }
+
+    fun requestReauthForWipe() {
+        vaultSessionManager.requestReauth("Confirm your identity before wiping local financial data")
+    }
+
+    fun purgeRedactedSmsSnippets() {
+        viewModelScope.launch {
+            val cleared = withContext(dispatchers.io) {
+                smsAuditRepository.purgeRedactedSnippets()
+            }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Cleared redacted SMS snippets from $cleared audit record(s).",
+                    errorMessage = null,
+                )
+            }
+            refresh()
+        }
+    }
+
+    fun wipeAllLocalData(confirmationPhrase: String) {
+        if (!vaultSessionManager.isReauthFresh()) {
+            _uiState.update {
+                it.copy(errorMessage = "Verify your identity first before wiping local financial data.")
+            }
+            return
+        }
+        if (confirmationPhrase.trim() != WIPE_CONFIRMATION_PHRASE) {
+            _uiState.update {
+                it.copy(errorMessage = "Type \"$WIPE_CONFIRMATION_PHRASE\" exactly to confirm irreversible wipe.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, statusMessage = null) }
+            val result = withContext(dispatchers.io) {
+                runCatching {
+                    backupSnapshotStore.wipeAllFinancialDataAtomically()
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.DATA_WIPED,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        detailCode = "USER_CONFIRMED_LOCAL_WIPE",
+                    )
+                }
+            }
+            if (result.isSuccess) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        statusMessage = "All local financial records have been securely wiped.",
+                        errorMessage = null,
+                    )
+                }
+                refresh()
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = result.exceptionOrNull()?.message ?: "Vault wipe failed.",
+                    )
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val WIPE_CONFIRMATION_PHRASE = "DELETE ALL"
+    }
+}
+
+@Composable
+fun PrivacyAndDataManagementScreen(
+    onBack: () -> Unit,
+    viewModel: PrivacyAndDataViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var wipeConfirmation by rememberSaveable { mutableStateOf("") }
+
+    val receiveSmsGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.RECEIVE_SMS,
+    ) == PackageManager.PERMISSION_GRANTED
+    val readSmsGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_SMS,
+    ) == PackageManager.PERMISSION_GRANTED
+
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+    }
+
+    FeatureShellScreen(
+        title = "Privacy & Data Management",
+        subtitle = "100% offline architecture. Inspect local storage, purge SMS snippets, or securely wipe financial data.",
+        badgeLabel = "Screen 25 • Privacy",
+        onBack = onBack,
+    ) {
+        if (state.statusMessage != null) {
+            item(key = "privacy_status") {
+                CashFlowCard {
+                    Text(
+                        text = state.statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+        if (state.errorMessage != null) {
+            item(key = "privacy_error") {
+                CashFlowCard {
+                    Text(
+                        text = state.errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+
+        item(key = "offline_guarantee") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Zero-Network Offline Guarantee",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        CashFlowStatusBadge(
+                            label = "0 Network Perms",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Text(
+                        text = "CashFlow declares no INTERNET or ACCESS_NETWORK_STATE permissions, bundles zero analytics " +
+                            "or cloud SDKs, and encrypts all local financial tables with SQLCipher AES-256.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "sms_permissions_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "SMS Access & Read-Only Disclosure",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    PermissionStatusRow(label = "Real-time SMS Intake (RECEIVE_SMS)", granted = receiveSmsGranted)
+                    PermissionStatusRow(label = "Historical SMS Import (READ_SMS)", granted = readSmsGranted)
+                    Text(
+                        text = "CashFlow processes financial SMS strictly on-device in read-only mode. " +
+                            "Raw unredacted SMS bodies and OTPs are never persisted to disk.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item(key = "local_counts_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Local Encrypted Records",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        OutlinedButton(onClick = viewModel::refresh) {
+                            Text("Refresh")
+                        }
+                    }
+                    val summaryEntries = listOf(
+                        "Accounts" to (state.recordCounts["accounts"] ?: 0),
+                        "Transactions" to (state.recordCounts["transactions"] ?: 0),
+                        "Categories" to (state.recordCounts["categories"] ?: 0),
+                        "Merchants" to (state.recordCounts["merchants"] ?: 0),
+                        "Subscriptions" to (state.recordCounts["subscriptions"] ?: 0),
+                        "Budgets" to (state.recordCounts["budgets"] ?: 0),
+                        "Financial Goals" to (state.recordCounts["goals"] ?: 0),
+                        "SMS Audit Entries" to (state.recordCounts["smsMessages"] ?: 0),
+                    )
+                    summaryEntries.forEach { (label, count) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = count.toString(),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "sms_snippet_purge") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "SMS Audit Snippet Retention",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Purge optional redacted preview snippets from SMS audit rows while keeping deduplication hashes and parsed transactions intact.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = viewModel::purgeRedactedSmsSnippets,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Clear Redacted SMS Snippets")
+                    }
+                }
+            }
+        }
+
+        item(key = "secure_wipe_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "Secure Local Vault Wipe",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = "Permanently deletes all local accounts, transactions, merchants, subscriptions, budgets, goals, and SMS audit logs. " +
+                            "Export an encrypted .cfbk backup first if you want a copy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!state.isReauthFresh) {
+                        OutlinedButton(
+                            onClick = viewModel::requestReauthForWipe,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Verify Identity to Unlock Wipe")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = wipeConfirmation,
+                        onValueChange = { wipeConfirmation = it },
+                        label = { Text("Type \"${PrivacyAndDataViewModel.WIPE_CONFIRMATION_PHRASE}\" to confirm") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.wipeAllLocalData(wipeConfirmation)
+                            wipeConfirmation = ""
+                        },
+                        enabled = state.isReauthFresh && !state.isLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Text("Wipe All Local Financial Data")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(
+    label: String,
+    granted: Boolean,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        CashFlowStatusBadge(
+            label = if (granted) "Granted" else "Not Granted",
+            containerColor = if (granted) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+            contentColor = if (granted) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
