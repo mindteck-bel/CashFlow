@@ -392,6 +392,12 @@ class SettingsFeatureTest {
             }
         }
 
+    @Test
+    fun `formatAppVersionLabel formats pre-release and stable build versions cleanly`() {
+        assertThat(formatAppVersionLabel("1.0.0-rc4", 1000004)).isEqualTo("v1.0.0-rc4 (1000004)")
+        assertThat(formatAppVersionLabel("v1.0.0", 1000099)).isEqualTo("v1.0.0 (1000099)")
+    }
+
     private suspend fun waitUntil(predicate: () -> Boolean) {
         withTimeout(5_000L) {
             while (!predicate()) {

@@ -17,8 +17,27 @@ val expectedCertSha256 = resolveConfigValue("CASHFLOW_EXPECTED_CERT_SHA256")
     .replace("\"", "")
     .replace("\n", "")
     .replace("\r", "")
-val resolvedVersionCode = resolveConfigValue("CASHFLOW_VERSION_CODE").toIntOrNull() ?: 100
-val resolvedVersionName = resolveConfigValue("CASHFLOW_VERSION_NAME").ifEmpty { "1.0.0" }
+val versionPropsText = providers.fileContents(
+    rootProject.layout.projectDirectory.file("version.properties"),
+).asText.orNull.orEmpty()
+
+fun resolveVersionProperty(key: String): String =
+    versionPropsText
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .firstOrNull { it.startsWith("$key=") }
+        ?.substringAfter('=')
+        ?.trim()
+        .orEmpty()
+
+val defaultVersionCode = resolveVersionProperty("VERSION_CODE").toIntOrNull()
+    ?: error("version.properties must define a valid integer VERSION_CODE")
+val defaultVersionName = resolveVersionProperty("VERSION_NAME").ifEmpty {
+    error("version.properties must define a non-empty VERSION_NAME")
+}
+val resolvedVersionCode = resolveConfigValue("CASHFLOW_VERSION_CODE").toIntOrNull() ?: defaultVersionCode
+val resolvedVersionName = resolveConfigValue("CASHFLOW_VERSION_NAME").ifEmpty { defaultVersionName }
 val hasReleaseSigningConfig = releaseKeystorePath.isNotEmpty() &&
     releaseKeystorePassword.isNotEmpty() &&
     releaseKeyAlias.isNotEmpty() &&
@@ -90,6 +109,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",

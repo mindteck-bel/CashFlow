@@ -623,15 +623,32 @@
 
 ---
 
+## Post-RC Update 5 — Custom HD Launcher Icons, Tracked App Versioning & Android 17 Release Verification
+
+**Status:** Completed & Tested
+
+- **Custom HD Adaptive Launcher Icons (`app/src/main/res/` & `docs/assets/`):**
+  - Integrated the custom HD CashFlow icon package (`mipmap-anydpi-v26/ic_launcher.xml`, `values/colors.xml` `#BDF7DE` background, and density-specific `ic_launcher.png` + `ic_launcher_foreground.png` across `mdpi` through `xxxhdpi`) and archived the `1024x1024` master artwork at `docs/assets/cashflow_icon_master_1024.png` (outside APK resources).
+  - Wired `android:icon="@mipmap/ic_launcher"` and `android:roundIcon="@mipmap/ic_launcher"` in `app/src/main/AndroidManifest.xml` and enforced both in `ManifestSecurityVerificationTest`.
+- **Single-Source-of-Truth App Versioning (`version.properties`, `app/build.gradle.kts`, `.github/workflows/release.yml`, `SettingsFeature`):**
+  - Added root `version.properties` (`VERSION_NAME=1.0.0-rc4`, `VERSION_CODE=1000004`) read in a Gradle configuration-cache-safe manner by `app/build.gradle.kts`, with CI tag overrides (`CASHFLOW_VERSION_NAME` / `CASHFLOW_VERSION_CODE`).
+  - Updated `.github/workflows/release.yml` to strictly validate semantic tags (`vX.Y.Z` or `vX.Y.Z-rcN`/`alphaN`/`betaN`) and derive strictly monotonic `versionCode` values (`(MAJOR * 10000 + MINOR * 100 + PATCH) * 100 + N` for pre-releases, `+ 99` for stable releases).
+  - Surfaced the real build version (`v<VERSION_NAME> (<VERSION_CODE>)` from `BuildConfig`) in **Settings -> About** so installed builds are immediately verifiable on-device.
+- **Android 17 Compatibility & Release Verification Gates:**
+  - Enforced `packaging.jniLibs.useLegacyPackaging = false` in `app/build.gradle.kts` for guaranteed uncompressed 16 KB page-aligned native libraries (`arm64-v8a` `libsqlcipher.so`).
+  - Added `zipalign -c -P 16 -v 4`, `apksigner verify --min-sdk-version 26`, and `aapt2 dump badging` (icon, version metadata, `arm64-v8a`) gates to `.github/workflows/release.yml`, and updated `docs/RELEASE_AND_INSTALL.md` with Android 15–17 Pixel / India Play Protect & ADB installation guidance.
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew :app:processReleaseMainManifest assembleDebug testDebugUnitTest :core:test --rerun-tasks --console=plain`  
-Result: **BUILD SUCCESSFUL — 172/172 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 174/174 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.CashFlowEndToEndLifecycleTest` | 2 | 0 |
-| `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 4 | 0 |
+| `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 5 | 0 |
 | `:app` | `com.cashflow.app.NotificationAndBackgroundWorkerTest` | 6 | 0 |
 | `:app` | `com.cashflow.app.Phase18DataIntegrityIntegrationTest` | 3 | 0 |
 | `:app` | `com.cashflow.app.Phase19ReliabilityAndScaleTest` | 4 | 0 |
@@ -673,14 +690,14 @@ Result: **BUILD SUCCESSFUL — 172/172 tests passed, 0 failed, 0 errors, 0 skipp
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 3 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.InsightsFeatureTest` | 1 | 0 |
-| `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 4 | 0 |
+| `:feature-settings` | `com.cashflow.feature.settings.SettingsFeatureTest` | 5 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.HistoricalSmsInboxImportTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.NotificationListenerPipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 6 | 0 |
-| **Total** | **50 test suites** | **172** | **0** |
+| **Total** | **50 test suites** | **174** | **0** |
 
 ---
 

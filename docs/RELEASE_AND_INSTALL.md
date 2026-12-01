@@ -59,17 +59,30 @@ In your GitHub repository go to **Settings -> Secrets and variables -> Actions -
 
 ---
 
-## 4. Triggering an Automated GitHub Release
+## 4. Versioning & Triggering an Automated GitHub Release
 
-The workflow `.github/workflows/release.yml` runs the full unit test suite, builds R8-minified signed APK + AAB artifacts (APK Signature Scheme v2 & v3), verifies signatures with `apksigner`, verifies zero forbidden permissions (`RECEIVE_SMS`, `INTERNET`, etc.; optional on-demand `READ_SMS` is allowed only for past-message import) with `aapt2`, generates `SHA256SUMS.txt`, wipes the runner keystore, and publishes a GitHub Release.
+### Single Source of Truth (`version.properties`)
+Default local and debug builds read `VERSION_NAME` and `VERSION_CODE` directly from `version.properties` at the repository root (and surface the live build version in **Settings -> About** as `v<VERSION_NAME> (<VERSION_CODE>)`).
+
+Both `version.properties` and `.github/workflows/release.yml` use the same strictly monotonic `versionCode` formula so Android upgrades never collide across release candidates and stable releases:
+
+- `BASE = (MAJOR * 10000 + MINOR * 100 + PATCH) * 100`
+- Pre-release (`vX.Y.Z-rcN`, `-alphaN`, or `-betaN`, `N` in `1..98`): `versionCode = BASE + N` (for example `v1.0.0-rc4` -> `1000004`)
+- Stable release (`vX.Y.Z`): `versionCode = BASE + 99` (for example `v1.0.0` -> `1000099`)
+
+### Release Bump & Tagging Workflow
+1. Update `VERSION_NAME` and `VERSION_CODE` in `version.properties` to match the upcoming release tag (for example `1.0.0-rc4` / `1000004` or `1.0.0` / `1000099`), commit, and push to `dev`.
+2. Push the matching semantic Git tag (or run **Actions -> Release APK & AAB -> Run workflow** with `release_tag`). Invalid or out-of-range tags fail fast before building.
+
+The workflow `.github/workflows/release.yml` runs the full unit test suite, builds R8-minified signed APK + AAB artifacts (APK Signature Scheme v2 & v3) overriding `CASHFLOW_VERSION_NAME` and `CASHFLOW_VERSION_CODE` from the tag, verifies 16 KB page alignment (`zipalign -c -P 16 -v 4`), verifies signatures (`apksigner verify --min-sdk-version 26`), verifies launcher icon / version metadata / `arm64-v8a` native libraries (`aapt2 dump badging`), verifies zero forbidden permissions (`RECEIVE_SMS`, `INTERNET`, etc.; optional on-demand `READ_SMS` is allowed only for past-message import) with `aapt2`, generates `SHA256SUMS.txt`, wipes the runner keystore, and publishes a GitHub Release.
 
 - **Option A — Tag Push:**
   ```bash
-  git tag v1.0.0
-  git push origin v1.0.0
+  git tag v1.0.0-rc4
+  git push origin v1.0.0-rc4
   ```
 - **Option B — Manual Dispatch:**
-  Open **Actions -> Release APK & AAB -> Run workflow**, enter `release_tag` (e.g., `v1.0.0`), and click **Run workflow**.
+  Open **Actions -> Release APK & AAB -> Run workflow**, enter `release_tag` (e.g., `v1.0.0-rc4` or `v1.0.0`), and click **Run workflow**.
 
 ### Building a Signed Release Locally
 
@@ -100,10 +113,39 @@ Outputs:
 1. Tap the downloaded `CashFlow-v1.0.0-release.apk` on your Android device.
 2. If prompted, tap **Settings** and allow **Install unknown apps** for your browser or file manager, then return and tap **Install**.
 
-### Step 3: Google Play Protect Notice (Expected for Sideloaded Personal APKs)
-CashFlow declares **zero network permissions** (`INTERNET` stripped) and **no `RECEIVE_SMS` permission**. It declares only optional on-demand `READ_SMS` for user-triggered past-message import, while using `NotificationListenerService` for live bank/UPI alerts. Because a sideloaded APK is installed directly from GitHub Releases rather than the Play Store, **Google Play Protect** may show an *"Unrecognized app"* prompt on first install:
-- Tap **More details -> Install anyway**.
-- You can verify before installing that the APK contains **zero network permissions and zero `RECEIVE_SMS`** (`aapt2 dump permissions`) and matches the published `SHA256SUMS.txt`.
+### Step 3: Android 15–17 Sideloading, Google Play Protect & Advanced Protection
+CashFlow declares **zero network permissions** (`INTERNET` stripped) and **no `RECEIVE_SMS` permission**. It declares only optional on-demand `READ_SMS` for user-triggered past-message import and `CashFlowNotificationListenerService` (`BIND_NOTIFICATION_LISTENER_SERVICE`) for live bank/UPI alerts.
+
+On **Google Pixel / Android 15–17** (especially in **India** and other markets where Google Play Protect Enhanced Fraud Protection is active), installing an APK from Chrome, WhatsApp, or **Files by Google** can be blocked with **"You can't install the app on your device."**, **"App blocked to protect your device"**, or **"App developer unverified"** for three OS-level reasons (not an APK corruption error):
+
+1. **Google Play Protect Enhanced Fraud Protection (India & 185+ markets):** Automatically blocks browser/file-manager sideloaded APKs declaring `READ_SMS`, `BIND_NOTIFICATION_LISTENER_SERVICE`, `RECEIVE_SMS`, or `BIND_ACCESSIBILITY_SERVICE`, often without an *"Install anyway"* button.
+2. **Android 16/17 Device-Level Advanced Protection:** When enabled under **Settings -> Security & privacy -> Advanced Protection**, Android blocks all sideloaded APKs outside Google Play.
+3. **Android 17 Developer Verification:** Blocks unregistered sideloaded APKs via standard on-device installers while allowing ADB installations.
+
+#### Recommended Install Method on Pixel / Android 17 (USB or Wireless ADB)
+Installing over ADB keeps Google Play Protect enabled, avoids browser/file-manager sideload blocks, and prints exact `INSTALL_FAILED_*` diagnostics if anything device-specific fails:
+
+```bash
+# Verify SHA-256 first
+sha256sum -c SHA256SUMS.txt
+
+# Enable Developer options -> USB debugging (or Wireless debugging), then install:
+adb install CashFlow-v1.0.0-rc4-release.apk
+# Or upgrade cleanly in place over an earlier CashFlow build signed with the same keystore:
+adb install -r CashFlow-v1.0.0-rc4-release.apk
+```
+
+After installation, open **Settings -> About** in CashFlow to confirm the installed `v<VERSION_NAME> (<VERSION_CODE>)` build.
+
+#### On-Device Sideloading Fallback (Without a Computer)
+1. Confirm **Settings -> Security & privacy -> Advanced Protection** is turned off (if previously enabled).
+2. Confirm the downloaded file matches `SHA256SUMS.txt` and is not a partial download.
+3. If Play Protect shows *"Unrecognized app"* with **More details**, tap **More details -> Install anyway**.
+4. If Play Protect Enhanced Fraud Protection blocks installation without an *"Install anyway"* button (or **Files by Google** shows *"You can't install the app on your device."*):
+   - Open **Google Play Store -> Profile icon (top right) -> Play Protect -> Settings (gear icon)**.
+   - Temporarily pause **Scan apps with Play Protect**.
+   - Install the verified `CashFlow-v1.0.0-rc4-release.apk`.
+   - Immediately return to **Play Protect -> Settings** and turn **Scan apps with Play Protect** back on.
 
 ### Step 4: Live Notification Access, Optional Past SMS Import & Android 13+ Restricted Settings
 CashFlow captures live transaction alerts on-device via Android's **Notification Access** (`NotificationListenerService`) using a curated Financial & SMS app allowlist (standard SMS apps + Indian UPI/bank/card/wallet apps; personal chat/social apps are never inspected by default).
