@@ -64,7 +64,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Arrays
 import javax.inject.Inject
@@ -682,6 +682,6 @@ fun BackupAndRestoreScreen(
 }
 
 private fun formatEpochUtc(epochMs: Long): String =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
-        .withZone(ZoneOffset.UTC)
+    DateTimeFormatter.ofPattern("dd/MM/yyyy, hh:mm a")
+        .withZone(ZoneId.systemDefault())
         .format(Instant.ofEpochMilli(epochMs))

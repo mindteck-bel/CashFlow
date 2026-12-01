@@ -159,7 +159,7 @@ class PendingClarificationsViewModel @Inject constructor(
             clarificationId = clarification.id,
             transactionId = txn.id,
             formattedAmount = Money(txn.amountMinor, txn.currency).formatDisplay(),
-            directionLabel = if (txn.direction == TransactionDirection.DEBIT) "debited" else "credited",
+            directionLabel = if (txn.direction == TransactionDirection.DEBIT) "spent" else "received",
             accountLabel = "$bank$mask",
             merchantOrRawText = txn.recipientName ?: txn.rawMerchantText ?: "Unknown Merchant",
             upiVpa = txn.recipientUpiVpa,
@@ -223,7 +223,7 @@ class SmartClarificationSheetViewModel @Inject constructor(
                 else -> false
             }
             val formattedMoney = Money(txn.amountMinor, txn.currency).formatDisplay()
-            val verb = if (txn.direction == TransactionDirection.DEBIT) "debited" else "credited"
+            val verb = if (txn.direction == TransactionDirection.DEBIT) "spent" else "received"
             val bank = account?.institutionName?.takeIf { it.isNotBlank() } ?: account?.name ?: "Account"
             val mask = account?.maskedNumber?.takeIf { it.isNotBlank() }?.let { " ••••$it" }.orEmpty()
 

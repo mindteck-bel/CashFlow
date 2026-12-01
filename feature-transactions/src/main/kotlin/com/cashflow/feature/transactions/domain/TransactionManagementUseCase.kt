@@ -18,8 +18,8 @@ import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.sms.SmsAmountAndDateExtractor
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.time.WallClock
-import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
@@ -69,8 +69,10 @@ class TransactionManagementUseCase @Inject constructor(
             return AppResult.Failure(AppError.ValidationError("NON_POSITIVE_AMOUNT", "Amount must be greater than zero"))
         }
 
-        val occurredAtEpochMs = parseLocalDateToEpochMs(input.localDate)
-            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Date must use YYYY-MM-DD format"))
+        val normalizedDate = CashFlowDateFormatter.parseToIso(input.localDate)
+            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
+        val occurredAtEpochMs = parseLocalDateToEpochMs(normalizedDate)
+            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
 
         val now = wallClock.nowEpochMs()
         val txnId = "txn_manual_${UUID.randomUUID().toString().take(12)}"
@@ -94,7 +96,7 @@ class TransactionManagementUseCase @Inject constructor(
             input.transactionType == TransactionType.CREDIT_CARD_PAYMENT
 
         val fingerprint = SmsAmountAndDateExtractor.sha256Hex(
-            "${account.id}|${parsedMoney.amountMinor}|${input.direction}|${input.localDate}|$txnId",
+            "${account.id}|${parsedMoney.amountMinor}|${input.direction}|$normalizedDate|$txnId",
         )
 
         val transaction = FinancialTransaction(
@@ -104,7 +106,7 @@ class TransactionManagementUseCase @Inject constructor(
             transactionType = input.transactionType,
             direction = input.direction,
             occurredAtEpochMs = occurredAtEpochMs,
-            localDate = input.localDate,
+            localDate = normalizedDate,
             accountId = account.id,
             merchantId = learning?.merchant?.id,
             rawMerchantText = cleanMerchant,
@@ -144,12 +146,13 @@ class TransactionManagementUseCase @Inject constructor(
             return AppResult.Failure(AppError.ValidationError("NON_POSITIVE_AMOUNT", "Amount must be greater than zero"))
         }
 
-        val normalizedDate = input.localDate.trim()
+        val normalizedDate = CashFlowDateFormatter.parseToIso(input.localDate)
+            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
         val occurredAtEpochMs = if (normalizedDate == existing.localDate) {
             existing.occurredAtEpochMs
         } else {
             parseLocalDateToEpochMs(normalizedDate)
-                ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Date must use YYYY-MM-DD format"))
+                ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid date (dd/mm/yyyy)"))
         }
 
         val now = wallClock.nowEpochMs()
@@ -305,12 +308,10 @@ class TransactionManagementUseCase @Inject constructor(
         }
 
         fun parseLocalDateToEpochMs(localDate: String): Long? =
-            runCatching {
-                LocalDate.parse(localDate.trim())
-                    .atTime(12, 0)
-                    .toInstant(ZoneOffset.UTC)
-                    .toEpochMilli()
-            }.getOrNull()
+            CashFlowDateFormatter.parseLocalDate(localDate)
+                ?.atTime(12, 0)
+                ?.toInstant(ZoneOffset.UTC)
+                ?.toEpochMilli()
 
         fun defaultDirectionFor(type: TransactionType): TransactionDirection = when (type) {
             TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> TransactionDirection.CREDIT

@@ -287,4 +287,27 @@ class TransactionManagementTest {
             assertThat(status.cardBadgeLabel()?.lowercase().orEmpty()).doesNotContain("automatically")
         }
     }
+
+    @Test
+    fun createManualTransaction_acceptsDdMmYyyyDateAndStoresCanonicalIso() = runTest {
+        val result = txnUseCase.createManualTransaction(
+            ManualTransactionInput(
+                amountInput = "250",
+                accountId = "acc_hdfc",
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                localDate = "05/12/2026",
+                categoryId = "cat_food_dining",
+                merchantOrRecipient = "Chai Point",
+                description = null,
+                referenceNumber = null,
+            ),
+        )
+        assertThat(result).isInstanceOf(AppResult.Success::class.java)
+        val saved = (result as AppResult.Success).value
+        assertThat(saved.localDate).isEqualTo("2026-12-05")
+        assertThat(preferredCategoryKindFor(TransactionType.EXPENSE)).isEqualTo(CategoryKind.EXPENSE)
+        assertThat(preferredCategoryKindFor(TransactionType.INCOME)).isEqualTo(CategoryKind.INCOME)
+        assertThat(preferredCategoryKindFor(TransactionType.INTERNAL_TRANSFER)).isEqualTo(CategoryKind.TRANSFER)
+    }
 }

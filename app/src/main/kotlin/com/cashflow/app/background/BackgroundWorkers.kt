@@ -28,6 +28,7 @@ import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.security.VaultSessionState
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.time.WallClock
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -76,7 +77,7 @@ class UpcomingBillsAndEmiEvaluator @Inject constructor(
                     val duePhrase = when (daysUntilDue) {
                         0L -> "due today"
                         1L -> "due tomorrow"
-                        else -> "due in $daysUntilDue days (${sub.nextDueDateLocal})"
+                        else -> "due in $daysUntilDue days (${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)})"
                     }
                     val result = notificationCenter.postNotification(
                         category = CashFlowNotificationCategory.UPCOMING_SUBSCRIPTIONS,
@@ -113,7 +114,7 @@ class UpcomingBillsAndEmiEvaluator @Inject constructor(
                     val duePhrase = when (daysUntilDue) {
                         0L -> "due today"
                         1L -> "due tomorrow"
-                        else -> "due in $daysUntilDue days ($nextDueDate)"
+                        else -> "due in $daysUntilDue days (${CashFlowDateFormatter.formatDisplay(nextDueDate)})"
                     }
                     val result = notificationCenter.postNotification(
                         category = CashFlowNotificationCategory.EMI_REMINDERS,

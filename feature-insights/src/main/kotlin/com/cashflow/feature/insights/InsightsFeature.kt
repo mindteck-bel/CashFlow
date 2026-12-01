@@ -163,16 +163,16 @@ fun FinancialInsightsScreen(
                 Text("Summary", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
                 KpiRow("Income", snap.summary.grossIncome.formatDisplay())
-                KpiRow("Expenses", snap.summary.netExpenses.formatDisplay())
-                KpiRow("Net savings", "${snap.summary.netCashFlow.formatDisplay()} (${snap.summary.savingsRatePercent.stripTrailingZeros().toPlainString()}%)")
-                KpiRow("Credits / debits", "${snap.totalCredits.formatDisplay()} / ${snap.totalDebits.formatDisplay()}")
+                KpiRow("Spent", snap.summary.netExpenses.formatDisplay())
+                KpiRow("Saved", "${snap.summary.netCashFlow.formatDisplay()} (${snap.summary.savingsRatePercent.stripTrailingZeros().toPlainString()}%)")
+                KpiRow("Money in / out", "${snap.totalCredits.formatDisplay()} / ${snap.totalDebits.formatDisplay()}")
                 KpiRow(
                     "vs last month",
                     snap.monthOverMonth.expenseDelta.formatDisplay(showPositiveSign = true) +
                         (snap.monthOverMonth.expenseChangePercent?.let { " (${it.stripTrailingZeros().toPlainString()}%)" } ?: ""),
                 )
                 KpiRow(
-                    "Excluded transfers",
+                    "Transfers / card bills",
                     "${snap.summary.excludedTransferVolume.formatDisplay()} / ${snap.summary.excludedCardSettlementVolume.formatDisplay()}",
                 )
             }

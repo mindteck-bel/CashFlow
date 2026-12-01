@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,13 +45,14 @@ import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.money.Money
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.accounts.domain.AccountInput
 import com.cashflow.feature.accounts.domain.ManualAdjustmentMode
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 fun NavGraphBuilder.accountsNavGraph(
@@ -197,21 +200,24 @@ fun AccountManagementScreen(
                         OutlinedTextField(
                             value = institutionInput,
                             onValueChange = { institutionInput = it },
-                            label = { Text("Bank / Institution (for SMS matching)") },
+                            label = { Text("Bank name (optional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = suffixInput,
                             onValueChange = { suffixInput = it },
-                            label = { Text("Masked Last 4 Digits (e.g. 1234)") },
+                            label = { Text("Last 4 digits (optional)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = openingInput,
                             onValueChange = { openingInput = it },
-                            label = { Text("Opening Balance (e.g. 25000.00)") },
+                            label = { Text("Starting balance") },
+                            prefix = { Text("₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -219,7 +225,9 @@ fun AccountManagementScreen(
                             OutlinedTextField(
                                 value = creditLimitInput,
                                 onValueChange = { creditLimitInput = it },
-                                label = { Text("Credit Limit (optional)") },
+                                label = { Text("Credit limit (optional)") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -354,19 +362,19 @@ private fun AccountCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column {
-                    Text("Calculated Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Bank-Reported Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Bank balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = reported?.formatDisplay() ?: "Not reported yet",
+                        text = reported?.formatDisplay() ?: "Not synced yet",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     reportedAt?.let {
                         Text(
-                            text = "As of ${formatEpochUtc(it)}",
+                            text = "Updated ${formatEpochLocalDate(it)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -376,7 +384,7 @@ private fun AccountCard(
 
             reconciliation?.let { rec ->
                 val pillText = when (rec.status) {
-                    ReconciliationStatus.RECONCILED -> "Reconciled"
+                    ReconciliationStatus.RECONCILED -> "Matches bank"
                     ReconciliationStatus.DISCREPANCY_DETECTED -> "Difference: ${rec.discrepancy?.formatDisplay(showPositiveSign = true)}"
                     ReconciliationStatus.UNREPORTED -> "No bank balance yet"
                 }
@@ -461,18 +469,18 @@ fun AccountDetailScreen(
                             modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text("Balance Reconciliation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            SummaryRow("Opening Balance", rec.openingBalance.formatDisplay())
-                            SummaryRow("Calculated Balance", rec.calculatedBalance.formatDisplay())
+                            Text("Balance overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            SummaryRow("Starting balance", rec.openingBalance.formatDisplay())
+                            SummaryRow("Current balance", rec.calculatedBalance.formatDisplay())
                             SummaryRow(
-                                "Bank-Reported Balance",
-                                rec.reportedBalance?.formatDisplay() ?: "Unreported",
+                                "Bank balance",
+                                rec.reportedBalance?.formatDisplay() ?: "Not synced yet",
                             )
                             rec.reportedAtEpochMs?.let {
-                                SummaryRow("Snapshot Timestamp", formatEpochUtc(it))
+                                SummaryRow("Last updated", formatEpochLocalDate(it))
                             }
                             SummaryRow(
-                                "Reconciliation Delta",
+                                "Difference",
                                 rec.discrepancy?.formatDisplay() ?: "—",
                             )
                         }
@@ -486,11 +494,13 @@ fun AccountDetailScreen(
                         modifier = Modifier.padding(CashFlowTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Manual Balance Adjustment", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Update balance", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = adjustAmount,
                             onValueChange = { adjustAmount = it },
-                            label = { Text("Verified Actual Balance (e.g. 42500.00)") },
+                            label = { Text("Actual balance right now") },
+                            prefix = { Text("₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -502,7 +512,7 @@ fun AccountDetailScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Record Snapshot")
+                                Text("Save balance")
                             }
                             OutlinedButton(
                                 onClick = {
@@ -511,7 +521,7 @@ fun AccountDetailScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                             ) {
-                                Text("Reconcile Opening")
+                                Text("Fix starting bal.")
                             }
                         }
                     }
@@ -524,32 +534,35 @@ fun AccountDetailScreen(
                         modifier = Modifier.padding(CashFlowTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("SMS Matching & Account Settings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Account details", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = editName,
                             onValueChange = { editName = it },
-                            label = { Text("Account Name") },
+                            label = { Text("Account name") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = editInstitution,
                             onValueChange = { editInstitution = it },
-                            label = { Text("Bank / Institution Name") },
+                            label = { Text("Bank name (optional)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = editSuffix,
                             onValueChange = { editSuffix = it },
-                            label = { Text("SMS Masked Account Suffix (last 4 digits)") },
+                            label = { Text("Last 4 digits (optional)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = editOpening,
                             onValueChange = { editOpening = it },
-                            label = { Text("Opening Balance") },
+                            label = { Text("Starting balance") },
+                            prefix = { Text("₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -599,7 +612,7 @@ fun AccountDetailScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     TextButton(onClick = onAddTransaction) {
-                        Text("+ Add Entry")
+                        Text("+ Add")
                     }
                 }
             }
@@ -627,7 +640,11 @@ fun AccountDetailScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(txn.recipientName ?: txn.rawMerchantText ?: txn.transactionType.name, style = MaterialTheme.typography.titleSmall)
-                            Text(txn.localDate, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                CashFlowDateFormatter.formatDisplay(txn.localDate),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         Text(
                             text = formattedAmount,
@@ -659,7 +676,7 @@ fun AccountType.displayLabel(): String = when (this) {
     AccountType.CUSTOM -> "Custom"
 }
 
-private val UTC_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'")
+private val LOCAL_DATE_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy, hh:mm a")
 
-private fun formatEpochUtc(epochMs: Long): String =
-    Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.UTC).format(UTC_FORMATTER)
+private fun formatEpochLocalDate(epochMs: Long): String =
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).format(LOCAL_DATE_TIME_FORMATTER)

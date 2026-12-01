@@ -209,7 +209,7 @@ private fun PendingClarificationCard(
             )
 
             Text(
-                text = "Tap to classify instantly",
+                text = "Tap a category",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -232,11 +232,11 @@ private fun PendingClarificationCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 TextButton(onClick = onOpenDetails) {
-                    Text("Edit & Learn")
+                    Text("Edit")
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onRemindLater) {
-                        Text("Remind Later")
+                        Text("Later")
                     }
                     TextButton(onClick = onIgnore) {
                         Text("Ignore", color = MaterialTheme.colorScheme.error)

@@ -68,17 +68,17 @@ private data class SettingsLink(
 private val financialWorkspaceLinks = listOf(
     SettingsLink("Accounts", "Bank, card, cash, and UPI accounts", CashFlowRoute.AccountManagement),
     SettingsLink("Categories", "Income and expense categories", CashFlowRoute.CategoryManagement),
-    SettingsLink("Merchants & Rules", "Saved merchants and category rules", CashFlowRoute.MerchantManagement),
+    SettingsLink("Saved payees", "Merchants and auto-categories", CashFlowRoute.MerchantManagement),
     SettingsLink("Budgets & Goals", "Spending limits and savings targets", CashFlowRoute.BudgetsAndGoals),
-    SettingsLink("Alert Capture & Audit", "Notification Access, allowed apps, and capture log", CashFlowRoute.SmsProcessingHistory),
-    SettingsLink("Needs Review", "Transactions waiting for a category", CashFlowRoute.PendingClarifications),
+    SettingsLink("Auto-track alerts", "Read bank & UPI notifications offline", CashFlowRoute.SmsProcessingHistory),
+    SettingsLink("Needs review", "Transactions waiting for a category", CashFlowRoute.PendingClarifications),
 )
 
 private val securityAndPrivacyLinks = listOf(
-    SettingsLink("Notifications", "Capture sources, alerts, and reminders", CashFlowRoute.NotificationPreferences),
-    SettingsLink("Security", "PIN, biometrics, auto-lock, and keys", CashFlowRoute.SecuritySettings),
+    SettingsLink("Notifications", "Allowed apps, alerts, and reminders", CashFlowRoute.NotificationPreferences),
+    SettingsLink("App lock & Security", "PIN, fingerprint, auto-lock, and recovery key", CashFlowRoute.SecuritySettings),
     SettingsLink("Backup & Export", "Encrypted backups, CSV, and reports", CashFlowRoute.BackupAndRestore),
-    SettingsLink("Privacy & Data", "Notification Access, storage, and wipe", CashFlowRoute.PrivacyAndData),
+    SettingsLink("Privacy & Data", "Notification access, storage, and reset", CashFlowRoute.PrivacyAndData),
 )
 
 fun NavGraphBuilder.settingsNavGraph(
@@ -120,11 +120,11 @@ fun SettingsHomeScreen(
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Vault lock",
+                        text = "App lock",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Lock now and clear active keys from memory.",
+                        text = "Lock CashFlow right away.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -142,7 +142,7 @@ fun SettingsHomeScreen(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = null,
                         )
-                        Text(text = "  Lock vault")
+                        Text(text = "  Lock app")
                     }
                 }
             }

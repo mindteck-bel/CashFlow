@@ -7,6 +7,7 @@ import com.cashflow.core.finance.FinancialSummary
 import com.cashflow.core.finance.FinancialSummaryCalculator
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.Merchant
@@ -20,6 +21,7 @@ import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionQueryFilter
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.CategoryRepository
@@ -27,6 +29,8 @@ import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.time.CashFlowDateFormatter
+import com.cashflow.core.time.WallClock
 import com.cashflow.feature.transactions.domain.CategoryAndMerchantManagementUseCase
 import com.cashflow.feature.transactions.domain.DateGroupedTransactions
 import com.cashflow.feature.transactions.domain.ManualTransactionInput
@@ -171,8 +175,8 @@ class TransactionListViewModel @Inject constructor(
     fun setDateRange(fromDate: String?, toDate: String?) {
         filterFlow.update {
             it.copy(
-                fromLocalDate = fromDate?.trim()?.takeIf { d -> d.length == 10 },
-                toLocalDate = toDate?.trim()?.takeIf { d -> d.length == 10 },
+                fromLocalDate = fromDate?.let(CashFlowDateFormatter::parseToIso),
+                toLocalDate = toDate?.let(CashFlowDateFormatter::parseToIso),
             )
         }
     }
@@ -278,6 +282,7 @@ class AddEditTransactionViewModel @Inject constructor(
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
     private val managementUseCase: TransactionManagementUseCase,
+    private val wallClock: WallClock,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddEditTransactionUiState())
@@ -337,11 +342,57 @@ class AddEditTransactionViewModel @Inject constructor(
     fun setRememberRule(enabled: Boolean) = _uiState.update { it.copy(rememberMerchantRule = enabled) }
 
     fun selectType(type: TransactionType) {
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val desiredKind = preferredCategoryKindFor(type)
+            val currentCat = current.categories.firstOrNull { it.id == current.selectedCategoryId }
+            val nextCategoryId = if (currentCat != null && currentCat.kind == desiredKind) {
+                current.selectedCategoryId
+            } else {
+                current.categories.firstOrNull { it.kind == desiredKind }?.id
+                    ?: current.selectedCategoryId
+            }
+            current.copy(
                 transactionType = type,
                 direction = TransactionManagementUseCase.defaultDirectionFor(type),
+                selectedCategoryId = nextCategoryId,
+                errorMessage = null,
             )
+        }
+    }
+
+    fun createQuickCashAccount() {
+        viewModelScope.launch {
+            val existing = accountRepository.getAll().filterNot { it.isArchived }
+            if (existing.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        accounts = existing,
+                        selectedAccountId = it.selectedAccountId ?: existing.first().id,
+                        errorMessage = null,
+                    )
+                }
+                return@launch
+            }
+            val now = wallClock.nowEpochMs()
+            val cashAccount = Account(
+                id = "acc_cash_default",
+                name = "Cash",
+                accountType = AccountType.CASH,
+                currency = CurrencyCode.INR,
+                openingBalanceMinor = 0L,
+                calculatedBalanceMinor = 0L,
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+            )
+            accountRepository.upsert(cashAccount)
+            val refreshed = accountRepository.getAll().filterNot { it.isArchived }
+            _uiState.update {
+                it.copy(
+                    accounts = refreshed,
+                    selectedAccountId = cashAccount.id,
+                    errorMessage = null,
+                )
+            }
         }
     }
 
@@ -349,7 +400,7 @@ class AddEditTransactionViewModel @Inject constructor(
         val current = _uiState.value
         val accountId = current.selectedAccountId
         if (accountId == null) {
-            _uiState.update { it.copy(errorMessage = "Create or select an account first") }
+            _uiState.update { it.copy(errorMessage = "Please add or pick an account first") }
             return
         }
         val input = ManualTransactionInput(
@@ -376,6 +427,12 @@ class AddEditTransactionViewModel @Inject constructor(
             }
         }
     }
+}
+
+internal fun preferredCategoryKindFor(type: TransactionType): CategoryKind = when (type) {
+    TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> CategoryKind.INCOME
+    TransactionType.INTERNAL_TRANSFER, TransactionType.CREDIT_CARD_PAYMENT -> CategoryKind.TRANSFER
+    else -> CategoryKind.EXPENSE
 }
 
 data class CategoryManagementUiState(

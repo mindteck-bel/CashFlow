@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +46,8 @@ import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
+import com.cashflow.core.time.CashFlowDateFormatter
+import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
@@ -140,7 +144,7 @@ fun SubscriptionDashboardScreen(
                     Text(if (showAddForm) "Close" else "+ Add")
                 }
                 OutlinedButton(onClick = viewModel::scanTransactions, modifier = Modifier.weight(1f)) {
-                    Text("Scan")
+                    Text("Find bills")
                 }
             }
         }
@@ -164,18 +168,20 @@ fun SubscriptionDashboardScreen(
                         modifier = Modifier.padding(CashFlowTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("New Manual Subscription", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Add subscription", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = nameInput,
                             onValueChange = { nameInput = it },
-                            label = { Text("Service Name (e.g. Netflix)") },
+                            label = { Text("Service name (e.g. Netflix, Wi-Fi)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         OutlinedTextField(
                             value = amountInput,
                             onValueChange = { amountInput = it },
-                            label = { Text("Amount (e.g. 649.00)") },
+                            label = { Text("Amount") },
+                            prefix = { Text("₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -198,16 +204,16 @@ fun SubscriptionDashboardScreen(
                             OutlinedTextField(
                                 value = customDaysInput,
                                 onValueChange = { customDaysInput = it },
-                                label = { Text("Custom Interval (days)") },
+                                label = { Text("Repeats every (days)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
-                        OutlinedTextField(
-                            value = nextDueInput,
-                            onValueChange = { nextDueInput = it },
-                            label = { Text("Next Due Date (YYYY-MM-DD)") },
-                            singleLine = true,
+                        CashFlowDatePickerField(
+                            isoDate = nextDueInput,
+                            onIsoDateSelected = { nextDueInput = it },
+                            label = "Next due date",
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Button(
@@ -225,7 +231,7 @@ fun SubscriptionDashboardScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Save Subscription")
+                            Text("Save subscription")
                         }
                     }
                 }
@@ -331,7 +337,7 @@ private fun CandidatePatternCard(
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                     Text(
-                        text = "${pattern.detectedCadence.displayLabel()} (every ~${pattern.intervalDaysMedian}d) • ${pattern.occurrenceCount} payments • Next: ${pattern.nextExpectedDateLocal}",
+                        text = "${pattern.detectedCadence.displayLabel()} • ${pattern.occurrenceCount} payments • Next: ${CashFlowDateFormatter.formatDisplay(pattern.nextExpectedDateLocal)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
@@ -374,7 +380,7 @@ private fun SubscriptionRowCard(sub: Subscription, onClick: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(sub.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "${sub.billingCycle.displayLabel()} • Next: ${sub.nextDueDateLocal} • ${sub.status.name}",
+                    text = "${sub.billingCycle.displayLabel()} • Next: ${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)} • ${sub.status.displayLabel()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -472,20 +478,23 @@ fun SubscriptionDetailScreen(
                     Column(modifier = Modifier.padding(CashFlowTheme.spacing.lg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(sub.billingCycle.displayLabel(), style = MaterialTheme.typography.labelLarge)
                         Text(sub.amount.formatDisplay(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("Next Expected Payment: ${sub.nextDueDateLocal}", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Next bill: ${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             }
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Lifecycle State", style = MaterialTheme.typography.labelLarge)
+                    Text("Status", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SubscriptionStatus.entries.forEach { st ->
                             FilterChip(
                                 selected = sub.status == st,
                                 onClick = { viewModel.changeStatus(st) },
-                                label = { Text(st.name) },
+                                label = { Text(st.displayLabel()) },
                             )
                         }
                     }
@@ -498,7 +507,7 @@ fun SubscriptionDetailScreen(
                         modifier = Modifier.padding(CashFlowTheme.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Edit & Reminder Configuration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Edit subscription", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = editName,
                             onValueChange = { editName = it },
@@ -510,14 +519,15 @@ fun SubscriptionDetailScreen(
                             value = editAmount,
                             onValueChange = { editAmount = it },
                             label = { Text("Amount") },
+                            prefix = { Text("₹") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        OutlinedTextField(
-                            value = editNextDue,
-                            onValueChange = { editNextDue = it },
-                            label = { Text("Next Due Date (YYYY-MM-DD)") },
-                            singleLine = true,
+                        CashFlowDatePickerField(
+                            isoDate = editNextDue,
+                            onIsoDateSelected = { editNextDue = it },
+                            label = "Next due date",
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
@@ -573,7 +583,7 @@ fun SubscriptionDetailScreen(
 
             item {
                 Text(
-                    text = "Linked Payment History (${state.linkedPayments.size})",
+                    text = "Past payments (${state.linkedPayments.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -581,7 +591,7 @@ fun SubscriptionDetailScreen(
             if (state.linkedPayments.isEmpty()) {
                 item {
                     Text(
-                        text = "No historical transactions linked yet.",
+                        text = "No past payments linked yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -600,7 +610,7 @@ fun SubscriptionDetailScreen(
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(txn.localDate, style = MaterialTheme.typography.bodyMedium)
+                            Text(CashFlowDateFormatter.formatDisplay(txn.localDate), style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 text = Money(txn.amountMinor, txn.currency).formatDisplay(),
                                 style = MaterialTheme.typography.titleSmall,
@@ -621,4 +631,10 @@ fun BillingCycle.displayLabel(): String = when (this) {
     BillingCycle.HALF_YEARLY -> "Half-Yearly"
     BillingCycle.ANNUAL -> "Annual"
     BillingCycle.CUSTOM_DAYS -> "Custom"
+}
+
+private fun SubscriptionStatus.displayLabel(): String = when (this) {
+    SubscriptionStatus.ACTIVE -> "Active"
+    SubscriptionStatus.PAUSED -> "Paused"
+    SubscriptionStatus.CANCELLED -> "Cancelled"
 }

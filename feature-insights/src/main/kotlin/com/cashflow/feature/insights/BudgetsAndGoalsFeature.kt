@@ -76,7 +76,9 @@ import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.time.WallClock
+import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -180,9 +182,12 @@ class BudgetsAndGoalsUseCase @Inject constructor(
         if (saved.amountMinor < 0L) {
             return AppResult.Failure(AppError.Validation("Saved amount cannot be negative."))
         }
-        val cleanDate = targetDateLocal?.trim()?.takeIf { it.isNotEmpty() }
-        if (cleanDate != null && runCatching { LocalDate.parse(cleanDate) }.isFailure) {
-            return AppResult.Failure(AppError.Validation("Use YYYY-MM-DD for target date."))
+        val rawDate = targetDateLocal?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanDate = if (rawDate == null) {
+            null
+        } else {
+            CashFlowDateFormatter.parseToIso(rawDate)
+                ?: return AppResult.Failure(AppError.Validation("Pick a valid target date (dd/mm/yyyy)."))
         }
 
         val now = clock.nowEpochMs()
@@ -913,16 +918,15 @@ private fun GoalEditorBottomSheet(
                 singleLine = true,
             )
 
-            OutlinedTextField(
-                value = targetDate,
-                onValueChange = {
+            CashFlowDatePickerField(
+                isoDate = targetDate,
+                onIsoDateSelected = {
                     targetDate = it
                     validationError = null
                 },
-                label = { Text("Target date (optional)") },
-                placeholder = { Text("YYYY-MM-DD") },
+                label = "Target date (optional)",
+                allowClear = true,
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
             )
 
             OutlinedTextField(
@@ -961,15 +965,16 @@ private fun GoalEditorBottomSheet(
                         } else {
                             Money.parse(savedInput, CurrencyCode.INR)
                         }
-                        val cleanDate = targetDate.trim().takeIf { it.isNotEmpty() }
-                        val dateValid = cleanDate == null || runCatching { LocalDate.parse(cleanDate) }.isSuccess
+                        val rawDate = targetDate.trim().takeIf { it.isNotEmpty() }
+                        val cleanDate = rawDate?.let(CashFlowDateFormatter::parseToIso)
+                        val dateValid = rawDate == null || cleanDate != null
                         when {
                             trimmedName.isEmpty() -> validationError = "Enter a goal name."
                             parsedTarget !is AppResult.Success || parsedTarget.value.amountMinor <= 0L ->
                                 validationError = "Enter a target amount greater than zero."
                             parsedSaved !is AppResult.Success || parsedSaved.value.amountMinor < 0L ->
                                 validationError = "Enter a valid saved amount."
-                            !dateValid -> validationError = "Use YYYY-MM-DD for target date."
+                            !dateValid -> validationError = "Pick a valid target date (dd/mm/yyyy)."
                             else -> onSave(
                                 trimmedName,
                                 targetInput,
@@ -1176,7 +1181,7 @@ private fun SavingsGoalCard(
                 snapshot.goal.targetDateLocal?.let { date ->
                     val paceText = snapshot.requiredMonthlyPace?.let { " • ${it.formatDisplay()}/mo" } ?: ""
                     Text(
-                        text = "Due $date$paceText",
+                        text = "Target ${CashFlowDateFormatter.formatDisplay(date)}$paceText",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

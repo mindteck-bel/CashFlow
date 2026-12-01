@@ -13,14 +13,25 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -30,11 +41,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,9 +62,12 @@ import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.MerchantRuleMatchField
 import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.Money
+import com.cashflow.core.time.CashFlowDateFormatter
+import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
@@ -126,6 +142,15 @@ fun TransactionListScreen(
     FeatureShellScreen(
         title = "Transactions",
         onLockVault = onLockVault,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add transaction")
+            }
+        },
     ) {
         if (state.pendingClarificationCount > 0) {
             item {
@@ -178,7 +203,7 @@ fun TransactionListScreen(
                         searchText = it
                         viewModel.setSearchQuery(it)
                     },
-                    label = { Text("Search merchant, note, ref") },
+                    label = { Text("Search name or note") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -261,7 +286,7 @@ fun TransactionListScreen(
                                 FilterChip(
                                     selected = type in state.filter.transactionTypes,
                                     onClick = { viewModel.toggleTransactionType(type) },
-                                    label = { Text(type.name.replace('_', ' ')) },
+                                    label = { Text(type.displayLabel()) },
                                 )
                             }
                         }
@@ -297,24 +322,24 @@ fun TransactionListScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = fromDateText,
-                                onValueChange = {
+                            CashFlowDatePickerField(
+                                isoDate = fromDateText,
+                                onIsoDateSelected = {
                                     fromDateText = it
                                     viewModel.setDateRange(it, toDateText)
                                 },
-                                label = { Text("From YYYY-MM-DD") },
-                                singleLine = true,
+                                label = "From",
+                                allowClear = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            OutlinedTextField(
-                                value = toDateText,
-                                onValueChange = {
+                            CashFlowDatePickerField(
+                                isoDate = toDateText,
+                                onIsoDateSelected = {
                                     toDateText = it
                                     viewModel.setDateRange(fromDateText, it)
                                 },
-                                label = { Text("To YYYY-MM-DD") },
-                                singleLine = true,
+                                label = "To",
+                                allowClear = true,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -326,7 +351,9 @@ fun TransactionListScreen(
                                     minAmountText = it
                                     viewModel.setAmountBounds(it, maxAmountText)
                                 },
-                                label = { Text("Min Amount") },
+                                label = { Text("Min amount") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -336,7 +363,9 @@ fun TransactionListScreen(
                                     maxAmountText = it
                                     viewModel.setAmountBounds(minAmountText, it)
                                 },
-                                label = { Text("Max Amount") },
+                                label = { Text("Max amount") },
+                                prefix = { Text("₹") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -350,7 +379,7 @@ fun TransactionListScreen(
             item {
                 CashFlowEmptyView(
                     title = "No transactions yet",
-                    subtitle = "Add a transaction or enable SMS tracking to get started.",
+                    subtitle = "Tap + Add to log an expense or income.",
                     actionLabel = "Add transaction",
                     onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
                 )
@@ -396,11 +425,8 @@ fun TransactionListScreen(
     }
 }
 
-private val DATE_HEADER_FORMATTER = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
-
 internal fun formatReadableDateHeader(localDateIso: String): String =
-    runCatching { java.time.LocalDate.parse(localDateIso).format(DATE_HEADER_FORMATTER) }
-        .getOrElse { localDateIso }
+    CashFlowDateFormatter.formatRelativeOrDisplay(localDateIso)
 
 @Composable
 private fun TransactionRowCard(
@@ -548,7 +574,7 @@ fun TransactionDetailScreen(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete transaction?") },
-            text = { Text("This removes the transaction and adjusts the account's calculated balance.") },
+            text = { Text("This removes the transaction and updates your account balance.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -594,7 +620,7 @@ fun TransactionDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = txn.transactionType.name.replace('_', ' '),
+                            text = txn.transactionType.displayLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -624,16 +650,19 @@ fun TransactionDetailScreen(
                         modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        DetailLine("Date", txn.localDate)
+                        DetailLine("Date", CashFlowDateFormatter.formatDisplay(txn.localDate))
                         DetailLine("Account", state.account?.name ?: txn.accountId)
                         DetailLine("Category", state.category?.name ?: "Uncategorized")
-                        DetailLine("Merchant", state.merchant?.canonicalName ?: txn.recipientName ?: txn.rawMerchantText ?: "—")
+                        DetailLine(
+                            if (txn.direction == TransactionDirection.CREDIT) "From" else "Paid to",
+                            state.merchant?.canonicalName ?: txn.recipientName ?: txn.rawMerchantText ?: "—",
+                        )
                         txn.recipientUpiVpa?.let { DetailLine("UPI ID", it) }
                         txn.referenceNumber?.let { DetailLine("Reference", it) }
                         txn.description?.let { DetailLine("Note", it) }
-                        DetailLine("Source", txn.sourceType.name.replace('_', ' '))
+                        DetailLine("Added via", txn.sourceType.displayLabel())
                         if (txn.isExcludedFromTotals) {
-                            DetailLine("Totals", "Excluded")
+                            DetailLine("Counted in totals", "No")
                         }
                     }
                 }
@@ -651,7 +680,7 @@ fun TransactionDetailScreen(
                         Column(modifier = Modifier.padding(CashFlowTheme.spacing.lg)) {
                             Text("Linked transaction", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = "${linked.transactionType.name.replace('_', ' ')} • ${Money(linked.amountMinor, linked.currency).formatDisplay()} (${state.counterpartyAccount?.name ?: linked.accountId})",
+                                text = "${linked.transactionType.displayLabel()} • ${Money(linked.amountMinor, linked.currency).formatDisplay()} (${state.counterpartyAccount?.name ?: linked.accountId})",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -670,7 +699,7 @@ fun TransactionDetailScreen(
                             modifier = Modifier.padding(CashFlowTheme.spacing.lg),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Text("Source SMS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Bank alert details", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             DetailLine("Sender", sms.senderAddress)
                             sms.maskedAccountSuffix?.let { DetailLine("Account", "••••$it") }
                             Text(
@@ -711,7 +740,7 @@ private fun DetailLine(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditTransactionScreen(
     editingTransactionId: String?,
@@ -720,6 +749,23 @@ fun AddEditTransactionScreen(
     viewModel: AddEditTransactionViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val primaryTypes = remember {
+        listOf(
+            TransactionType.EXPENSE,
+            TransactionType.INCOME,
+            TransactionType.INTERNAL_TRANSFER,
+        )
+    }
+    val extraTypes = remember {
+        listOf(
+            TransactionType.CREDIT_CARD_PAYMENT,
+            TransactionType.EMI,
+            TransactionType.INVESTMENT,
+            TransactionType.REFUND,
+        )
+    }
+    var showMoreTypes by rememberSaveable { mutableStateOf(false) }
+    var showMoreOptions by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(editingTransactionId, prefillAccountId) {
         if (editingTransactionId != null) {
@@ -728,22 +774,95 @@ fun AddEditTransactionScreen(
             viewModel.initForAdd(prefillAccountId)
         }
     }
+    LaunchedEffect(state.transactionType) {
+        if (state.transactionType in extraTypes) {
+            showMoreTypes = true
+        }
+    }
+    LaunchedEffect(state.referenceNumber) {
+        if (state.referenceNumber.isNotBlank()) {
+            showMoreOptions = true
+        }
+    }
     LaunchedEffect(state.savedTransactionId) {
         if (state.savedTransactionId != null) onBack()
     }
 
+    val desiredCategoryKind = preferredCategoryKindFor(state.transactionType)
+    val visibleCategories = remember(state.categories, desiredCategoryKind) {
+        val matching = state.categories.filter { it.kind == desiredCategoryKind }
+        if (matching.isNotEmpty()) matching else state.categories
+    }
+    val payeeLabel = when (state.transactionType) {
+        TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> "Received from"
+        TransactionType.INTERNAL_TRANSFER -> "Transfer note"
+        TransactionType.CREDIT_CARD_PAYMENT -> "Card name"
+        else -> "Paid to"
+    }
+    val payeePlaceholder = when (state.transactionType) {
+        TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> "e.g. Salary, Freelance"
+        TransactionType.INTERNAL_TRANSFER -> "e.g. Savings account"
+        TransactionType.CREDIT_CARD_PAYMENT -> "e.g. HDFC Credit Card"
+        else -> "e.g. Swiggy, Groceries, Rent"
+    }
+    val saveButtonLabel = when {
+        state.isEditMode -> "Save changes"
+        state.transactionType == TransactionType.INCOME -> "Save income"
+        state.transactionType == TransactionType.INTERNAL_TRANSFER -> "Save transfer"
+        else -> "Save expense"
+    }
+
     FeatureShellScreen(
-        title = if (state.isEditMode) "Edit Transaction" else "Add Transaction",
+        title = if (state.isEditMode) "Edit transaction" else "Add transaction",
         onBack = onBack,
     ) {
         state.errorMessage?.let { error ->
             item {
-                Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
                         text = error,
                         color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(12.dp),
                     )
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    primaryTypes.forEachIndexed { index, type ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(index = index, count = primaryTypes.size),
+                            selected = state.transactionType == type,
+                            onClick = { viewModel.selectType(type) },
+                            label = { Text(type.displayLabel(), maxLines = 1) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = { showMoreTypes = !showMoreTypes }) {
+                        Text(if (showMoreTypes) "Fewer types" else "More types (EMI, Card bill, Refund)")
+                    }
+                }
+                if (showMoreTypes) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        extraTypes.forEach { type ->
+                            FilterChip(
+                                selected = state.transactionType == type,
+                                onClick = { viewModel.selectType(type) },
+                                label = { Text(type.displayLabel()) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -752,7 +871,28 @@ fun AddEditTransactionScreen(
             OutlinedTextField(
                 value = state.amountInput,
                 onValueChange = viewModel::updateAmount,
-                label = { Text("Amount (e.g. 350.00)") },
+                label = { Text("Amount") },
+                placeholder = { Text("0") },
+                prefix = {
+                    Text(
+                        text = "₹ ",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                textStyle = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            OutlinedTextField(
+                value = state.merchantOrRecipient,
+                onValueChange = viewModel::updateMerchant,
+                label = { Text(payeeLabel) },
+                placeholder = { Text(payeePlaceholder) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -760,47 +900,12 @@ fun AddEditTransactionScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Transaction Type", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        TransactionType.EXPENSE,
-                        TransactionType.INCOME,
-                        TransactionType.INTERNAL_TRANSFER,
-                        TransactionType.CREDIT_CARD_PAYMENT,
-                        TransactionType.EMI,
-                        TransactionType.INVESTMENT,
-                        TransactionType.REFUND,
-                    ).forEach { type ->
-                        FilterChip(
-                            selected = state.transactionType == type,
-                            onClick = { viewModel.selectType(type) },
-                            label = { Text(type.name.replace('_', ' ')) },
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Account", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.accounts.forEach { acc ->
-                        FilterChip(
-                            selected = state.selectedAccountId == acc.id,
-                            onClick = { viewModel.selectAccount(acc.id) },
-                            label = { Text(acc.name) },
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Category", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    state.categories.forEach { cat ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    visibleCategories.forEach { cat ->
                         FilterChip(
                             selected = state.selectedCategoryId == cat.id,
                             onClick = { viewModel.selectCategory(cat.id) },
@@ -812,67 +917,122 @@ fun AddEditTransactionScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = state.localDate,
-                    onValueChange = viewModel::updateDate,
-                    label = { Text("Date (YYYY-MM-DD)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = state.merchantOrRecipient,
-                    onValueChange = viewModel::updateMerchant,
-                    label = { Text("Merchant / Recipient") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = state.description,
-                    onValueChange = viewModel::updateDescription,
-                    label = { Text("Description / Notes") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = state.referenceNumber,
-                    onValueChange = viewModel::updateReference,
-                    label = { Text("Reference / UTR (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            CashFlowDatePickerField(
+                isoDate = state.localDate,
+                onIsoDateSelected = viewModel::updateDate,
+                label = "Date",
+                showQuickPresets = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Account", style = MaterialTheme.typography.labelLarge)
+                if (state.accounts.isEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "No account added yet",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = viewModel::createQuickCashAccount) {
+                                Text("Use Cash")
+                            }
+                        }
+                    }
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.accounts.forEach { acc ->
+                            FilterChip(
+                                selected = state.selectedAccountId == acc.id,
+                                onClick = { viewModel.selectAccount(acc.id) },
+                                label = { Text(acc.name) },
+                            )
+                        }
+                    }
+                }
             }
         }
 
         item {
-            val blocked = state.learningEligibility is LearningEligibility.BlockedAggregator
-            Row(
+            OutlinedTextField(
+                value = state.description,
+                onValueChange = viewModel::updateDescription,
+                label = { Text("Note (optional)") },
+                placeholder = { Text("Add a short note") },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Remember this merchant", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = if (blocked) {
-                            "Unavailable for payment gateways"
-                        } else {
-                            "Use this category for future payments"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(
+                    onClick = { showMoreOptions = !showMoreOptions },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (showMoreOptions) "Hide extra options" else "More options (Reference, Auto-category)")
+                    Icon(
+                        imageVector = if (showMoreOptions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
                     )
                 }
-                Switch(
-                    checked = state.rememberMerchantRule && !blocked,
-                    onCheckedChange = viewModel::setRememberRule,
-                    enabled = !blocked,
-                )
+
+                if (showMoreOptions) {
+                    OutlinedTextField(
+                        value = state.referenceNumber,
+                        onValueChange = viewModel::updateReference,
+                        label = { Text("Reference / UTR (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val blocked = state.learningEligibility is LearningEligibility.BlockedAggregator
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Remember category", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (blocked) {
+                                    "Not available for payment gateways"
+                                } else {
+                                    "Use this category for future payments to this name"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.rememberMerchantRule && !blocked,
+                            onCheckedChange = viewModel::setRememberRule,
+                            enabled = !blocked,
+                        )
+                    }
+                }
             }
         }
 
         item {
-            Button(onClick = viewModel::save, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.isEditMode) "Save Changes" else "Save Transaction")
+            Button(
+                onClick = viewModel::save,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp),
+            ) {
+                Text(saveButtonLabel)
             }
         }
     }
@@ -906,11 +1066,11 @@ fun CategoryManagementScreen(
                     modifier = Modifier.padding(CashFlowTheme.spacing.md),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Add Custom Category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Add category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("Category Name") },
+                        label = { Text("Category name") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -919,7 +1079,7 @@ fun CategoryManagementScreen(
                             FilterChip(
                                 selected = selectedKind == kind,
                                 onClick = { selectedKind = kind },
-                                label = { Text(kind.name) },
+                                label = { Text(kind.displayLabel()) },
                             )
                         }
                     }
@@ -930,7 +1090,7 @@ fun CategoryManagementScreen(
                         },
                         enabled = newName.trim().length >= 2,
                     ) {
-                        Text("Create Category")
+                        Text("Add category")
                     }
                 }
             }
@@ -952,7 +1112,7 @@ fun CategoryManagementScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(cat.name, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "${cat.kind.name} • ${if (cat.isSystemDefault) "System" else "Custom"}",
+                            text = "${cat.kind.displayLabel()} • ${if (cat.isSystemDefault) "Built-in" else "Custom"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -980,7 +1140,7 @@ fun MerchantManagementScreen(
     var selectedCategoryId by remember { mutableStateOf<String?>(null) }
 
     FeatureShellScreen(
-        title = "Merchants & Rules",
+        title = "Saved payees",
         onBack = onBack,
     ) {
         state.statusMessage?.let { msg ->
@@ -997,11 +1157,12 @@ fun MerchantManagementScreen(
                     modifier = Modifier.padding(CashFlowTheme.spacing.md),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Create Local Rule", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Add category rule", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
                         value = rulePattern,
                         onValueChange = { rulePattern = it },
-                        label = { Text("Merchant or UPI VPA pattern") },
+                        label = { Text("Name or UPI ID") },
+                        placeholder = { Text("e.g. Swiggy or name@upi") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1010,7 +1171,7 @@ fun MerchantManagementScreen(
                             FilterChip(
                                 selected = ruleField == field,
                                 onClick = { ruleField = field },
-                                label = { Text(field.name.replace('_', ' ')) },
+                                label = { Text(if (field == MerchantRuleMatchField.UPI_VPA) "UPI ID" else "Payee name") },
                             )
                         }
                     }
@@ -1030,14 +1191,14 @@ fun MerchantManagementScreen(
                         },
                         enabled = rulePattern.trim().length >= 2,
                     ) {
-                        Text("Save Rule")
+                        Text("Save rule")
                     }
                 }
             }
         }
 
         item {
-            Text("Learned & Custom Rules (${state.rules.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("Category rules (${state.rules.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         items(state.rules, key = { it.id }, contentType = { "merchant_rule_row" }) { rule ->
             Card(
@@ -1055,7 +1216,7 @@ fun MerchantManagementScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(rule.ruleName, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "${rule.matchField.name}: '${rule.matchPattern}' -> ${state.categoriesById[rule.targetCategoryId]?.name ?: "Unassigned"} (${rule.hitCount} hits)",
+                            text = "'${rule.matchPattern}' -> ${state.categoriesById[rule.targetCategoryId]?.name ?: "Uncategorized"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1070,7 +1231,7 @@ fun MerchantManagementScreen(
 
         item {
             Spacer(modifier = Modifier.height(6.dp))
-            Text("Merchants (${state.merchants.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("Saved payees (${state.merchants.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
         items(state.merchants, key = { it.id }, contentType = { "merchant_row" }) { merch ->
             val aliases = state.aliasesByMerchantId[merch.id].orEmpty().joinToString(", ") { it.normalizedAlias }
@@ -1081,12 +1242,12 @@ fun MerchantManagementScreen(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = merch.canonicalName + if (merch.isAggregator) " (Aggregator — guarded)" else "",
+                        text = merch.canonicalName + if (merch.isAggregator) " (Payment app)" else "",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
                         text = (state.categoriesById[merch.defaultCategoryId]?.name ?: "No default category") +
-                            if (aliases.isNotEmpty()) " • Aliases: $aliases" else "",
+                            if (aliases.isNotEmpty()) " • Also seen as: $aliases" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1094,6 +1255,31 @@ fun MerchantManagementScreen(
             }
         }
     }
+}
+
+fun TransactionType.displayLabel(): String = when (this) {
+    TransactionType.EXPENSE -> "Expense"
+    TransactionType.INCOME -> "Income"
+    TransactionType.INTERNAL_TRANSFER -> "Transfer"
+    TransactionType.CREDIT_CARD_PAYMENT -> "Card bill"
+    TransactionType.EMI -> "EMI"
+    TransactionType.INVESTMENT -> "Investment"
+    TransactionType.REFUND -> "Refund"
+    TransactionType.REVERSAL -> "Reversal"
+    TransactionType.OTHER -> "Other"
+}
+
+fun TransactionSourceType.displayLabel(): String = when (this) {
+    TransactionSourceType.MANUAL -> "Added manually"
+    TransactionSourceType.SMS_AUTO -> "Bank / UPI alert"
+    TransactionSourceType.SMS_IMPORT -> "Alert import"
+}
+
+fun CategoryKind.displayLabel(): String = when (this) {
+    CategoryKind.EXPENSE -> "Expense"
+    CategoryKind.INCOME -> "Income"
+    CategoryKind.TRANSFER -> "Transfer"
+    CategoryKind.SYSTEM -> "System"
 }
 
 /**

@@ -918,7 +918,7 @@ private fun AuditEventRowCard(event: ChainedSecurityEvent) {
 private val INACTIVITY_OPTIONS_SECONDS = listOf(60L, 120L, 300L, 600L, 900L)
 
 private val AUDIT_TIME_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    DateTimeFormatter.ofPattern("dd/MM/yyyy, hh:mm a")
 
 private fun formatTimeoutLabel(seconds: Long): String = when {
     seconds < 60L -> "${seconds}s"

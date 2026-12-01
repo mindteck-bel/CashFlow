@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +51,7 @@ import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.ui.charts.CategorySpendingDonutChart
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.components.MoneySentiment
@@ -131,6 +136,15 @@ private fun DashboardScreen(
     FeatureShellScreen(
         title = "CashFlow",
         onLockVault = onLockVault,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add transaction")
+            }
+        },
     ) {
         item(key = "hero_balance") {
             val semantics = CashFlowTheme.semanticColors
@@ -178,7 +192,7 @@ private fun DashboardScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Expenses",
+                            text = "Spent",
                             style = MaterialTheme.typography.labelMedium,
                             color = semantics.heroContentMuted,
                         )
@@ -343,7 +357,7 @@ private fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                "Due ${sub.nextDueDateLocal}",
+                                "Due ${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -437,7 +451,7 @@ private fun DashboardScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "$categoryName • ${txn.localDate}",
+                                text = "$categoryName • ${CashFlowDateFormatter.formatRelativeOrDisplay(txn.localDate)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

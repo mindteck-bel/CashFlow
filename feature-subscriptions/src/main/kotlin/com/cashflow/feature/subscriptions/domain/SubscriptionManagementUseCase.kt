@@ -14,6 +14,7 @@ import com.cashflow.core.money.Money
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.time.WallClock
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -159,9 +160,10 @@ class SubscriptionManagementUseCase @Inject constructor(
         if (input.billingCycle == BillingCycle.CUSTOM_DAYS && (input.customIntervalDays == null || input.customIntervalDays <= 0)) {
             return AppResult.Failure(AppError.ValidationError("INVALID_INTERVAL", "Custom cycle requires positive interval days"))
         }
-        if (runCatching { LocalDate.parse(input.nextDueDateLocal.trim()) }.isFailure) {
-            return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Next due date must use YYYY-MM-DD format"))
-        }
+        val normalizedNextDue = CashFlowDateFormatter.parseToIso(input.nextDueDateLocal)
+            ?: return AppResult.Failure(
+                AppError.ValidationError("INVALID_DATE", "Pick a valid next due date (dd/mm/yyyy)"),
+            )
 
         val now = wallClock.nowEpochMs()
         val sub = Subscription(
@@ -175,7 +177,7 @@ class SubscriptionManagementUseCase @Inject constructor(
             customIntervalDays = if (input.billingCycle == BillingCycle.CUSTOM_DAYS) input.customIntervalDays else null,
             status = SubscriptionStatus.ACTIVE,
             startDateLocal = LocalDate.now().toString(),
-            nextDueDateLocal = input.nextDueDateLocal.trim(),
+            nextDueDateLocal = normalizedNextDue,
             reminderDaysBefore = input.reminderDaysBefore.coerceIn(0, 30),
             remindersEnabled = input.remindersEnabled,
             isAutoDetected = false,
@@ -225,16 +227,17 @@ class SubscriptionManagementUseCase @Inject constructor(
         if (billingCycle == BillingCycle.CUSTOM_DAYS && (customIntervalDays == null || customIntervalDays <= 0)) {
             return AppResult.Failure(AppError.ValidationError("INVALID_INTERVAL", "Custom cycle requires positive interval days"))
         }
-        if (runCatching { LocalDate.parse(nextDueDateLocal.trim()) }.isFailure) {
-            return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Next due date must use YYYY-MM-DD format"))
-        }
+        val normalizedNextDue = CashFlowDateFormatter.parseToIso(nextDueDateLocal)
+            ?: return AppResult.Failure(
+                AppError.ValidationError("INVALID_DATE", "Pick a valid next due date (dd/mm/yyyy)"),
+            )
 
         val updated = existing.copy(
             name = cleanName,
             amountMinor = parsedMoney.amountMinor,
             billingCycle = billingCycle,
             customIntervalDays = if (billingCycle == BillingCycle.CUSTOM_DAYS) customIntervalDays else null,
-            nextDueDateLocal = nextDueDateLocal.trim(),
+            nextDueDateLocal = normalizedNextDue,
             reminderDaysBefore = reminderDaysBefore.coerceIn(0, 30),
             remindersEnabled = remindersEnabled,
             notes = notes?.trim()?.takeIf { it.isNotEmpty() },
