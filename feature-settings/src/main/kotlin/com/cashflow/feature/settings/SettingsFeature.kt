@@ -61,22 +61,6 @@ fun NavGraphBuilder.settingsNavGraph(
             }
         }
     }
-    composable<CashFlowRoute.CategoryManagement> {
-        FeatureShellScreen(
-            title = "Category Management",
-            subtitle = "Manage system and custom transaction categories.",
-            badgeLabel = "Screen 18 • Categories",
-            onBack = onBack,
-        )
-    }
-    composable<CashFlowRoute.MerchantManagement> {
-        FeatureShellScreen(
-            title = "Merchant Management",
-            subtitle = "Inspect, edit, and delete local merchant aliases and rules.",
-            badgeLabel = "Screen 19 • Merchants",
-            onBack = onBack,
-        )
-    }
     composable<CashFlowRoute.NotificationPreferences> {
         FeatureShellScreen(
             title = "Notification Preferences",

@@ -16,8 +16,9 @@
 | **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` (`56d1727`) | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` (`4707d41`) | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 5** | Transaction Classification, 3-Layer Dedup & Local Merchant Intelligence | Completed & Tested | `dev` (`422ea49`) | 61/61 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 7** | Next Phase (Subscriptions, Recurring Detection, Budgets & Financial Goals) | Not Started | `dev` | Pending |
+| **Phase 6** | Smart Transaction Assistant (Actionable Notifications & Clarification Sheet) | Completed & Tested | `dev` (`a63b933`) | 67/67 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 7** | Transaction Management, Categories & Merchants | Completed & Tested | `dev` | 71/71 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 8** | Subscription and Recurring Payment Intelligence | In Progress | `dev` | Pending |
 
 ---
 
@@ -188,10 +189,27 @@
 
 ---
 
+## Phase 7 — Transaction Management, Categories & Merchants
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Decimal-Safe Transaction CRUD & Ledger Consistency (`:feature-transactions`, `:core-database`):**
+  - `TransactionManagementUseCase`: decimal-safe `Money.parse` entry (zero `Double`/`Float`), manual creation (`MANUALLY_ENTERED`), editing (`USER_VERIFIED` + optional local merchant learning respecting aggregator/P2P guards + auto-resolving open clarifications), deletion (reversing balance delta & unlinking paired transfers/refunds), date-wise descending grouping (`groupByDate`), and possible duplicate flagging (`detectPossibleDuplicateIds` within ±120s).
+  - `CategoryAndMerchantManagementUseCase` & `CategoryRepository.deleteCustomCategory`: create/rename/delete custom categories while protecting system default categories and safely archiving in-use custom categories to preserve FK `RESTRICT` integrity; create/edit merchants, aliases, and learned `MerchantRule`s (including blocking broad payment-aggregator rules).
+- **Material 3 Expressive Screens & ViewModels (`:feature-transactions`, `:feature-settings`):**
+  - `TransactionListScreen` & `TransactionListViewModel` (Screen 7): pending clarifications banner, search bar (merchant, recipient, description, reference), expandable multi-facet filters (account, category, transaction type, verification status, date range, min/max amount), date-grouped ledger cards, duplicate indicator badge, and clear verification status badges (`Automatically categorised`, `User verified`, `Pending clarification`, `Manually entered`).
+  - `TransactionDetailScreen` & `TransactionDetailViewModel` (Screen 8): hero amount & confidence/verification badge, full metadata, paired transfer/CC-settlement/refund link card, redacted SMS audit source card, edit & confirmed delete.
+  - `AddEditTransactionScreen` & `AddEditTransactionViewModel` (Screens 9–10): decimal-safe currency input, type/account/category pickers, date/merchant/description/reference fields, and local merchant learning toggle with aggregator protection.
+  - `CategoryManagementScreen` (Screen 18) & `MerchantManagementScreen` (Screen 19) migrated cleanly into `transactionsNavGraph` and linked from Settings Hub.
+  - Verified by `TransactionManagementTest` (4 Robolectric + seeded Room integration tests covering CRUD, account balance & `FinancialSummaryCalculator` consistency, search/multi-facet filtering/date grouping/duplicate detection, custom category lifecycle & FK protection, and merchant rule CRUD + aggregator guard).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 67/67 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
+Result: **BUILD SUCCESSFUL — 71/71 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -216,7 +234,8 @@ Result: **BUILD SUCCESSFUL — 67/67 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsEndToEndIntelligencePipelineTest` | 3 | 0 |
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
-| **Total** | **21 test suites** | **67** | **0** |
+| `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
+| **Total** | **22 test suites** | **71** | **0** |
 
 ---
 

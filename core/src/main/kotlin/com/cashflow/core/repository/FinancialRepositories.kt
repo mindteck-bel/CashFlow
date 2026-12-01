@@ -59,6 +59,7 @@ interface CategoryRepository {
     suspend fun getAll(): List<TransactionCategory>
     suspend fun upsert(category: TransactionCategory)
     suspend fun upsertAll(categories: List<TransactionCategory>)
+    suspend fun deleteCustomCategory(categoryId: String): Boolean
 }
 
 interface MerchantRepository {

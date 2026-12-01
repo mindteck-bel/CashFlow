@@ -147,6 +147,19 @@ class RoomCategoryRepository constructor(
     override suspend fun upsertAll(categories: List<TransactionCategory>) {
         dbProvider().transactionCategoryDao().upsertAll(categories.map { it.toEntity() })
     }
+
+    override suspend fun deleteCustomCategory(categoryId: String): Boolean {
+        val dao = dbProvider().transactionCategoryDao()
+        val existing = dao.getById(categoryId) ?: return false
+        if (existing.isSystemDefault) return false
+        val inUse = dao.countTransactionsUsingCategory(categoryId) > 0
+        return if (inUse) {
+            dao.upsert(existing.copy(isArchived = true))
+            true
+        } else {
+            dao.deleteCustomById(categoryId) > 0
+        }
+    }
 }
 
 @Singleton

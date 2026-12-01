@@ -40,6 +40,12 @@ interface TransactionCategoryDao {
 
     @Query("SELECT COUNT(*) FROM transaction_categories")
     suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE category_id = :categoryId")
+    suspend fun countTransactionsUsingCategory(categoryId: String): Int
+
+    @Query("DELETE FROM transaction_categories WHERE id = :categoryId AND is_system_default = 0")
+    suspend fun deleteCustomById(categoryId: String): Int
 }
 
 @Dao

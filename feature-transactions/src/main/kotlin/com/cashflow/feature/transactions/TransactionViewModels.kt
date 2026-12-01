@@ -1,0 +1,512 @@
+package com.cashflow.feature.transactions
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cashflow.core.error.AppResult
+import com.cashflow.core.finance.FinancialSummary
+import com.cashflow.core.finance.FinancialSummaryCalculator
+import com.cashflow.core.intelligence.LearningEligibility
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.CategoryKind
+import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.Merchant
+import com.cashflow.core.model.MerchantAlias
+import com.cashflow.core.model.MerchantRule
+import com.cashflow.core.model.MerchantRuleMatchField
+import com.cashflow.core.model.MerchantRuleMatchOperator
+import com.cashflow.core.model.SmsMessageRecord
+import com.cashflow.core.model.TransactionCategory
+import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionQueryFilter
+import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.VerificationStatus
+import com.cashflow.core.money.Money
+import com.cashflow.core.repository.AccountRepository
+import com.cashflow.core.repository.CategoryRepository
+import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.MerchantRepository
+import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.feature.transactions.domain.CategoryAndMerchantManagementUseCase
+import com.cashflow.feature.transactions.domain.DateGroupedTransactions
+import com.cashflow.feature.transactions.domain.ManualTransactionInput
+import com.cashflow.feature.transactions.domain.TransactionManagementUseCase
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import javax.inject.Inject
+
+data class TransactionListUiState(
+    val filter: TransactionQueryFilter = TransactionQueryFilter(),
+    val groupedTransactions: List<DateGroupedTransactions> = emptyList(),
+    val possibleDuplicateIds: Set<String> = emptySet(),
+    val pendingClarificationCount: Int = 0,
+    val accounts: List<Account> = emptyList(),
+    val categories: List<TransactionCategory> = emptyList(),
+    val accountsById: Map<String, Account> = emptyMap(),
+    val categoriesById: Map<String, TransactionCategory> = emptyMap(),
+    val summary: FinancialSummary = FinancialSummaryCalculator.summarize(emptyList()),
+    val filtersExpanded: Boolean = false,
+) {
+    val activeFilterCount: Int
+        get() = listOfNotNull(
+            filter.accountId,
+            filter.categoryId,
+            filter.fromLocalDate,
+            filter.toLocalDate,
+            filter.minAmountMinor,
+            filter.maxAmountMinor,
+        ).size +
+            (if (filter.transactionTypes.isNotEmpty()) 1 else 0) +
+            (if (filter.verificationStatuses.isNotEmpty()) 1 else 0)
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class TransactionListViewModel @Inject constructor(
+    private val transactionRepository: TransactionRepository,
+    accountRepository: AccountRepository,
+    categoryRepository: CategoryRepository,
+    clarificationRepository: ClarificationRepository,
+) : ViewModel() {
+
+    private val filterFlow = MutableStateFlow(TransactionQueryFilter())
+    private val filtersExpandedFlow = MutableStateFlow(false)
+
+    private val filteredTxnsFlow = filterFlow.flatMapLatest { filter ->
+        transactionRepository.observeTransactions(filter)
+    }
+
+    val uiState: StateFlow<TransactionListUiState> = combine(
+        filterFlow,
+        filteredTxnsFlow,
+        accountRepository.observeAllAccounts(),
+        categoryRepository.observeActiveCategories(),
+        clarificationRepository.observeOpenCount(),
+        filtersExpandedFlow,
+    ) { values ->
+        val filter = values[0] as TransactionQueryFilter
+        @Suppress("UNCHECKED_CAST")
+        val txns = values[1] as List<FinancialTransaction>
+        @Suppress("UNCHECKED_CAST")
+        val accounts = values[2] as List<Account>
+        @Suppress("UNCHECKED_CAST")
+        val categories = values[3] as List<TransactionCategory>
+        val pendingCount = values[4] as Int
+        val expanded = values[5] as Boolean
+
+        TransactionListUiState(
+            filter = filter,
+            groupedTransactions = TransactionManagementUseCase.groupByDate(txns),
+            possibleDuplicateIds = TransactionManagementUseCase.detectPossibleDuplicateIds(txns),
+            pendingClarificationCount = pendingCount,
+            accounts = accounts,
+            categories = categories,
+            accountsById = accounts.associateBy { it.id },
+            categoriesById = categories.associateBy { it.id },
+            summary = FinancialSummaryCalculator.summarize(
+                transactions = txns,
+                accountsById = accounts.associateBy { it.id },
+            ),
+            filtersExpanded = expanded,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = TransactionListUiState(),
+    )
+
+    fun setSearchQuery(query: String) {
+        filterFlow.update { it.copy(searchQuery = query.takeIf { q -> q.isNotBlank() }) }
+    }
+
+    fun toggleFiltersExpanded() {
+        filtersExpandedFlow.update { !it }
+    }
+
+    fun selectAccount(accountId: String?) {
+        filterFlow.update { it.copy(accountId = accountId) }
+    }
+
+    fun selectCategory(categoryId: String?) {
+        filterFlow.update { it.copy(categoryId = categoryId) }
+    }
+
+    fun toggleTransactionType(type: TransactionType) {
+        filterFlow.update { current ->
+            val next = if (type in current.transactionTypes) {
+                current.transactionTypes - type
+            } else {
+                current.transactionTypes + type
+            }
+            current.copy(transactionTypes = next)
+        }
+    }
+
+    fun toggleVerificationStatus(status: VerificationStatus) {
+        filterFlow.update { current ->
+            val next = if (status in current.verificationStatuses) {
+                current.verificationStatuses - status
+            } else {
+                current.verificationStatuses + status
+            }
+            current.copy(verificationStatuses = next)
+        }
+    }
+
+    fun setDateRange(fromDate: String?, toDate: String?) {
+        filterFlow.update {
+            it.copy(
+                fromLocalDate = fromDate?.trim()?.takeIf { d -> d.length == 10 },
+                toLocalDate = toDate?.trim()?.takeIf { d -> d.length == 10 },
+            )
+        }
+    }
+
+    fun setAmountBounds(minMajorText: String, maxMajorText: String) {
+        val minMinor = minMajorText.trim().takeIf { it.isNotEmpty() }
+            ?.let { (Money.parse(it) as? AppResult.Success)?.value?.amountMinor }
+        val maxMinor = maxMajorText.trim().takeIf { it.isNotEmpty() }
+            ?.let { (Money.parse(it) as? AppResult.Success)?.value?.amountMinor }
+        filterFlow.update { it.copy(minAmountMinor = minMinor, maxAmountMinor = maxMinor) }
+    }
+
+    fun clearAllFilters() {
+        filterFlow.value = TransactionQueryFilter()
+    }
+}
+
+data class TransactionDetailUiState(
+    val isLoading: Boolean = true,
+    val transaction: FinancialTransaction? = null,
+    val account: Account? = null,
+    val counterpartyAccount: Account? = null,
+    val category: TransactionCategory? = null,
+    val merchant: Merchant? = null,
+    val sourceSms: SmsMessageRecord? = null,
+    val linkedTransaction: FinancialTransaction? = null,
+    val deleted: Boolean = false,
+)
+
+@HiltViewModel
+class TransactionDetailViewModel @Inject constructor(
+    private val transactionRepository: TransactionRepository,
+    private val accountRepository: AccountRepository,
+    private val categoryRepository: CategoryRepository,
+    private val merchantRepository: MerchantRepository,
+    private val smsAuditRepository: SmsAuditRepository,
+    private val managementUseCase: TransactionManagementUseCase,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(TransactionDetailUiState())
+    val uiState: StateFlow<TransactionDetailUiState> = _uiState.asStateFlow()
+
+    fun load(transactionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val txn = transactionRepository.getById(transactionId)
+            if (txn == null) {
+                _uiState.value = TransactionDetailUiState(isLoading = false)
+                return@launch
+            }
+            val account = accountRepository.getById(txn.accountId)
+            val counterpartyAccount = txn.counterpartyAccountId?.let { accountRepository.getById(it) }
+            val category = txn.categoryId?.let { categoryRepository.getById(it) }
+            val merchant = txn.merchantId?.let { merchantRepository.getMerchantById(it) }
+            val sms = txn.sourceSmsId?.let { smsAuditRepository.getById(it) }
+            val linked = txn.linkedTransactionId?.let { transactionRepository.getById(it) }
+            _uiState.value = TransactionDetailUiState(
+                isLoading = false,
+                transaction = txn,
+                account = account,
+                counterpartyAccount = counterpartyAccount,
+                category = category,
+                merchant = merchant,
+                sourceSms = sms,
+                linkedTransaction = linked,
+            )
+        }
+    }
+
+    fun deleteCurrent() {
+        val id = _uiState.value.transaction?.id ?: return
+        viewModelScope.launch {
+            if (managementUseCase.deleteTransaction(id)) {
+                _uiState.update { it.copy(deleted = true) }
+            }
+        }
+    }
+}
+
+data class AddEditTransactionUiState(
+    val isEditMode: Boolean = false,
+    val editingTransactionId: String? = null,
+    val amountInput: String = "",
+    val selectedAccountId: String? = null,
+    val transactionType: TransactionType = TransactionType.EXPENSE,
+    val direction: TransactionDirection = TransactionDirection.DEBIT,
+    val localDate: String = LocalDate.now().toString(),
+    val selectedCategoryId: String? = null,
+    val merchantOrRecipient: String = "",
+    val description: String = "",
+    val referenceNumber: String = "",
+    val rememberMerchantRule: Boolean = false,
+    val learningEligibility: LearningEligibility? = null,
+    val accounts: List<Account> = emptyList(),
+    val categories: List<TransactionCategory> = emptyList(),
+    val errorMessage: String? = null,
+    val savedTransactionId: String? = null,
+)
+
+@HiltViewModel
+class AddEditTransactionViewModel @Inject constructor(
+    private val transactionRepository: TransactionRepository,
+    private val accountRepository: AccountRepository,
+    private val categoryRepository: CategoryRepository,
+    private val managementUseCase: TransactionManagementUseCase,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AddEditTransactionUiState())
+    val uiState: StateFlow<AddEditTransactionUiState> = _uiState.asStateFlow()
+
+    fun initForAdd(prefillAccountId: String?) {
+        viewModelScope.launch {
+            val accounts = accountRepository.getAll().filterNot { it.isArchived }
+            val categories = categoryRepository.getAll().filterNot { it.isArchived }
+            _uiState.value = AddEditTransactionUiState(
+                isEditMode = false,
+                selectedAccountId = prefillAccountId ?: accounts.firstOrNull()?.id,
+                selectedCategoryId = categories.firstOrNull { it.kind == CategoryKind.EXPENSE }?.id,
+                accounts = accounts,
+                categories = categories,
+            )
+        }
+    }
+
+    fun initForEdit(transactionId: String) {
+        viewModelScope.launch {
+            val accounts = accountRepository.getAll()
+            val categories = categoryRepository.getAll().filterNot { it.isArchived }
+            val txn = transactionRepository.getById(transactionId)
+            if (txn == null) {
+                _uiState.update { it.copy(errorMessage = "Transaction not found", accounts = accounts, categories = categories) }
+                return@launch
+            }
+            val eligibility = managementUseCase.evaluateLearningEligibility(txn)
+            _uiState.value = AddEditTransactionUiState(
+                isEditMode = true,
+                editingTransactionId = txn.id,
+                amountInput = Money(txn.amountMinor, txn.currency).toBigDecimal().toPlainString(),
+                selectedAccountId = txn.accountId,
+                transactionType = txn.transactionType,
+                direction = txn.direction,
+                localDate = txn.localDate,
+                selectedCategoryId = txn.categoryId,
+                merchantOrRecipient = txn.recipientName ?: txn.rawMerchantText.orEmpty(),
+                description = txn.description.orEmpty(),
+                referenceNumber = txn.referenceNumber.orEmpty(),
+                rememberMerchantRule = false,
+                learningEligibility = eligibility,
+                accounts = accounts,
+                categories = categories,
+            )
+        }
+    }
+
+    fun updateAmount(value: String) = _uiState.update { it.copy(amountInput = value, errorMessage = null) }
+    fun selectAccount(accountId: String) = _uiState.update { it.copy(selectedAccountId = accountId, errorMessage = null) }
+    fun selectCategory(categoryId: String) = _uiState.update { it.copy(selectedCategoryId = categoryId) }
+    fun updateDate(value: String) = _uiState.update { it.copy(localDate = value, errorMessage = null) }
+    fun updateMerchant(value: String) = _uiState.update { it.copy(merchantOrRecipient = value) }
+    fun updateDescription(value: String) = _uiState.update { it.copy(description = value) }
+    fun updateReference(value: String) = _uiState.update { it.copy(referenceNumber = value) }
+    fun setRememberRule(enabled: Boolean) = _uiState.update { it.copy(rememberMerchantRule = enabled) }
+
+    fun selectType(type: TransactionType) {
+        _uiState.update {
+            it.copy(
+                transactionType = type,
+                direction = TransactionManagementUseCase.defaultDirectionFor(type),
+            )
+        }
+    }
+
+    fun save() {
+        val current = _uiState.value
+        val accountId = current.selectedAccountId
+        if (accountId == null) {
+            _uiState.update { it.copy(errorMessage = "Create or select an account first") }
+            return
+        }
+        val input = ManualTransactionInput(
+            amountInput = current.amountInput,
+            accountId = accountId,
+            transactionType = current.transactionType,
+            direction = current.direction,
+            localDate = current.localDate,
+            categoryId = current.selectedCategoryId,
+            merchantOrRecipient = current.merchantOrRecipient,
+            description = current.description,
+            referenceNumber = current.referenceNumber,
+            rememberMerchantRule = current.rememberMerchantRule,
+        )
+        viewModelScope.launch {
+            val result = if (current.isEditMode && current.editingTransactionId != null) {
+                managementUseCase.updateTransaction(current.editingTransactionId, input)
+            } else {
+                managementUseCase.createManualTransaction(input)
+            }
+            when (result) {
+                is AppResult.Success -> _uiState.update { it.copy(savedTransactionId = result.value.id, errorMessage = null) }
+                is AppResult.Failure -> _uiState.update { it.copy(errorMessage = result.error.message) }
+            }
+        }
+    }
+}
+
+data class CategoryManagementUiState(
+    val categories: List<TransactionCategory> = emptyList(),
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class CategoryManagementViewModel @Inject constructor(
+    categoryRepository: CategoryRepository,
+    private val useCase: CategoryAndMerchantManagementUseCase,
+) : ViewModel() {
+    private val status = MutableStateFlow<String?>(null)
+
+    val uiState: StateFlow<CategoryManagementUiState> = combine(
+        categoryRepository.observeActiveCategories(),
+        status,
+    ) { cats, msg ->
+        CategoryManagementUiState(categories = cats, statusMessage = msg)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryManagementUiState())
+
+    fun createCategory(name: String, kind: CategoryKind) {
+        viewModelScope.launch {
+            when (val res = useCase.createCustomCategory(name = name, kind = kind)) {
+                is AppResult.Success -> status.value = "Created '${res.value.name}'"
+                is AppResult.Failure -> status.value = res.error.message
+            }
+        }
+    }
+
+    fun renameCategory(category: TransactionCategory, newName: String) {
+        viewModelScope.launch {
+            when (val res = useCase.updateCustomCategory(category.id, newName, category.kind, category.colorToken)) {
+                is AppResult.Success -> status.value = "Updated '${res.value.name}'"
+                is AppResult.Failure -> status.value = res.error.message
+            }
+        }
+    }
+
+    fun deleteCustomCategory(categoryId: String) {
+        viewModelScope.launch {
+            if (useCase.deleteCustomCategory(categoryId)) {
+                status.value = "Removed custom category"
+            } else {
+                status.value = "System default categories cannot be deleted"
+            }
+        }
+    }
+}
+
+data class MerchantManagementUiState(
+    val merchants: List<Merchant> = emptyList(),
+    val aliasesByMerchantId: Map<String, List<MerchantAlias>> = emptyMap(),
+    val rules: List<MerchantRule> = emptyList(),
+    val categoriesById: Map<String, TransactionCategory> = emptyMap(),
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class MerchantManagementViewModel @Inject constructor(
+    private val merchantRepository: MerchantRepository,
+    categoryRepository: CategoryRepository,
+    private val useCase: CategoryAndMerchantManagementUseCase,
+) : ViewModel() {
+
+    private val aliasesFlow = MutableStateFlow<Map<String, List<MerchantAlias>>>(emptyMap())
+    private val status = MutableStateFlow<String?>(null)
+
+    init {
+        refreshAliases()
+    }
+
+    val uiState: StateFlow<MerchantManagementUiState> = combine(
+        merchantRepository.observeAllMerchants(),
+        merchantRepository.observeAllRules(),
+        categoryRepository.observeActiveCategories(),
+        aliasesFlow,
+        status,
+    ) { merchants, rules, categories, aliasesMap, msg ->
+        MerchantManagementUiState(
+            merchants = merchants,
+            aliasesByMerchantId = aliasesMap,
+            rules = rules,
+            categoriesById = categories.associateBy { it.id },
+            statusMessage = msg,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MerchantManagementUiState())
+
+    fun refreshAliases() {
+        viewModelScope.launch {
+            aliasesFlow.value = merchantRepository.getAllAliases().groupBy { it.merchantId }
+        }
+    }
+
+    fun createRule(pattern: String, matchField: MerchantRuleMatchField, categoryId: String?) {
+        viewModelScope.launch {
+            when (
+                val res = useCase.createOrUpdateRule(
+                    existingRuleId = null,
+                    ruleName = "Rule: $pattern",
+                    matchField = matchField,
+                    matchOperator = MerchantRuleMatchOperator.EQUALS,
+                    matchPattern = pattern,
+                    targetMerchantId = null,
+                    targetCategoryId = categoryId,
+                )
+            ) {
+                is AppResult.Success -> status.value = "Saved rule '${res.value.ruleName}'"
+                is AppResult.Failure -> status.value = res.error.message
+            }
+        }
+    }
+
+    fun toggleRule(rule: MerchantRule, enabled: Boolean) {
+        viewModelScope.launch {
+            useCase.setRuleEnabled(rule, enabled)
+            status.value = if (enabled) "Rule enabled" else "Rule paused"
+        }
+    }
+
+    fun deleteRule(ruleId: String) {
+        viewModelScope.launch {
+            useCase.deleteRule(ruleId)
+            status.value = "Deleted merchant rule"
+        }
+    }
+
+    fun addMerchant(name: String, categoryId: String?) {
+        viewModelScope.launch {
+            when (val res = useCase.saveMerchant(null, name, categoryId)) {
+                is AppResult.Success -> {
+                    refreshAliases()
+                    status.value = "Saved merchant '${res.value.canonicalName}'"
+                }
+                is AppResult.Failure -> status.value = res.error.message
+            }
+        }
+    }
+}
