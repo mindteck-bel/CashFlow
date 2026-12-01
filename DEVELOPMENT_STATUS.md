@@ -12,8 +12,9 @@
 | --- | --- | --- | --- | --- |
 | **Phase 0** | Architecture, Security & Threat Model Specification | Approved | — | Architecture, threat model, database schema, and security design signed off |
 | **Phase 1** | Multi-Module Project Foundation & Security Scaffolding | Completed & Tested | `feat/phase-1-foundation` (`6e4cbf7`, merged into `dev`) | 16/16 baseline tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 3** | Next Phase (Accounts, Ledger & Transactions Core) | Not Started | `dev` | Pending |
+| **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` (`641bfdb`) | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 4** | Next Phase (SMS Ingestion, Parsing & Merchant Classification) | Not Started | `dev` | Pending |
 
 ---
 
@@ -94,26 +95,54 @@
 
 ---
 
+## Phase 3 — Database Schema v2, Financial Data Model, Repositories & Seeding
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **`:core` Domain Models, Enums, Repository Contracts & Financial Calculators:**
+  - `FinancialEnums`: 26 domain enums covering accounts, categories, merchant aliases/rules, SMS retention/classification/processing, transactions, verification/confidence, clarifications, subscriptions, recurring patterns, budgets, goals, balance snapshots, and backups.
+  - `FinancialModels`: Immutable domain models (`UserSecurityProfile`, `Account`, `TransactionCategory`, `Merchant`, `MerchantAlias`, `MerchantRule`, `SmsMessageRecord`, `SmsProcessingHistoryRecord`, `FinancialTransaction`, `PendingClarification`, `Subscription`, `RecurringPaymentPattern`, `Budget`, `FinancialGoal`, `BalanceSnapshot`, `BackupMetadataRecord`, `TransactionQueryFilter`) enforcing minor-unit `Long` amounts (zero `Double`/`Float` money fields), anti-double-count linkage fields (`counterpartyAccountId`, `linkedTransactionId`, `isExcludedFromTotals`), and minimal redacted SMS retention (`maskedAccountSuffix <= 4`, `redactedSnippet <= 160`, no raw full SMS body column).
+  - `FinancialRepositories`: 11 reactive/suspend repository contracts (`UserSecurityRepository`, `AccountRepository`, `CategoryRepository`, `MerchantRepository`, `SmsAuditRepository`, `TransactionRepository`, `ClarificationRepository`, `SubscriptionRepository`, `BudgetGoalRepository`, `BalanceSnapshotRepository`, `BackupMetadataRepository`).
+  - `FinancialSummaryCalculator`: exact `Long` minor-unit (`Math.addExact`/`Math.subtractExact`) and `BigDecimal` (`HALF_EVEN`) aggregation handling credits, debits, refunds, reversals, EMI, investments, subscription monthly normalization, and budget utilization while preventing double counting for internal transfers, ignored transactions, and tracked credit card settlements.
+  - `AccountBalanceReconciler`: strictly separates ledger-calculated balances (`openingBalance + credits - debits` across non-ignored account movements) from bank-reported balances (`BalanceSnapshot` / `lastReportedBalance`), computing exact discrepancies and `RECONCILED` / `DISCREPANCY_DETECTED` / `UNREPORTED` statuses.
+  - Verified by `FinancialSummaryCalculatorTest` (3 tests) and `AccountBalanceReconcilerTest` (2 tests).
+
+- **`:core-database` Schema v2, 17 Domain Entities, DAOs, Non-Destructive Migration, Repositories & Seeder:**
+  - All 17 financial/security Room entities (`UserSecurityEntity`, `AccountEntity`, `TransactionEntity`, `TransactionCategoryEntity`, `MerchantEntity`, `MerchantAliasEntity`, `MerchantRuleEntity`, `SmsMessageEntity`, `SmsProcessingHistoryEntity`, `PendingClarificationEntity`, `SubscriptionEntity`, `RecurringPaymentPatternEntity`, `BudgetEntity`, `FinancialGoalEntity`, `BalanceSnapshotEntity`, `SecurityEventEntity`, `BackupMetadataEntity`) plus preserved v1 `VaultMetadataEntity`.
+  - Complete Room TypeConverters (`DatabaseConverters`), DAOs (`SecurityAndBackupDaos`, `AccountDaos`, `CatalogDaos`, `SmsDaos`, `TransactionDaos`, `PlanningDaos`, preserved `FoundationDaos`), entity-to-domain mappers (`EntityMappers`), foreign keys (`RESTRICT`, `CASCADE`, `SET_NULL`), composite indexes, and unique constraints (including `COLLATE NOCASE` merchant uniqueness).
+  - Exported Room schema `2.json` alongside preserved `1.json` under `core-database/schemas/com.cashflow.core.database.CashFlowDatabase/`.
+  - Explicit non-destructive `DatabaseMigrations.MIGRATION_1_2` registered in `SqlCipherDatabaseFactory` (zero `fallbackToDestructiveMigration`), preserving existing `vault_metadata` and hash-chained `security_events` rows verbatim.
+  - All 11 Room-backed repositories (`RoomFinancialRepositories`) bound in Hilt via `DatabaseRepositoryBindingsModule`, including parameterized dynamic `TransactionQueryFilter` queries, atomic bidirectional transfer linking (`linkTransactions`), and SMS snippet purge (`purgeRedactedSnippets`).
+  - Idempotent `DatabaseSeeder` (wired on vault unlock in `CashFlowApplication`) seeding 22 default transaction categories, 28 common Indian merchants (Swiggy, Zomato, Blinkit, Zepto, BigBasket, Uber, Ola, Rapido, IRCTC, Amazon, Flipkart, Myntra, Netflix, Spotify, YouTube Premium, Amazon Prime, JioHotstar, Jio, Airtel, Vi, ACT Fibernet, BookMyShow, Apollo Pharmacy, PharmEasy, etc.), 4 payment aggregators flagged `isAggregator = true` (Razorpay, PayU, BillDesk, Cashfree), and 33 normalized aliases without overwriting user edits.
+  - Verified by `DatabaseMigration1To2Test` (1 test using `MigrationTestHelper` against `1.json` -> `2.json` and `SecurityEventAuditStore.verifyIntegrity()`) and `FinancialDataModelAndRepositoryTest` (3 tests covering full CRUD, FK `RESTRICT`/`CASCADE`/`SET_NULL`, all unique constraints, query filtering, SMS snippet purge, and idempotent seeding).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 37/37 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 46/46 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.finance.FinancialSummaryCalculatorTest` | 3 | 0 |
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 3 | 0 |
+| `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
+| `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
 | `:core-database` | `com.cashflow.core.database.SecurityEventAuditPersistenceTest` | 1 | 0 |
 | `:core-security` | `com.cashflow.core.security.Argon2idPasswordKdfTest` | 2 | 0 |
 | `:core-security` | `com.cashflow.core.security.CryptoPrimitivesSecurityTest` | 5 | 0 |
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
-| **Total** | **12 test suites** | **37** | **0** |
+| **Total** | **16 test suites** | **46** | **0** |
 
 ---
 

@@ -1,0 +1,160 @@
+package com.cashflow.core.repository
+
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.BackupMetadataRecord
+import com.cashflow.core.model.BalanceSnapshot
+import com.cashflow.core.model.Budget
+import com.cashflow.core.model.CategoryKind
+import com.cashflow.core.model.ClarificationStatus
+import com.cashflow.core.model.FinancialGoal
+import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.Merchant
+import com.cashflow.core.model.MerchantAlias
+import com.cashflow.core.model.MerchantRule
+import com.cashflow.core.model.PendingClarification
+import com.cashflow.core.model.RecurringApprovalStatus
+import com.cashflow.core.model.RecurringPaymentPattern
+import com.cashflow.core.model.SmsMessageRecord
+import com.cashflow.core.model.SmsProcessingHistoryRecord
+import com.cashflow.core.model.Subscription
+import com.cashflow.core.model.SubscriptionStatus
+import com.cashflow.core.model.TransactionCategory
+import com.cashflow.core.model.TransactionQueryFilter
+import com.cashflow.core.model.UserSecurityProfile
+import kotlinx.coroutines.flow.Flow
+
+interface UserSecurityRepository {
+    fun observeProfile(): Flow<UserSecurityProfile?>
+    suspend fun getProfile(): UserSecurityProfile?
+    suspend fun upsertProfile(profile: UserSecurityProfile)
+}
+
+interface AccountRepository {
+    fun observeActiveAccounts(): Flow<List<Account>>
+    fun observeAllAccounts(): Flow<List<Account>>
+    suspend fun getById(accountId: String): Account?
+    suspend fun findByInstitutionAndMask(
+        institutionName: String,
+        maskedNumber: String,
+        accountType: AccountType,
+    ): Account?
+    suspend fun upsert(account: Account)
+    suspend fun updateCalculatedBalance(accountId: String, calculatedBalanceMinor: Long, updatedAtEpochMs: Long)
+    suspend fun updateReportedBalance(
+        accountId: String,
+        reportedBalanceMinor: Long,
+        reportedAtEpochMs: Long,
+        updatedAtEpochMs: Long,
+    )
+    suspend fun setArchived(accountId: String, archived: Boolean, updatedAtEpochMs: Long)
+}
+
+interface CategoryRepository {
+    fun observeActiveCategories(): Flow<List<TransactionCategory>>
+    fun observeByKind(kind: CategoryKind): Flow<List<TransactionCategory>>
+    suspend fun getById(categoryId: String): TransactionCategory?
+    suspend fun getAll(): List<TransactionCategory>
+    suspend fun upsert(category: TransactionCategory)
+    suspend fun upsertAll(categories: List<TransactionCategory>)
+}
+
+interface MerchantRepository {
+    fun observeAllMerchants(): Flow<List<Merchant>>
+    suspend fun getMerchantById(merchantId: String): Merchant?
+    suspend fun findByCanonicalName(canonicalName: String): Merchant?
+    suspend fun upsertMerchant(merchant: Merchant)
+
+    suspend fun getAliasesForMerchant(merchantId: String): List<MerchantAlias>
+    suspend fun findAliasByNormalized(normalizedAlias: String): MerchantAlias?
+    suspend fun upsertAlias(alias: MerchantAlias)
+
+    fun observeEnabledRules(): Flow<List<MerchantRule>>
+    suspend fun getEnabledRulesOrderedByPriority(): List<MerchantRule>
+    suspend fun upsertRule(rule: MerchantRule)
+    suspend fun incrementRuleHitCount(ruleId: String, updatedAtEpochMs: Long)
+    suspend fun deleteRule(ruleId: String)
+}
+
+interface SmsAuditRepository {
+    fun observeRecentMessages(limit: Int = 100): Flow<List<SmsMessageRecord>>
+    suspend fun getById(smsId: String): SmsMessageRecord?
+    suspend fun findByDeduplicationKey(
+        senderAddress: String,
+        bodySha256: String,
+        receivedMinuteBucket: Long,
+    ): SmsMessageRecord?
+    suspend fun existsByAndroidSmsId(androidSmsId: Long): Boolean
+    suspend fun insertMessage(record: SmsMessageRecord)
+    suspend fun purgeRedactedSnippets(): Int
+
+    fun observeProcessingHistory(limit: Int = 100): Flow<List<SmsProcessingHistoryRecord>>
+    suspend fun getProcessingHistoryForSms(smsMessageId: String): List<SmsProcessingHistoryRecord>
+    suspend fun insertProcessingHistory(record: SmsProcessingHistoryRecord)
+}
+
+interface TransactionRepository {
+    fun observeTransactions(filter: TransactionQueryFilter = TransactionQueryFilter()): Flow<List<FinancialTransaction>>
+    fun observeByDateRange(fromLocalDate: String, toLocalDate: String): Flow<List<FinancialTransaction>>
+    suspend fun getById(transactionId: String): FinancialTransaction?
+    suspend fun findByReferenceNumber(referenceNumber: String): List<FinancialTransaction>
+    suspend fun findByDedupFingerprint(dedupFingerprint: String): List<FinancialTransaction>
+    suspend fun getByAccountId(accountId: String): List<FinancialTransaction>
+    suspend fun upsert(transaction: FinancialTransaction)
+    suspend fun linkTransactions(
+        primaryTransactionId: String,
+        linkedTransactionId: String,
+        excludeFromTotals: Boolean,
+        updatedAtEpochMs: Long,
+    )
+    suspend fun deleteById(transactionId: String)
+}
+
+interface ClarificationRepository {
+    fun observeByStatus(status: ClarificationStatus): Flow<List<PendingClarification>>
+    fun observeOpenCount(): Flow<Int>
+    suspend fun getByTransactionId(transactionId: String): PendingClarification?
+    suspend fun upsert(clarification: PendingClarification)
+    suspend fun updateStatus(
+        clarificationId: String,
+        status: ClarificationStatus,
+        snoozeUntilEpochMs: Long? = null,
+        resolvedAtEpochMs: Long? = null,
+    )
+}
+
+interface SubscriptionRepository {
+    fun observeSubscriptions(status: SubscriptionStatus? = null): Flow<List<Subscription>>
+    suspend fun getById(subscriptionId: String): Subscription?
+    suspend fun upsertSubscription(subscription: Subscription)
+    suspend fun deleteSubscription(subscriptionId: String)
+
+    fun observePatterns(status: RecurringApprovalStatus? = null): Flow<List<RecurringPaymentPattern>>
+    suspend fun findPatternByClusterKey(clusterKey: String): RecurringPaymentPattern?
+    suspend fun upsertPattern(pattern: RecurringPaymentPattern)
+}
+
+interface BudgetGoalRepository {
+    fun observeActiveBudgets(): Flow<List<Budget>>
+    suspend fun getBudgetById(budgetId: String): Budget?
+    suspend fun upsertBudget(budget: Budget)
+    suspend fun deleteBudget(budgetId: String)
+
+    fun observeGoals(status: FinancialGoalStatus? = null): Flow<List<FinancialGoal>>
+    suspend fun getGoalById(goalId: String): FinancialGoal?
+    suspend fun upsertGoal(goal: FinancialGoal)
+    suspend fun deleteGoal(goalId: String)
+}
+
+interface BalanceSnapshotRepository {
+    fun observeForAccount(accountId: String, limit: Int = 30): Flow<List<BalanceSnapshot>>
+    suspend fun getLatestForAccount(accountId: String): BalanceSnapshot?
+    suspend fun insert(snapshot: BalanceSnapshot)
+}
+
+interface BackupMetadataRepository {
+    fun observeHistory(limit: Int = 50): Flow<List<BackupMetadataRecord>>
+    suspend fun getLatest(): BackupMetadataRecord?
+    suspend fun insert(record: BackupMetadataRecord)
+}

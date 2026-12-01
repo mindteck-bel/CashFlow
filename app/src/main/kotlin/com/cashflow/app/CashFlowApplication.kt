@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import com.cashflow.core.database.di.VaultDatabaseManager
+import com.cashflow.core.database.seed.DatabaseSeeder
 import com.cashflow.core.security.SecurityEventLogger
 import com.cashflow.core.security.SecurityEventLoggerImpl
 import com.cashflow.core.security.SecurityEventSeverity
@@ -40,6 +41,9 @@ class CashFlowApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var vaultDatabaseManager: VaultDatabaseManager
+
+    @Inject
+    lateinit var databaseSeeder: DatabaseSeeder
 
     @Inject
     lateinit var securityEventLogger: SecurityEventLogger
@@ -92,7 +96,8 @@ class CashFlowApplication : Application(), Configuration.Provider {
                     is VaultSessionState.Uninitialized,
                     -> vaultDatabaseManager.closeIfOpen()
                     is VaultSessionState.Unlocked -> {
-                        // Drain buffered pre-unlock audit events into the encrypted hash chain
+                        // Ensure default categories/merchants exist and drain pre-unlock audit events
+                        runCatching { databaseSeeder.seedIfNeeded(vaultDatabaseManager) }
                         securityEventLogger.flushToPersistentSink()
                     }
                     is VaultSessionState.ReauthRequired -> Unit

@@ -4,11 +4,34 @@ import android.content.Context
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.audit.SecurityEventAuditStore
+import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomBackupMetadataRepository
+import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
+import com.cashflow.core.database.repository.RoomBudgetGoalRepository
+import com.cashflow.core.database.repository.RoomCategoryRepository
+import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomMerchantRepository
+import com.cashflow.core.database.repository.RoomSmsAuditRepository
+import com.cashflow.core.database.repository.RoomSubscriptionRepository
+import com.cashflow.core.database.repository.RoomTransactionRepository
+import com.cashflow.core.database.repository.RoomUserSecurityRepository
 import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
+import com.cashflow.core.repository.AccountRepository
+import com.cashflow.core.repository.BackupMetadataRepository
+import com.cashflow.core.repository.BalanceSnapshotRepository
+import com.cashflow.core.repository.BudgetGoalRepository
+import com.cashflow.core.repository.CategoryRepository
+import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.MerchantRepository
+import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.SubscriptionRepository
+import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.repository.UserSecurityRepository
 import com.cashflow.core.security.DatabaseRekeyHook
 import com.cashflow.core.security.SecurityEventSink
 import com.cashflow.core.security.VaultKeyProvider
+import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -90,4 +113,53 @@ object DatabaseModule {
     @Provides
     @Singleton
     fun provideSecurityEventSink(store: SecurityEventAuditStore): SecurityEventSink = store
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class DatabaseRepositoryBindingsModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindUserSecurityRepository(impl: RoomUserSecurityRepository): UserSecurityRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAccountRepository(impl: RoomAccountRepository): AccountRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCategoryRepository(impl: RoomCategoryRepository): CategoryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindMerchantRepository(impl: RoomMerchantRepository): MerchantRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSmsAuditRepository(impl: RoomSmsAuditRepository): SmsAuditRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTransactionRepository(impl: RoomTransactionRepository): TransactionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindClarificationRepository(impl: RoomClarificationRepository): ClarificationRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSubscriptionRepository(impl: RoomSubscriptionRepository): SubscriptionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBudgetGoalRepository(impl: RoomBudgetGoalRepository): BudgetGoalRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBalanceSnapshotRepository(impl: RoomBalanceSnapshotRepository): BalanceSnapshotRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBackupMetadataRepository(impl: RoomBackupMetadataRepository): BackupMetadataRepository
 }

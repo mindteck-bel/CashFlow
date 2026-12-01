@@ -1,0 +1,112 @@
+package com.cashflow.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.cashflow.core.database.entity.AccountEntity
+import com.cashflow.core.database.entity.BalanceSnapshotEntity
+import com.cashflow.core.model.AccountType
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AccountDao {
+    @Query("SELECT * FROM accounts WHERE is_archived = 0 ORDER BY name ASC")
+    fun observeActive(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE id = :accountId LIMIT 1")
+    suspend fun getById(accountId: String): AccountEntity?
+
+    @Query(
+        """
+        SELECT * FROM accounts
+        WHERE institution_name = :institutionName
+          AND masked_number = :maskedNumber
+          AND account_type = :accountType
+        LIMIT 1
+        """,
+    )
+    suspend fun findByInstitutionAndMask(
+        institutionName: String,
+        maskedNumber: String,
+        accountType: AccountType,
+    ): AccountEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: AccountEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AccountEntity)
+
+    @Query(
+        """
+        UPDATE accounts
+        SET calculated_balance_minor = :calculatedBalanceMinor,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE id = :accountId
+        """,
+    )
+    suspend fun updateCalculatedBalance(
+        accountId: String,
+        calculatedBalanceMinor: Long,
+        updatedAtEpochMs: Long,
+    )
+
+    @Query(
+        """
+        UPDATE accounts
+        SET last_reported_balance_minor = :reportedBalanceMinor,
+            last_reported_balance_at_epoch_ms = :reportedAtEpochMs,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE id = :accountId
+        """,
+    )
+    suspend fun updateReportedBalance(
+        accountId: String,
+        reportedBalanceMinor: Long,
+        reportedAtEpochMs: Long,
+        updatedAtEpochMs: Long,
+    )
+
+    @Query(
+        """
+        UPDATE accounts
+        SET is_archived = :archived,
+            updated_at_epoch_ms = :updatedAtEpochMs
+        WHERE id = :accountId
+        """,
+    )
+    suspend fun setArchived(accountId: String, archived: Boolean, updatedAtEpochMs: Long)
+
+    @Query("DELETE FROM accounts WHERE id = :accountId")
+    suspend fun deleteById(accountId: String)
+}
+
+@Dao
+interface BalanceSnapshotDao {
+    @Query(
+        """
+        SELECT * FROM balance_snapshots
+        WHERE account_id = :accountId
+        ORDER BY recorded_at_epoch_ms DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeForAccount(accountId: String, limit: Int = 30): Flow<List<BalanceSnapshotEntity>>
+
+    @Query(
+        """
+        SELECT * FROM balance_snapshots
+        WHERE account_id = :accountId
+        ORDER BY recorded_at_epoch_ms DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun getLatestForAccount(accountId: String): BalanceSnapshotEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: BalanceSnapshotEntity)
+}

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.cashflow.core.database.migration.DatabaseMigrations
 import com.cashflow.core.logging.SafeLogger
 import com.cashflow.core.security.VaultKeyProvider
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -63,6 +64,7 @@ class SqlCipherDatabaseFactory @Inject constructor(
             databaseName,
         )
             .openHelperFactory(openHelperFactory)
+            .addMigrations(*DatabaseMigrations.ALL)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addCallback(hardeningCallback(isSqlCipher = openHelperFactory is SupportOpenHelperFactory))
             .build()

@@ -1,0 +1,563 @@
+package com.cashflow.core.database.migration
+
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Explicit, non-destructive Room migrations for [com.cashflow.core.database.CashFlowDatabase].
+ * Production builds NEVER use `fallbackToDestructiveMigration`.
+ */
+object DatabaseMigrations {
+
+    /**
+     * Schema v1 -> v2:
+     * Preserves existing `vault_metadata` and hash-chained `security_events` tables verbatim
+     * while adding the remaining 16 Phase 3 domain entities, foreign keys, unique constraints,
+     * and query indexes.
+     */
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 1. user_security
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `user_security` (
+                    `id` INTEGER NOT NULL,
+                    `pin_verifier_hash` BLOB NOT NULL,
+                    `pin_salt` BLOB NOT NULL,
+                    `kdf_algorithm` TEXT NOT NULL,
+                    `kdf_memory_kib` INTEGER NOT NULL,
+                    `kdf_iterations` INTEGER NOT NULL,
+                    `kdf_parallelism` INTEGER NOT NULL,
+                    `min_pin_length` INTEGER NOT NULL,
+                    `failed_attempts` INTEGER NOT NULL,
+                    `lockout_until_elapsed_ms` INTEGER NOT NULL,
+                    `lockout_until_epoch_ms` INTEGER NOT NULL,
+                    `biometric_enabled` INTEGER NOT NULL,
+                    `device_credential_fallback_enabled` INTEGER NOT NULL,
+                    `inactivity_timeout_sec` INTEGER NOT NULL,
+                    `key_version` INTEGER NOT NULL,
+                    `recovery_key_configured` INTEGER NOT NULL,
+                    `recovery_key_created_at_epoch_ms` INTEGER,
+                    `db_key_rotated_at_epoch_ms` INTEGER,
+                    `intake_public_key_spki` BLOB,
+                    `wrapped_intake_private_key` BLOB,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+
+            // 2. accounts
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `accounts` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `account_type` TEXT NOT NULL,
+                    `institution_name` TEXT,
+                    `masked_number` TEXT,
+                    `upi_handle_suffix` TEXT,
+                    `currency_code` TEXT NOT NULL,
+                    `opening_balance_minor` INTEGER NOT NULL,
+                    `calculated_balance_minor` INTEGER NOT NULL,
+                    `last_reported_balance_minor` INTEGER,
+                    `last_reported_balance_at_epoch_ms` INTEGER,
+                    `credit_limit_minor` INTEGER,
+                    `track_card_purchases_individually` INTEGER NOT NULL,
+                    `billing_cycle_day` INTEGER,
+                    `is_archived` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_accounts_institution_masked_type` ON `accounts` (`institution_name`, `masked_number`, `account_type`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_accounts_is_archived` ON `accounts` (`is_archived`)",
+            )
+
+            // 3. transaction_categories
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `transaction_categories` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `parent_category_id` TEXT,
+                    `kind` TEXT NOT NULL,
+                    `icon_key` TEXT NOT NULL,
+                    `color_token` TEXT NOT NULL,
+                    `is_system_default` INTEGER NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `sort_order` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`parent_category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_transaction_categories_name_kind` ON `transaction_categories` (`name`, `kind`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_categories_parent_category_id` ON `transaction_categories` (`parent_category_id`)",
+            )
+
+            // 4. merchants
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `merchants` (
+                    `id` TEXT NOT NULL,
+                    `canonical_name` TEXT NOT NULL COLLATE NOCASE,
+                    `default_category_id` TEXT,
+                    `is_seeded` INTEGER NOT NULL,
+                    `is_aggregator` INTEGER NOT NULL,
+                    `is_personal_contact` INTEGER NOT NULL,
+                    `is_subscription_candidate` INTEGER NOT NULL,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`default_category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_merchants_canonical_name` ON `merchants` (`canonical_name`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchants_default_category_id` ON `merchants` (`default_category_id`)",
+            )
+
+            // 5. merchant_aliases
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `merchant_aliases` (
+                    `id` TEXT NOT NULL,
+                    `merchant_id` TEXT NOT NULL,
+                    `raw_alias` TEXT NOT NULL,
+                    `normalized_alias` TEXT NOT NULL,
+                    `match_type` TEXT NOT NULL,
+                    `source` TEXT NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`merchant_id`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_merchant_aliases_normalized_alias` ON `merchant_aliases` (`normalized_alias`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchant_aliases_merchant_id` ON `merchant_aliases` (`merchant_id`)",
+            )
+
+            // 6. merchant_rules
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `merchant_rules` (
+                    `id` TEXT NOT NULL,
+                    `rule_name` TEXT NOT NULL,
+                    `match_field` TEXT NOT NULL,
+                    `match_operator` TEXT NOT NULL,
+                    `match_pattern` TEXT NOT NULL,
+                    `target_merchant_id` TEXT,
+                    `target_category_id` TEXT,
+                    `target_transaction_type` TEXT,
+                    `min_amount_minor` INTEGER,
+                    `max_amount_minor` INTEGER,
+                    `priority` INTEGER NOT NULL,
+                    `is_enabled` INTEGER NOT NULL,
+                    `is_user_created` INTEGER NOT NULL,
+                    `hit_count` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`target_merchant_id`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`target_category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchant_rules_enabled_priority_desc` ON `merchant_rules` (`is_enabled` ASC, `priority` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchant_rules_field_pattern` ON `merchant_rules` (`match_field`, `match_pattern`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchant_rules_target_merchant_id` ON `merchant_rules` (`target_merchant_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_merchant_rules_target_category_id` ON `merchant_rules` (`target_category_id`)",
+            )
+
+            // 7. sms_messages
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `sms_messages` (
+                    `id` TEXT NOT NULL,
+                    `android_sms_id` INTEGER,
+                    `sender_address` TEXT NOT NULL,
+                    `masked_account_suffix` TEXT,
+                    `received_at_epoch_ms` INTEGER NOT NULL,
+                    `received_minute_bucket` INTEGER NOT NULL,
+                    `body_sha256` TEXT NOT NULL,
+                    `redacted_snippet` TEXT,
+                    `retention_state` TEXT NOT NULL,
+                    `classification_outcome` TEXT NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_sms_messages_dedup_key` ON `sms_messages` (`sender_address`, `body_sha256`, `received_minute_bucket`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sms_messages_android_sms_id` ON `sms_messages` (`android_sms_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sms_messages_received_desc` ON `sms_messages` (`received_at_epoch_ms` DESC)",
+            )
+
+            // 8. sms_processing_history
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `sms_processing_history` (
+                    `id` TEXT NOT NULL,
+                    `sms_message_id` TEXT NOT NULL,
+                    `processing_run_id` TEXT NOT NULL,
+                    `trigger_source` TEXT NOT NULL,
+                    `parser_rule_id` TEXT,
+                    `parser_version` INTEGER NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `extracted_txn_count` INTEGER NOT NULL,
+                    `confidence_score` INTEGER NOT NULL,
+                    `error_code` TEXT,
+                    `processed_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`sms_message_id`) REFERENCES `sms_messages`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sms_processing_history_sms_message_id` ON `sms_processing_history` (`sms_message_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sms_processing_history_processed_desc` ON `sms_processing_history` (`processed_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sms_processing_history_status` ON `sms_processing_history` (`status`)",
+            )
+
+            // 9. subscriptions (created prior to transactions for clean FK ordering)
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `subscriptions` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `merchant_id` TEXT,
+                    `category_id` TEXT,
+                    `account_id` TEXT,
+                    `amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `billing_cycle` TEXT NOT NULL,
+                    `custom_interval_days` INTEGER,
+                    `status` TEXT NOT NULL,
+                    `start_date_local` TEXT NOT NULL,
+                    `next_due_date_local` TEXT NOT NULL,
+                    `last_charged_at_epoch_ms` INTEGER,
+                    `reminder_days_before` INTEGER NOT NULL,
+                    `reminders_enabled` INTEGER NOT NULL,
+                    `is_auto_detected` INTEGER NOT NULL,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`merchant_id`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscriptions_status_due` ON `subscriptions` (`status`, `next_due_date_local`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscriptions_merchant_id` ON `subscriptions` (`merchant_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscriptions_category_id` ON `subscriptions` (`category_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_subscriptions_account_id` ON `subscriptions` (`account_id`)",
+            )
+
+            // 10. transactions
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `transactions` (
+                    `id` TEXT NOT NULL,
+                    `amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `transaction_type` TEXT NOT NULL,
+                    `direction` TEXT NOT NULL,
+                    `occurred_at_epoch_ms` INTEGER NOT NULL,
+                    `local_date` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `counterparty_account_id` TEXT,
+                    `merchant_id` TEXT,
+                    `raw_merchant_text` TEXT,
+                    `recipient_name` TEXT,
+                    `recipient_upi_vpa` TEXT,
+                    `category_id` TEXT,
+                    `description` TEXT,
+                    `reference_number` TEXT,
+                    `source_sms_id` TEXT,
+                    `source_type` TEXT NOT NULL,
+                    `confidence_level` TEXT NOT NULL,
+                    `confidence_score` INTEGER NOT NULL,
+                    `verification_status` TEXT NOT NULL,
+                    `linked_transaction_id` TEXT,
+                    `subscription_id` TEXT,
+                    `dedup_fingerprint` TEXT NOT NULL,
+                    `is_excluded_from_totals` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                    FOREIGN KEY(`counterparty_account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`merchant_id`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`source_sms_id`) REFERENCES `sms_messages`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`linked_transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`subscription_id`) REFERENCES `subscriptions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_occurred_desc` ON `transactions` (`occurred_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_date_type_excluded` ON `transactions` (`local_date`, `transaction_type`, `is_excluded_from_totals`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_account_occurred_desc` ON `transactions` (`account_id` ASC, `occurred_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_category_date` ON `transactions` (`category_id`, `local_date`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_merchant_occurred_desc` ON `transactions` (`merchant_id` ASC, `occurred_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_reference_number` ON `transactions` (`reference_number`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_dedup_fingerprint` ON `transactions` (`dedup_fingerprint`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_verification_status` ON `transactions` (`verification_status`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_source_sms_id` ON `transactions` (`source_sms_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_counterparty_account_id` ON `transactions` (`counterparty_account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_linked_transaction_id` ON `transactions` (`linked_transaction_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transactions_subscription_id` ON `transactions` (`subscription_id`)",
+            )
+
+            // 11. pending_clarifications
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `pending_clarifications` (
+                    `id` TEXT NOT NULL,
+                    `transaction_id` TEXT NOT NULL,
+                    `prompt_reason` TEXT NOT NULL,
+                    `suggested_category_ids_json` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `interaction_channel` TEXT NOT NULL,
+                    `snooze_until_epoch_ms` INTEGER,
+                    `prompt_count` INTEGER NOT NULL,
+                    `last_prompted_at_epoch_ms` INTEGER,
+                    `resolved_at_epoch_ms` INTEGER,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_pending_clarifications_transaction_id` ON `pending_clarifications` (`transaction_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_pending_clarifications_status_snooze` ON `pending_clarifications` (`status`, `snooze_until_epoch_ms`)",
+            )
+
+            // 12. recurring_payment_patterns
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `recurring_payment_patterns` (
+                    `id` TEXT NOT NULL,
+                    `cluster_key` TEXT NOT NULL,
+                    `merchant_id` TEXT,
+                    `normalized_descriptor` TEXT NOT NULL,
+                    `account_id` TEXT,
+                    `detected_cadence` TEXT NOT NULL,
+                    `interval_days_median` INTEGER NOT NULL,
+                    `interval_jitter_days` INTEGER NOT NULL,
+                    `expected_amount_minor` INTEGER NOT NULL,
+                    `amount_tolerance_bps` INTEGER NOT NULL,
+                    `occurrence_count` INTEGER NOT NULL,
+                    `sample_transaction_ids_json` TEXT NOT NULL,
+                    `first_seen_at_epoch_ms` INTEGER NOT NULL,
+                    `last_seen_at_epoch_ms` INTEGER NOT NULL,
+                    `next_expected_date_local` TEXT NOT NULL,
+                    `approval_status` TEXT NOT NULL,
+                    `promoted_subscription_id` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`merchant_id`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`promoted_subscription_id`) REFERENCES `subscriptions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_recurring_patterns_cluster_key` ON `recurring_payment_patterns` (`cluster_key`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_recurring_patterns_approval_status` ON `recurring_payment_patterns` (`approval_status`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_recurring_patterns_merchant_id` ON `recurring_payment_patterns` (`merchant_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_recurring_patterns_account_id` ON `recurring_payment_patterns` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_recurring_patterns_promoted_sub_id` ON `recurring_payment_patterns` (`promoted_subscription_id`)",
+            )
+
+            // 13. budgets
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `budgets` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `category_id` TEXT,
+                    `period_type` TEXT NOT NULL,
+                    `period_key` TEXT,
+                    `is_recurring_template` INTEGER NOT NULL,
+                    `limit_amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `warning_threshold_pct` INTEGER NOT NULL,
+                    `alerts_enabled` INTEGER NOT NULL,
+                    `is_active` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`category_id`) REFERENCES `transaction_categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_budgets_active_period_category` ON `budgets` (`is_active`, `period_type`, `category_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_budgets_category_id` ON `budgets` (`category_id`)",
+            )
+
+            // 14. financial_goals
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `financial_goals` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `target_amount_minor` INTEGER NOT NULL,
+                    `current_amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `linked_account_id` TEXT,
+                    `target_date_local` TEXT,
+                    `status` TEXT NOT NULL,
+                    `icon_key` TEXT NOT NULL,
+                    `color_token` TEXT NOT NULL,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`linked_account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_goals_status_target_date` ON `financial_goals` (`status`, `target_date_local`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_goals_linked_account_id` ON `financial_goals` (`linked_account_id`)",
+            )
+
+            // 15. balance_snapshots
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `balance_snapshots` (
+                    `id` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `reported_balance_minor` INTEGER NOT NULL,
+                    `calculated_balance_at_time_minor` INTEGER NOT NULL,
+                    `discrepancy_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `source` TEXT NOT NULL,
+                    `source_sms_id` TEXT,
+                    `recorded_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`source_sms_id`) REFERENCES `sms_messages`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_balance_snapshots_account_recorded_desc` ON `balance_snapshots` (`account_id` ASC, `recorded_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_balance_snapshots_source_sms_id` ON `balance_snapshots` (`source_sms_id`)",
+            )
+
+            // 16. backup_metadata
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `backup_metadata` (
+                    `id` TEXT NOT NULL,
+                    `operation_type` TEXT NOT NULL,
+                    `format_version` INTEGER NOT NULL,
+                    `file_display_name` TEXT NOT NULL,
+                    `file_sha256` TEXT NOT NULL,
+                    `kdf_params_json` TEXT,
+                    `includes_sms_history` INTEGER NOT NULL,
+                    `record_count_summary_json` TEXT NOT NULL,
+                    `verification_status` TEXT NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_backup_metadata_created_desc` ON `backup_metadata` (`created_at_epoch_ms` DESC)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_backup_metadata_operation_type` ON `backup_metadata` (`operation_type`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+}
