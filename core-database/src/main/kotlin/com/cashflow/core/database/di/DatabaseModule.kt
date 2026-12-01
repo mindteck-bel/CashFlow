@@ -1,9 +1,11 @@
 package com.cashflow.core.database.di
 
 import android.content.Context
+import com.cashflow.core.backup.BackupSnapshotStore
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.SqlCipherDatabaseFactory
 import com.cashflow.core.database.audit.SecurityEventAuditStore
+import com.cashflow.core.database.backup.RoomBackupSnapshotStore
 import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBackupMetadataRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
@@ -162,4 +164,8 @@ abstract class DatabaseRepositoryBindingsModule {
     @Binds
     @Singleton
     abstract fun bindBackupMetadataRepository(impl: RoomBackupMetadataRepository): BackupMetadataRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBackupSnapshotStore(impl: RoomBackupSnapshotStore): BackupSnapshotStore
 }

@@ -21,8 +21,8 @@
 | **Phase 8** | Subscription and Recurring Payment Intelligence | Completed & Tested | `dev` (`57ed275`) | 77/77 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 9** | Account Management | Completed & Tested | `dev` (`613c8b6`) | 81/81 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 10** | Financial Dashboard and Insights | Completed & Tested | `dev` (`2cfddba`) | 84/84 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 12** | Encrypted Backup, Restore, and Export | Not Started | `dev` | Pending |
+| **Phase 11** | Budgets and Financial Goals | Completed & Tested | `dev` (`6a7dd0b`) | 88/88 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 12** | Encrypted Backup, Restore, and Export | Completed & Tested | `dev` | 94/94 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 
 ---
 
@@ -281,14 +281,36 @@
 
 ---
 
+## Phase 12 — Encrypted Backup, Restore, and Export
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Authenticated `.cfbk` Encrypted Backup Engine (`:core-security`, `:core-database`, `:core`):**
+  - `EncryptedBackupEngine`: generates a fresh domain-separated 256-bit `BACKUP_DEK` per backup (never reuses `DB_DEK`), wraps it via Argon2id(backupPassword) and optionally via the user's 256-bit Recovery Key, encrypts `CashFlowBackupSnapshot` with AES-256-GCM binding the canonical versioned metadata header (`magic = "CFBK"`, `formatVersion = 1`, `payloadSha256Hex`, `includesSmsHistory`, `recordCounts`) as AAD on both key slots and payload ciphertext.
+  - `verifyAndDecrypt`: verifies framing, header AAD, key slot GCM tag, payload GCM tag, constant-time SHA-256 tamper manifest, and record-count manifest completely in memory without modifying live data.
+  - `RoomBackupSnapshotStore` & `BackupSnapshotDao`: captures full logical snapshots and applies atomic replacement (`replaceAllDataAtomically`, including FK-safe parent-before-child ordering & two-pass self-linked transaction restoration) or confirmed financial data wipe (`wipeAllFinancialDataAtomically`) inside a single Room `withTransaction` block.
+  - `SecureFileWiper`: overwrites temporary files with CSPRNG bytes + zeros + `fd.sync()` prior to deletion.
+- **Local Exports (`:core`):**
+  - `CsvTransactionExporter`: RFC 4180 CRLF CSV exporter with proper double-quote escaping and spreadsheet formula-injection neutralization (prefixing leading `=`, `+`, `-`, `@`, `\t`, `\r` with `'`).
+  - `MonthlyFinancialReportGenerator`: formatted local Markdown monthly financial report (cash flow KPIs, category breakdown, active subscriptions, budget utilization, savings goals, and local insights).
+  - Verified by `BackupExportGeneratorsTest` (2 pure-JVM unit tests).
+- **Backup & Export Orchestration & UI (`:feature-backup`):**
+  - `BackupAndExportUseCase`: enforces mandatory fresh re-authentication (`VaultSessionManager.isReauthFresh()`) before export, restore, CSV export, monthly report export, and confirmed vault data wipe; records `BackupMetadataRecord` entries and redaction-safe `SecurityEventLogger` events (`BACKUP_EXPORTED`, `BACKUP_RESTORED`, `CSV_EXPORTED`, `DATA_WIPED`).
+  - `BackupViewModel` & `BackupAndRestoreScreen` (Screen 24) wired into `:app`: explicit permanent data-loss recovery notice, re-auth freshness banner, strictly local Android Storage Access Framework (`CreateDocument` / `OpenDocument`) file I/O (zero automatic uploads), password + optional Recovery Key backup export, read-only verify & atomic restore, CSV/Monthly Report export, history list, and confirmed `"DELETE ALL"` wipe flow.
+  - Verified by `BackupAndExportSecurityTest` (4 Robolectric + seeded Room security tests covering password & Recovery Key round-trip backup/restore, tampered/truncated/wrong-password rejection leaving live data untouched, fresh re-auth enforcement, CSV/report exports, and secure file wipe).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
-Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test`  
-Result: **BUILD SUCCESSFUL — 88/88 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
+Result: **BUILD SUCCESSFUL — 94/94 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
 | `:app` | `com.cashflow.app.ManifestSecurityVerificationTest` | 3 | 0 |
+| `:core` | `com.cashflow.core.backup.BackupExportGeneratorsTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.error.AppResultTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.AccountBalanceReconcilerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.finance.BudgetAndGoalCalculatorTest` | 2 | 0 |
@@ -310,6 +332,7 @@ Result: **BUILD SUCCESSFUL — 88/88 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
 | `:feature-accounts` | `com.cashflow.feature.accounts.AccountManagementTest` | 4 | 0 |
+| `:feature-backup` | `com.cashflow.feature.backup.BackupAndExportSecurityTest` | 4 | 0 |
 | `:feature-clarification` | `com.cashflow.feature.clarification.SmartTransactionAssistantTest` | 6 | 0 |
 | `:feature-dashboard` | `com.cashflow.feature.dashboard.DashboardFeatureTest` | 1 | 0 |
 | `:feature-insights` | `com.cashflow.feature.insights.BudgetsAndGoalsFeatureTest` | 2 | 0 |
@@ -318,7 +341,7 @@ Result: **BUILD SUCCESSFUL — 88/88 tests passed, 0 failed, 0 errors, 0 skipped
 | `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
 | `:feature-subscriptions` | `com.cashflow.feature.subscriptions.SubscriptionFeatureTest` | 3 | 0 |
 | `:feature-transactions` | `com.cashflow.feature.transactions.TransactionManagementTest` | 4 | 0 |
-| **Total** | **30 test suites** | **88** | **0** |
+| **Total** | **32 test suites** | **94** | **0** |
 
 ---
 

@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import com.cashflow.core.database.converter.DatabaseConverters
 import com.cashflow.core.database.dao.AccountDao
 import com.cashflow.core.database.dao.BackupMetadataDao
+import com.cashflow.core.database.dao.BackupSnapshotDao
 import com.cashflow.core.database.dao.BalanceSnapshotDao
 import com.cashflow.core.database.dao.BudgetDao
 import com.cashflow.core.database.dao.FinancialGoalDao
@@ -85,6 +86,7 @@ abstract class CashFlowDatabase : RoomDatabase() {
     abstract fun balanceSnapshotDao(): BalanceSnapshotDao
     abstract fun securityEventDao(): SecurityEventDao
     abstract fun backupMetadataDao(): BackupMetadataDao
+    abstract fun backupSnapshotDao(): BackupSnapshotDao
 
     companion object {
         const val DATABASE_NAME = "cashflow_vault.db"
