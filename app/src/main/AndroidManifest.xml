@@ -45,6 +45,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Event-driven SMS receiver strictly guarded by BROADCAST_SMS permission (zero persistent services) -->
+        <receiver
+            android:name="com.cashflow.feature.sms.receiver.SmsBroadcastReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Disable default WorkManager initializer so HiltWorkerFactory provides configuration -->
         <provider
             android:name="androidx.startup.InitializationProvider"

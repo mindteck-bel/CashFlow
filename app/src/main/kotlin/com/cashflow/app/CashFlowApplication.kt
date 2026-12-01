@@ -8,6 +8,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import com.cashflow.core.database.di.VaultDatabaseManager
 import com.cashflow.core.database.seed.DatabaseSeeder
+import com.cashflow.feature.sms.ingestion.IntakeDropBoxDrainCoordinator
 import com.cashflow.core.security.SecurityEventLogger
 import com.cashflow.core.security.SecurityEventLoggerImpl
 import com.cashflow.core.security.SecurityEventSeverity
@@ -44,6 +45,9 @@ class CashFlowApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var databaseSeeder: DatabaseSeeder
+
+    @Inject
+    lateinit var intakeDropBoxDrainCoordinator: IntakeDropBoxDrainCoordinator
 
     @Inject
     lateinit var securityEventLogger: SecurityEventLogger
@@ -96,9 +100,11 @@ class CashFlowApplication : Application(), Configuration.Provider {
                     is VaultSessionState.Uninitialized,
                     -> vaultDatabaseManager.closeIfOpen()
                     is VaultSessionState.Unlocked -> {
-                        // Ensure default categories/merchants exist and drain pre-unlock audit events
+                        // Ensure default categories/merchants exist, drain pre-unlock audit events,
+                        // and reconcile any EC P-256 sealed SMS captured while locked
                         runCatching { databaseSeeder.seedIfNeeded(vaultDatabaseManager) }
                         securityEventLogger.flushToPersistentSink()
+                        runCatching { intakeDropBoxDrainCoordinator.drainIfUnlocked() }
                     }
                     is VaultSessionState.ReauthRequired -> Unit
                 }

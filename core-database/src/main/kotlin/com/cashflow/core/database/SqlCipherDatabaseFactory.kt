@@ -70,7 +70,7 @@ class SqlCipherDatabaseFactory @Inject constructor(
             .build()
     }
 
-    internal fun hardeningCallback(isSqlCipher: Boolean): RoomDatabase.Callback =
+    fun hardeningCallback(isSqlCipher: Boolean): RoomDatabase.Callback =
         object : RoomDatabase.Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
                 super.onOpen(db)

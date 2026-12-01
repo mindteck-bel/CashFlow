@@ -13,8 +13,9 @@
 | **Phase 0** | Architecture, Security & Threat Model Specification | Approved | — | Architecture, threat model, database schema, and security design signed off |
 | **Phase 1** | Multi-Module Project Foundation & Security Scaffolding | Completed & Tested | `feat/phase-1-foundation` (`6e4cbf7`, merged into `dev`) | 16/16 baseline tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Phase 2** | Cryptographic Vault, Authentication, Hardening & MASVS Controls | Completed & Tested | `dev` (`641bfdb`) | 37/37 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **Phase 4** | Next Phase (SMS Ingestion, Parsing & Merchant Classification) | Not Started | `dev` | Pending |
+| **Phase 3** | Database Schema v2, Financial Data Model, Repositories & Seeding | Completed & Tested | `dev` (`56d1727`) | 46/46 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 4** | SMS Monitoring, Parsing Engine & Read-Only Historical Import | Completed & Tested | `dev` | 53/53 unit & Robolectric tests passing (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Phase 5** | Next Phase (Transaction Classification, Dedup & Local Merchant Intelligence) | Not Started | `dev` | Pending |
 
 ---
 
@@ -119,10 +120,31 @@
 
 ---
 
+## Phase 4 — SMS Monitoring, Parsing Engine & Read-Only Historical Import
+
+**Status:** Completed & Tested on `dev`
+
+### Implemented & Verified by Passing Automated Tests
+- **Modular Deterministic SMS Parsing Engine (`:core`):**
+  - `SmsSenderClassifier`: normalizes Indian TRAI DLT prefixes/suffixes (`VM-`, `AD-`, `JX-`, `CP-`, `-S`, `-T`, etc.) and identifies 25+ Indian banks, credit cards, UPI apps, and wallets (HDFC, ICICI, SBI, Axis, Kotak, IDFC First, Yes Bank, IndusInd, PNB, BoB, Canara, Federal, Amex, Paytm, PhonePe, Google Pay, CRED, Amazon Pay, etc.).
+  - `SmsPreFilter`: stateless RAM filter rejecting OTPs (even OTPs mentioning amounts), promotional offers, failed/declined attempts (`FAILED_TXN`), and routing balance-only alerts (`BALANCE_ONLY`) without creating fake transactions.
+  - `SmsMultiTransactionSplitter`: splits consolidated multi-transaction SMS alerts without splitting trailing `Avl Bal` clauses.
+  - `SmsParserRuleRegistry` & `SmsAmountAndDateExtractor`: prioritized rule packs (`RefundAndReversal`, `EmiAndMandate`, `CreditCard`, `Upi`, `Wallet`, `BankAccount`, `GenericFallback`) extracting exact minor-unit `Long` amounts (INR/₹/Rs., USD/$, EUR/€ and Indian lakh/crore comma notation), multiple Indian date formats, masked account suffixes, merchant/recipient names, UPI VPAs, UTR/RRN refs, available balances, SHA-256 hashes, and `<= 160` char redacted snippets.
+  - Verified by `SmsParsingEngineTest` (4 tests across Indian banks, UPI, cards, wallets, refunds, reversals, EMIs, CC settlements, OTP/promo/failed rejection, balance-only alerts, multi-txn splitting, and snippet redaction).
+
+- **Event-Driven SMS Capture, Sealed Drop-Box Drain, Historical Import & UI (`:feature-sms`, `:app`):**
+  - `SmsBroadcastReceiver` (guarded in `AndroidManifest.xml` by `android:permission="android.permission.BROADCAST_SMS"`): reassembles multipart PDUs, runs RAM `SmsPreFilter`, seals financial candidates into EC P-256 `IntakeDropBoxQueue` (plaintext SMS never touches WorkManager's unencrypted DB), and enqueues expedited `SmsIngestionWorker` when unlocked (zero persistent background services, zero wake locks).
+  - `IntakeDropBoxDrainCoordinator` (wired on vault unlock in `CashFlowApplication`) & `DefaultSmsPipelineProcessor`: unseals drop-box files, enforces L1 SMS deduplication, updates `BalanceSnapshot`s, and persists minimal redacted audit records.
+  - `HistoricalSmsImportWorker` (`WorkManager`): explicit, strictly read-only `Telephony.Sms.Inbox` query with progress/results, never modifying/deleting SMS, with graceful fallback when `READ_SMS` is denied or vault is locked.
+  - `SmsProcessingHistoryScreen` & `SmsHistoryViewModel`: permission fallback banner, date-range selector for Historical Import with live progress/cancel, redacted audit log, and one-tap redacted snippet purge.
+  - Verified by `SmsIngestionAndReceiverTest` (3 Robolectric tests) and `ManifestSecurityVerificationTest` (3 tests, including `BROADCAST_SMS` verification).
+
+---
+
 ## Verified Automated Test Results (Latest Run on `dev`)
 
 Command executed: `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`  
-Result: **BUILD SUCCESSFUL — 46/46 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
+Result: **BUILD SUCCESSFUL — 53/53 tests passed, 0 failed, 0 errors, 0 skipped, 0 Kotlin compiler warnings.**
 
 | Module | Test Suite | Passed | Failed |
 | --- | --- | ---: | ---: |
@@ -133,6 +155,7 @@ Result: **BUILD SUCCESSFUL — 46/46 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core` | `com.cashflow.core.logging.SafeLoggerTest` | 2 | 0 |
 | `:core` | `com.cashflow.core.money.MoneyTest` | 5 | 0 |
 | `:core` | `com.cashflow.core.security.PinPolicyAndAuditChainTest` | 2 | 0 |
+| `:core` | `com.cashflow.core.sms.SmsParsingEngineTest` | 4 | 0 |
 | `:core-database` | `com.cashflow.core.database.CashFlowDatabaseTest` | 3 | 0 |
 | `:core-database` | `com.cashflow.core.database.DatabaseMigration1To2Test` | 1 | 0 |
 | `:core-database` | `com.cashflow.core.database.FinancialDataModelAndRepositoryTest` | 3 | 0 |
@@ -142,7 +165,8 @@ Result: **BUILD SUCCESSFUL — 46/46 tests passed, 0 failed, 0 errors, 0 skipped
 | `:core-security` | `com.cashflow.core.security.HardeningMasvsTest` | 4 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultManagerMasvsSecurityTest` | 6 | 0 |
 | `:core-security` | `com.cashflow.core.security.VaultSessionManagerTest` | 2 | 0 |
-| **Total** | **16 test suites** | **46** | **0** |
+| `:feature-sms` | `com.cashflow.feature.sms.SmsIngestionAndReceiverTest` | 3 | 0 |
+| **Total** | **18 test suites** | **53** | **0** |
 
 ---
 

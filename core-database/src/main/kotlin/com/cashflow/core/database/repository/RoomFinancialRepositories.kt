@@ -46,7 +46,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class RoomUserSecurityRepository internal constructor(
+class RoomUserSecurityRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : UserSecurityRepository {
     @Inject
@@ -64,7 +64,7 @@ class RoomUserSecurityRepository internal constructor(
 }
 
 @Singleton
-class RoomAccountRepository internal constructor(
+class RoomAccountRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : AccountRepository {
     @Inject
@@ -119,7 +119,7 @@ class RoomAccountRepository internal constructor(
 }
 
 @Singleton
-class RoomCategoryRepository internal constructor(
+class RoomCategoryRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : CategoryRepository {
     @Inject
@@ -147,7 +147,7 @@ class RoomCategoryRepository internal constructor(
 }
 
 @Singleton
-class RoomMerchantRepository internal constructor(
+class RoomMerchantRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : MerchantRepository {
     @Inject
@@ -196,7 +196,7 @@ class RoomMerchantRepository internal constructor(
 }
 
 @Singleton
-class RoomSmsAuditRepository internal constructor(
+class RoomSmsAuditRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : SmsAuditRepository {
     @Inject
@@ -238,7 +238,7 @@ class RoomSmsAuditRepository internal constructor(
 }
 
 @Singleton
-class RoomTransactionRepository internal constructor(
+class RoomTransactionRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : TransactionRepository {
     @Inject
@@ -352,7 +352,7 @@ class RoomTransactionRepository internal constructor(
 }
 
 @Singleton
-class RoomClarificationRepository internal constructor(
+class RoomClarificationRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : ClarificationRepository {
     @Inject
@@ -387,7 +387,7 @@ class RoomClarificationRepository internal constructor(
 }
 
 @Singleton
-class RoomSubscriptionRepository internal constructor(
+class RoomSubscriptionRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : SubscriptionRepository {
     @Inject
@@ -425,7 +425,7 @@ class RoomSubscriptionRepository internal constructor(
 }
 
 @Singleton
-class RoomBudgetGoalRepository internal constructor(
+class RoomBudgetGoalRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : BudgetGoalRepository {
     @Inject
@@ -464,7 +464,7 @@ class RoomBudgetGoalRepository internal constructor(
 }
 
 @Singleton
-class RoomBalanceSnapshotRepository internal constructor(
+class RoomBalanceSnapshotRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : BalanceSnapshotRepository {
     @Inject
@@ -482,7 +482,7 @@ class RoomBalanceSnapshotRepository internal constructor(
 }
 
 @Singleton
-class RoomBackupMetadataRepository internal constructor(
+class RoomBackupMetadataRepository constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : BackupMetadataRepository {
     @Inject
