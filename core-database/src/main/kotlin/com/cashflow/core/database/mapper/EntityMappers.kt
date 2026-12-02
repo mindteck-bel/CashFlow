@@ -4,14 +4,22 @@ import com.cashflow.core.database.entity.AccountEntity
 import com.cashflow.core.database.entity.BackupMetadataEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
+import com.cashflow.core.database.entity.CustomAccountTypeEntity
+import com.cashflow.core.database.entity.DepositTermsEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
 import com.cashflow.core.database.entity.FinancialObligationEntity
+import com.cashflow.core.database.entity.FnoPositionEntity
+import com.cashflow.core.database.entity.FnoTradeEntity
+import com.cashflow.core.database.entity.HoldingValuationEntity
 import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
+import com.cashflow.core.database.entity.InvestmentHoldingEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
 import com.cashflow.core.database.entity.PendingClarificationEntity
 import com.cashflow.core.database.entity.RecurringPaymentPatternEntity
+import com.cashflow.core.database.entity.RetirementSchemeDetailsEntity
+import com.cashflow.core.database.entity.SipScheduleEntity
 import com.cashflow.core.database.entity.SmsMessageEntity
 import com.cashflow.core.database.entity.SmsProcessingHistoryEntity
 import com.cashflow.core.database.entity.SubscriptionEntity
@@ -22,15 +30,23 @@ import com.cashflow.core.model.Account
 import com.cashflow.core.model.BackupMetadataRecord
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
+import com.cashflow.core.model.CustomAccountType
+import com.cashflow.core.model.DepositTerms
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.FnoPosition
+import com.cashflow.core.model.FnoTrade
+import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.InvestmentHolding
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
 import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.RecurringPaymentPattern
+import com.cashflow.core.model.RetirementSchemeDetails
+import com.cashflow.core.model.SipSchedule
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.Subscription
@@ -122,6 +138,8 @@ internal object EntityMappers {
         loanInterestRateBps = loanInterestRateBps,
         loanEmiAmountMinor = loanEmiAmountMinor,
         loanEmiDay = loanEmiDay,
+        loanKind = loanKind,
+        customAccountTypeId = customAccountTypeId,
     )
 
     fun Account.toEntity(): AccountEntity = AccountEntity(
@@ -151,6 +169,8 @@ internal object EntityMappers {
         loanInterestRateBps = loanInterestRateBps,
         loanEmiAmountMinor = loanEmiAmountMinor,
         loanEmiDay = loanEmiDay,
+        loanKind = loanKind,
+        customAccountTypeId = customAccountTypeId,
     )
 
     fun IgnoredAccountReferenceEntity.toDomain(): IgnoredAccountReference = IgnoredAccountReference(
@@ -676,6 +696,238 @@ internal object EntityMappers {
         includesSmsHistory = includesSmsHistory,
         recordCountSummaryJson = recordCountSummaryJson,
         verificationStatus = verificationStatus,
+        createdAtEpochMs = createdAtEpochMs,
+    )
+
+    fun CustomAccountTypeEntity.toDomain(): CustomAccountType = CustomAccountType(
+        id = id,
+        name = name,
+        accountGroup = accountGroup,
+        assetLiabilityKind = assetLiabilityKind,
+        iconKey = iconKey,
+        colorToken = colorToken,
+        parentTypeId = parentTypeId,
+        isSystemDefault = isSystemDefault,
+        isArchived = isArchived,
+        sortOrder = sortOrder,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun CustomAccountType.toEntity(): CustomAccountTypeEntity = CustomAccountTypeEntity(
+        id = id,
+        name = name,
+        accountGroup = accountGroup,
+        assetLiabilityKind = assetLiabilityKind,
+        iconKey = iconKey,
+        colorToken = colorToken,
+        parentTypeId = parentTypeId,
+        isSystemDefault = isSystemDefault,
+        isArchived = isArchived,
+        sortOrder = sortOrder,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun DepositTermsEntity.toDomain(): DepositTerms = DepositTerms(
+        accountId = accountId,
+        principalMinor = principalMinor,
+        interestRateBps = interestRateBps,
+        startDateLocal = startDateLocal,
+        maturityDateLocal = maturityDateLocal,
+        compounding = compounding,
+        rdInstallmentMinor = rdInstallmentMinor,
+        bankName = bankName,
+        notes = notes,
+        currency = currencyCode,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun DepositTerms.toEntity(): DepositTermsEntity = DepositTermsEntity(
+        accountId = accountId,
+        principalMinor = principalMinor,
+        interestRateBps = interestRateBps,
+        startDateLocal = startDateLocal,
+        maturityDateLocal = maturityDateLocal,
+        compounding = compounding,
+        rdInstallmentMinor = rdInstallmentMinor,
+        bankName = bankName,
+        notes = notes,
+        currencyCode = currency,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun RetirementSchemeDetailsEntity.toDomain(): RetirementSchemeDetails = RetirementSchemeDetails(
+        accountId = accountId,
+        schemeAccountNumber = schemeAccountNumber,
+        employerName = employerName,
+        contributionDay = contributionDay,
+        notes = notes,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun RetirementSchemeDetails.toEntity(): RetirementSchemeDetailsEntity = RetirementSchemeDetailsEntity(
+        accountId = accountId,
+        schemeAccountNumber = schemeAccountNumber,
+        employerName = employerName,
+        contributionDay = contributionDay,
+        notes = notes,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun InvestmentHoldingEntity.toDomain(): InvestmentHolding = InvestmentHolding(
+        id = id,
+        accountId = accountId,
+        instrumentKind = instrumentKind,
+        displayName = displayName,
+        symbolOrIsin = symbolOrIsin,
+        folioOrDematRef = folioOrDematRef,
+        quantityMicro = quantityMicro,
+        costBasisMinor = costBasisMinor,
+        currency = currencyCode,
+        isArchived = isArchived,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun InvestmentHolding.toEntity(): InvestmentHoldingEntity = InvestmentHoldingEntity(
+        id = id,
+        accountId = accountId,
+        instrumentKind = instrumentKind,
+        displayName = displayName,
+        symbolOrIsin = symbolOrIsin,
+        folioOrDematRef = folioOrDematRef,
+        quantityMicro = quantityMicro,
+        costBasisMinor = costBasisMinor,
+        currencyCode = currency,
+        isArchived = isArchived,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun HoldingValuationEntity.toDomain(): HoldingValuation = HoldingValuation(
+        id = id,
+        holdingId = holdingId,
+        asOfEpochMs = asOfEpochMs,
+        valueMinor = valueMinor,
+        unitPriceMinor = unitPriceMinor,
+        source = source,
+        notes = notes,
+        currency = currencyCode,
+        recordedAtEpochMs = recordedAtEpochMs,
+    )
+
+    fun HoldingValuation.toEntity(): HoldingValuationEntity = HoldingValuationEntity(
+        id = id,
+        holdingId = holdingId,
+        asOfEpochMs = asOfEpochMs,
+        valueMinor = valueMinor,
+        unitPriceMinor = unitPriceMinor,
+        source = source,
+        notes = notes,
+        currencyCode = currency,
+        recordedAtEpochMs = recordedAtEpochMs,
+    )
+
+    fun SipScheduleEntity.toDomain(): SipSchedule = SipSchedule(
+        id = id,
+        accountId = accountId,
+        holdingId = holdingId,
+        amountMinor = amountMinor,
+        currency = currencyCode,
+        cadence = cadence,
+        dayOfPeriod = dayOfPeriod,
+        nextDueDateLocal = nextDueDateLocal,
+        status = status,
+        fundingAccountId = fundingAccountId,
+        notes = notes,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun SipSchedule.toEntity(): SipScheduleEntity = SipScheduleEntity(
+        id = id,
+        accountId = accountId,
+        holdingId = holdingId,
+        amountMinor = amountMinor,
+        currencyCode = currency,
+        cadence = cadence,
+        dayOfPeriod = dayOfPeriod,
+        nextDueDateLocal = nextDueDateLocal,
+        status = status,
+        fundingAccountId = fundingAccountId,
+        notes = notes,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun FnoPositionEntity.toDomain(): FnoPosition = FnoPosition(
+        id = id,
+        accountId = accountId,
+        underlyingSymbol = underlyingSymbol,
+        instrumentLabel = instrumentLabel,
+        quantity = quantity,
+        averagePriceMinor = averagePriceMinor,
+        marginBlockedMinor = marginBlockedMinor,
+        status = status,
+        currency = currencyCode,
+        openedAtEpochMs = openedAtEpochMs,
+        closedAtEpochMs = closedAtEpochMs,
+        notes = notes,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun FnoPosition.toEntity(): FnoPositionEntity = FnoPositionEntity(
+        id = id,
+        accountId = accountId,
+        underlyingSymbol = underlyingSymbol,
+        instrumentLabel = instrumentLabel,
+        quantity = quantity,
+        averagePriceMinor = averagePriceMinor,
+        marginBlockedMinor = marginBlockedMinor,
+        status = status,
+        currencyCode = currency,
+        openedAtEpochMs = openedAtEpochMs,
+        closedAtEpochMs = closedAtEpochMs,
+        notes = notes,
+        updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun FnoTradeEntity.toDomain(): FnoTrade = FnoTrade(
+        id = id,
+        accountId = accountId,
+        positionId = positionId,
+        tradeSide = tradeSide,
+        underlyingSymbol = underlyingSymbol,
+        instrumentLabel = instrumentLabel,
+        quantity = quantity,
+        priceMinor = priceMinor,
+        brokerageMinor = brokerageMinor,
+        chargesMinor = chargesMinor,
+        realizedPnlMinor = realizedPnlMinor,
+        tradedAtEpochMs = tradedAtEpochMs,
+        currency = currencyCode,
+        linkedTransactionId = linkedTransactionId,
+        notes = notes,
+        createdAtEpochMs = createdAtEpochMs,
+    )
+
+    fun FnoTrade.toEntity(): FnoTradeEntity = FnoTradeEntity(
+        id = id,
+        accountId = accountId,
+        positionId = positionId,
+        tradeSide = tradeSide,
+        underlyingSymbol = underlyingSymbol,
+        instrumentLabel = instrumentLabel,
+        quantity = quantity,
+        priceMinor = priceMinor,
+        brokerageMinor = brokerageMinor,
+        chargesMinor = chargesMinor,
+        realizedPnlMinor = realizedPnlMinor,
+        tradedAtEpochMs = tradedAtEpochMs,
+        currencyCode = currency,
+        linkedTransactionId = linkedTransactionId,
+        notes = notes,
         createdAtEpochMs = createdAtEpochMs,
     )
 }

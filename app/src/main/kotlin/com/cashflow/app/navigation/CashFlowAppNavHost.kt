@@ -55,6 +55,7 @@ import com.cashflow.core.security.hardening.ValidatedAppIntent
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.core.ui.navigation.TopLevelTab
 import com.cashflow.feature.accounts.accountsNavGraph
+import com.cashflow.feature.accounts.customAccountTypesNavGraph
 import com.cashflow.feature.authentication.OnboardingFlowHost
 import com.cashflow.feature.authentication.ReauthenticationDialog
 import com.cashflow.feature.authentication.VaultLockScreen
@@ -296,6 +297,7 @@ private fun AuthenticatedAppShell(
                 clarificationNavGraph(onBack = goBack, onNavigate = navigate)
                 subscriptionsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
                 accountsNavGraph(onBack = goBack, onNavigate = navigate)
+                customAccountTypesNavGraph(onBack = goBack)
                 insightsNavGraph(onBack = goBack, onNavigate = navigate, onLockVault = onLockVault)
                 settingsNavGraph(
                     onBack = goBack,

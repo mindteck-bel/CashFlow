@@ -107,6 +107,10 @@ data class Account(
     val loanInterestRateBps: Int? = null,
     val loanEmiAmountMinor: Long? = null,
     val loanEmiDay: Int? = null,
+    /** Present when [accountType] is [AccountType.LOAN]; Personal / Home / Vehicle / Other. */
+    val loanKind: LoanKind? = null,
+    /** Optional FK to a user-defined type when [accountType] is [AccountType.CUSTOM]. */
+    val customAccountTypeId: String? = null,
 ) {
     init {
         require(maskedNumber == null || maskedNumber.length <= 4) {

@@ -16,18 +16,26 @@ import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.ClarificationStatus
+import com.cashflow.core.model.CustomAccountType
+import com.cashflow.core.model.DepositTerms
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.FnoPosition
+import com.cashflow.core.model.FnoTrade
+import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.InvestmentHolding
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
 import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.RecurringPaymentPattern
+import com.cashflow.core.model.RetirementSchemeDetails
+import com.cashflow.core.model.SipSchedule
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.Subscription
@@ -43,8 +51,10 @@ import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.CustomAccountTypeRepository
 import com.cashflow.core.repository.FinancialObligationRepository
 import com.cashflow.core.repository.IgnoredAccountReferenceRepository
+import com.cashflow.core.repository.InvestmentPortfolioRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.SmsDataPurgeResult
@@ -840,5 +850,121 @@ class RoomSmsDataPurgeStore constructor(
                 reconciledAccountCount = reconciledCount,
             )
         }
+    }
+}
+
+@Singleton
+class RoomCustomAccountTypeRepository constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : CustomAccountTypeRepository {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override fun observeActive(): Flow<List<CustomAccountType>> =
+        dbProvider().customAccountTypeDao().observeActive().map { list -> list.map { it.toDomain() } }
+
+    override fun observeAll(): Flow<List<CustomAccountType>> =
+        dbProvider().customAccountTypeDao().observeAll().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAll(): List<CustomAccountType> =
+        dbProvider().customAccountTypeDao().getAll().map { it.toDomain() }
+
+    override suspend fun getById(id: String): CustomAccountType? =
+        dbProvider().customAccountTypeDao().getById(id)?.toDomain()
+
+    override suspend fun findByName(name: String): CustomAccountType? =
+        dbProvider().customAccountTypeDao().findByName(name)?.toDomain()
+
+    override suspend fun upsert(type: CustomAccountType) {
+        dbProvider().customAccountTypeDao().upsert(type.toEntity())
+    }
+
+    override suspend fun setArchived(id: String, archived: Boolean, updatedAtEpochMs: Long) {
+        dbProvider().customAccountTypeDao().setArchived(id, archived, updatedAtEpochMs)
+    }
+}
+
+@Singleton
+class RoomInvestmentPortfolioRepository constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : InvestmentPortfolioRepository {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override suspend fun getAllDepositTerms(): List<DepositTerms> =
+        dbProvider().depositTermsDao().getAll().map { it.toDomain() }
+
+    override suspend fun getDepositTerms(accountId: String): DepositTerms? =
+        dbProvider().depositTermsDao().getByAccountId(accountId)?.toDomain()
+
+    override suspend fun upsertDepositTerms(terms: DepositTerms) {
+        dbProvider().depositTermsDao().upsert(terms.toEntity())
+    }
+
+    override suspend fun getAllRetirementDetails(): List<RetirementSchemeDetails> =
+        dbProvider().retirementSchemeDetailsDao().getAll().map { it.toDomain() }
+
+    override suspend fun getRetirementDetails(accountId: String): RetirementSchemeDetails? =
+        dbProvider().retirementSchemeDetailsDao().getByAccountId(accountId)?.toDomain()
+
+    override suspend fun upsertRetirementDetails(details: RetirementSchemeDetails) {
+        dbProvider().retirementSchemeDetailsDao().upsert(details.toEntity())
+    }
+
+    override fun observeActiveHoldings(): Flow<List<InvestmentHolding>> =
+        dbProvider().investmentHoldingDao().observeActive().map { list -> list.map { it.toDomain() } }
+
+    override fun observeHoldingsForAccount(accountId: String): Flow<List<InvestmentHolding>> =
+        dbProvider().investmentHoldingDao().observeForAccount(accountId).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAllHoldings(): List<InvestmentHolding> =
+        dbProvider().investmentHoldingDao().getAll().map { it.toDomain() }
+
+    override suspend fun getHoldingById(id: String): InvestmentHolding? =
+        dbProvider().investmentHoldingDao().getById(id)?.toDomain()
+
+    override suspend fun upsertHolding(holding: InvestmentHolding) {
+        dbProvider().investmentHoldingDao().upsert(holding.toEntity())
+    }
+
+    override suspend fun setHoldingArchived(id: String, archived: Boolean, updatedAtEpochMs: Long) {
+        dbProvider().investmentHoldingDao().setArchived(id, archived, updatedAtEpochMs)
+    }
+
+    override suspend fun getLatestValuation(holdingId: String): HoldingValuation? =
+        dbProvider().holdingValuationDao().getLatestForHolding(holdingId)?.toDomain()
+
+    override suspend fun getAllValuations(): List<HoldingValuation> =
+        dbProvider().holdingValuationDao().getAll().map { it.toDomain() }
+
+    override suspend fun insertValuation(valuation: HoldingValuation) {
+        dbProvider().holdingValuationDao().insert(valuation.toEntity())
+    }
+
+    override fun observeActiveSipSchedules(): Flow<List<SipSchedule>> =
+        dbProvider().sipScheduleDao().observeActive().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAllSipSchedules(): List<SipSchedule> =
+        dbProvider().sipScheduleDao().getAll().map { it.toDomain() }
+
+    override suspend fun upsertSipSchedule(schedule: SipSchedule) {
+        dbProvider().sipScheduleDao().upsert(schedule.toEntity())
+    }
+
+    override fun observeOpenFnoPositions(): Flow<List<FnoPosition>> =
+        dbProvider().fnoPositionDao().observeOpen().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getAllFnoPositions(): List<FnoPosition> =
+        dbProvider().fnoPositionDao().getAll().map { it.toDomain() }
+
+    override suspend fun upsertFnoPosition(position: FnoPosition) {
+        dbProvider().fnoPositionDao().upsert(position.toEntity())
+    }
+
+    override suspend fun getAllFnoTrades(): List<FnoTrade> =
+        dbProvider().fnoTradeDao().getAll().map { it.toDomain() }
+
+    override suspend fun upsertFnoTrade(trade: FnoTrade) {
+        dbProvider().fnoTradeDao().upsert(trade.toEntity())
     }
 }

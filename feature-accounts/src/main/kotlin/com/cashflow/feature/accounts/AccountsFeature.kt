@@ -48,6 +48,8 @@ import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.money.Money
 import com.cashflow.core.time.CashFlowDateFormatter
+import com.cashflow.core.finance.PortfolioOverviewCalculator
+import com.cashflow.core.ui.components.CashFlowCompactSelectField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
@@ -58,6 +60,36 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private val CREATABLE_ACCOUNT_TYPES: List<AccountType> = listOf(
+    AccountType.SAVINGS,
+    AccountType.SALARY,
+    AccountType.CURRENT,
+    AccountType.FIXED_DEPOSIT,
+    AccountType.RECURRING_DEPOSIT,
+    AccountType.UPI_LINKED,
+    AccountType.CREDIT_CARD,
+    AccountType.LOAN,
+    AccountType.OTHER_BORROWING,
+    AccountType.EPF,
+    AccountType.VPF,
+    AccountType.PPF,
+    AccountType.NPS,
+    AccountType.APY,
+    AccountType.SSY,
+    AccountType.OTHER_PENSION,
+    AccountType.MUTUAL_FUND,
+    AccountType.BROKERAGE,
+    AccountType.BOND,
+    AccountType.SGB,
+    AccountType.GOLD,
+    AccountType.FNO_DERIVATIVES,
+    AccountType.OTHER_INVESTMENT,
+    AccountType.MEAL_BENEFIT,
+    AccountType.WALLET,
+    AccountType.CASH,
+    AccountType.CUSTOM,
+)
 
 fun NavGraphBuilder.accountsNavGraph(
     onBack: () -> Unit,
@@ -173,13 +205,27 @@ fun AccountManagementScreen(
                             )
                         }
                     }
+                    Text(
+                        text = "Bank & cash ${state.portfolioSummary.bankAndCashBalances.formatDisplay()} • Investments ${state.portfolioSummary.investmentValue.formatDisplay()} • Retirement ${state.portfolioSummary.retirementSavings.formatDisplay()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     if (state.portfolioSummary.totalLiabilities.amountMinor > 0L) {
                         Text(
-                            text = "Liabilities (cards & loans): ${state.portfolioSummary.totalLiabilities.formatDisplay()}",
+                            text = "Cards & loans outstanding: ${state.portfolioSummary.totalLiabilities.formatDisplay()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
+                    Text(
+                        text = "Investment values: ${
+                            with(PortfolioOverviewCalculator) {
+                                state.portfolioSummary.investmentProvenance.displayLabel()
+                            }
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     if (state.portfolioSummary.totalAvailableCreditLimit.amountMinor > 0L) {
                         Text(
                             text = "Available credit limit: ${state.portfolioSummary.totalAvailableCreditLimit.formatDisplay()}",
@@ -301,25 +347,14 @@ fun AccountManagementScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
-                                AccountType.SAVINGS,
-                                AccountType.SALARY,
-                                AccountType.CREDIT_CARD,
-                                AccountType.LOAN,
-                                AccountType.WALLET,
-                                AccountType.MEAL_BENEFIT,
-                                AccountType.CASH,
-                                AccountType.UPI_LINKED,
-                                AccountType.CUSTOM,
-                            ).forEach { t ->
-                                FilterChip(
-                                    selected = typeInput == t,
-                                    onClick = { typeInput = t },
-                                    label = { Text(t.displayLabel()) },
-                                )
-                            }
-                        }
+                        CashFlowCompactSelectField(
+                            label = "Account type",
+                            selected = typeInput,
+                            options = CREATABLE_ACCOUNT_TYPES,
+                            optionLabel = { it.displayLabel() },
+                            onSelected = { typeInput = it },
+                            searchable = true,
+                        )
                         OutlinedTextField(
                             value = institutionInput,
                             onValueChange = { institutionInput = it },
@@ -572,22 +607,14 @@ private fun PendingAccountConfirmationDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            AccountType.SAVINGS,
-                            AccountType.SALARY,
-                            AccountType.CREDIT_CARD,
-                            AccountType.LOAN,
-                            AccountType.WALLET,
-                            AccountType.MEAL_BENEFIT,
-                        ).forEach { t ->
-                            FilterChip(
-                                selected = newType == t,
-                                onClick = { newType = t },
-                                label = { Text(t.displayLabel()) },
-                            )
-                        }
-                    }
+                    CashFlowCompactSelectField(
+                        label = "Account type",
+                        selected = newType,
+                        options = CREATABLE_ACCOUNT_TYPES,
+                        optionLabel = { it.displayLabel() },
+                        onSelected = { newType = it },
+                        searchable = true,
+                    )
                 }
             }
         },
@@ -694,7 +721,9 @@ private fun AccountCard(
                         }
                     }
                 }
-                AccountType.LOAN -> {
+                AccountType.LOAN,
+                AccountType.OTHER_BORROWING,
+                -> {
                     val principalLeft = reconciliation?.outstandingLiability
                         ?: Money(kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
                     Row(
@@ -946,7 +975,9 @@ fun AccountDetailScreen(
                                         SummaryRow("Credit limit", Money(it, account.currency).formatDisplay())
                                     }
                                 }
-                                AccountType.LOAN -> {
+                                AccountType.LOAN,
+                                AccountType.OTHER_BORROWING,
+                                -> {
                                     Text("Loan overview", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                     SummaryRow("Principal remaining", rec.outstandingLiability?.formatDisplay() ?: Money.zero(account.currency).formatDisplay())
                                     account.loanOriginalPrincipalMinor?.let {
@@ -1249,13 +1280,40 @@ fun AccountType.displayLabel(): String = when (this) {
     AccountType.BANK -> "Bank"
     AccountType.SAVINGS -> "Savings"
     AccountType.SALARY -> "Salary"
+    AccountType.CURRENT -> "Current"
+    AccountType.FIXED_DEPOSIT -> "Fixed Deposit"
+    AccountType.RECURRING_DEPOSIT -> "Recurring Deposit"
     AccountType.CREDIT_CARD -> "Credit Card"
     AccountType.LOAN -> "Loan"
+    AccountType.OTHER_BORROWING -> "Other Borrowing"
+    AccountType.EPF -> "EPF / PF"
+    AccountType.VPF -> "VPF"
+    AccountType.PPF -> "PPF"
+    AccountType.NPS -> "NPS"
+    AccountType.APY -> "APY"
+    AccountType.SSY -> "SSY"
+    AccountType.OTHER_PENSION -> "Other Pension"
+    AccountType.MUTUAL_FUND -> "Mutual Fund"
+    AccountType.BROKERAGE -> "Brokerage / Demat"
+    AccountType.BOND -> "Bond"
+    AccountType.SGB -> "Sovereign Gold Bond"
+    AccountType.GOLD -> "Gold"
+    AccountType.FNO_DERIVATIVES -> "F&O / Derivatives"
+    AccountType.OTHER_INVESTMENT -> "Other Investment"
     AccountType.CASH -> "Cash"
     AccountType.UPI_LINKED -> "UPI-Linked"
     AccountType.WALLET -> "Wallet"
     AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
     AccountType.CUSTOM -> "Custom"
+}
+
+fun AccountType.groupTitle(): String = when (accountGroup) {
+    com.cashflow.core.model.AccountGroup.BANKING -> "Banking"
+    com.cashflow.core.model.AccountGroup.CREDIT_AND_LIABILITIES -> "Credit & Loans"
+    com.cashflow.core.model.AccountGroup.RETIREMENT_AND_GOVERNMENT -> "Retirement & Schemes"
+    com.cashflow.core.model.AccountGroup.INVESTMENTS -> "Investments"
+    com.cashflow.core.model.AccountGroup.EVERYDAY_MONEY -> "Everyday Money"
+    com.cashflow.core.model.AccountGroup.CUSTOM -> "Custom"
 }
 
 private data class AccountSection(
@@ -1266,28 +1324,22 @@ private data class AccountSection(
 
 private fun groupActiveAccounts(accounts: List<Account>): List<AccountSection> {
     val ordered = listOf(
-        "bank" to "Bank Accounts",
-        "credit_cards" to "Credit Cards",
-        "loans" to "Loans",
-        "meal_benefit" to "Meal / Benefit Cards",
-        "wallets" to "Wallets",
-        "cash" to "Cash",
-        "other" to "Other",
+        "banking" to "Banking",
+        "credit_liabilities" to "Credit & Loans",
+        "retirement" to "Retirement & Schemes",
+        "investments" to "Investments",
+        "everyday" to "Everyday Money",
+        "custom" to "Custom",
     )
     val buckets = ordered.associate { it.first to mutableListOf<Account>() }
     accounts.forEach { account ->
-        val key = when (account.accountType) {
-            AccountType.BANK,
-            AccountType.SAVINGS,
-            AccountType.SALARY,
-            AccountType.UPI_LINKED,
-            -> "bank"
-            AccountType.CREDIT_CARD -> "credit_cards"
-            AccountType.LOAN -> "loans"
-            AccountType.MEAL_BENEFIT -> "meal_benefit"
-            AccountType.WALLET -> "wallets"
-            AccountType.CASH -> "cash"
-            AccountType.CUSTOM -> "other"
+        val key = when (account.accountType.accountGroup) {
+            com.cashflow.core.model.AccountGroup.BANKING -> "banking"
+            com.cashflow.core.model.AccountGroup.CREDIT_AND_LIABILITIES -> "credit_liabilities"
+            com.cashflow.core.model.AccountGroup.RETIREMENT_AND_GOVERNMENT -> "retirement"
+            com.cashflow.core.model.AccountGroup.INVESTMENTS -> "investments"
+            com.cashflow.core.model.AccountGroup.EVERYDAY_MONEY -> "everyday"
+            com.cashflow.core.model.AccountGroup.CUSTOM -> "custom"
         }
         buckets.getValue(key).add(account)
     }

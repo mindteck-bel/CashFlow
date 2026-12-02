@@ -51,6 +51,14 @@ class RoomBackupSnapshotStore(
                 },
                 ignoredAccountReferences = dao.getAllIgnoredAccountReferences().map { it.toDomain() },
                 financialObligations = dao.getAllFinancialObligations().map { it.toDomain() },
+                customAccountTypes = dao.getAllCustomAccountTypes().map { it.toDomain() },
+                depositTerms = dao.getAllDepositTerms().map { it.toDomain() },
+                retirementSchemeDetails = dao.getAllRetirementSchemeDetails().map { it.toDomain() },
+                investmentHoldings = dao.getAllInvestmentHoldings().map { it.toDomain() },
+                holdingValuations = dao.getAllHoldingValuations().map { it.toDomain() },
+                sipSchedules = dao.getAllSipSchedules().map { it.toDomain() },
+                fnoPositions = dao.getAllFnoPositions().map { it.toDomain() },
+                fnoTrades = dao.getAllFnoTrades().map { it.toDomain() },
             )
         }
     }
@@ -62,6 +70,9 @@ class RoomBackupSnapshotStore(
             wipeTablesInsideTransaction(dao)
 
             // Insert parents before children (strict SQLite FK compliance)
+            if (snapshot.customAccountTypes.isNotEmpty()) {
+                dao.insertCustomAccountTypes(snapshot.customAccountTypes.map { it.toEntity() })
+            }
             if (snapshot.accounts.isNotEmpty()) {
                 dao.insertAccounts(snapshot.accounts.map { it.toEntity() })
             }
@@ -143,6 +154,36 @@ class RoomBackupSnapshotStore(
                     },
                 )
             }
+            if (snapshot.depositTerms.isNotEmpty()) {
+                dao.insertDepositTerms(snapshot.depositTerms.map { it.toEntity() })
+            }
+            if (snapshot.retirementSchemeDetails.isNotEmpty()) {
+                dao.insertRetirementSchemeDetails(snapshot.retirementSchemeDetails.map { it.toEntity() })
+            }
+            if (snapshot.investmentHoldings.isNotEmpty()) {
+                dao.insertInvestmentHoldings(snapshot.investmentHoldings.map { it.toEntity() })
+            }
+            if (snapshot.holdingValuations.isNotEmpty()) {
+                dao.insertHoldingValuations(snapshot.holdingValuations.map { it.toEntity() })
+            }
+            if (snapshot.sipSchedules.isNotEmpty()) {
+                dao.insertSipSchedules(snapshot.sipSchedules.map { it.toEntity() })
+            }
+            if (snapshot.fnoPositions.isNotEmpty()) {
+                dao.insertFnoPositions(snapshot.fnoPositions.map { it.toEntity() })
+            }
+            if (snapshot.fnoTrades.isNotEmpty()) {
+                val validTxnIds = snapshot.transactions.mapTo(hashSetOf()) { it.id }
+                val validPositionIds = snapshot.fnoPositions.mapTo(hashSetOf()) { it.id }
+                dao.insertFnoTrades(
+                    snapshot.fnoTrades.map { trade ->
+                        trade.copy(
+                            linkedTransactionId = trade.linkedTransactionId?.takeIf { it in validTxnIds },
+                            positionId = trade.positionId?.takeIf { it in validPositionIds },
+                        ).toEntity()
+                    },
+                )
+            }
         }
     }
 
@@ -154,6 +195,13 @@ class RoomBackupSnapshotStore(
     }
 
     private suspend fun wipeTablesInsideTransaction(dao: com.cashflow.core.database.dao.BackupSnapshotDao) {
+        dao.deleteAllFnoTrades()
+        dao.deleteAllFnoPositions()
+        dao.deleteAllSipSchedules()
+        dao.deleteAllHoldingValuations()
+        dao.deleteAllInvestmentHoldings()
+        dao.deleteAllRetirementSchemeDetails()
+        dao.deleteAllDepositTerms()
         dao.deleteAllFinancialObligations()
         dao.deleteAllPendingClarifications()
         dao.deleteAllBalanceSnapshots()
@@ -171,6 +219,7 @@ class RoomBackupSnapshotStore(
         dao.clearCategoryParents()
         dao.deleteAllCategories()
         dao.deleteAllAccounts()
+        dao.deleteAllCustomAccountTypes()
         dao.deleteAllIgnoredAccountReferences()
     }
 }

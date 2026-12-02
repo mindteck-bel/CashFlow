@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshotSource
+import com.cashflow.core.model.LoanKind
 import com.cashflow.core.money.CurrencyCode
 
 @Entity(
@@ -24,6 +25,7 @@ import com.cashflow.core.money.CurrencyCode
             name = "index_accounts_canonical_inst_mask",
         ),
         Index(value = ["ownership_status"], name = "index_accounts_ownership_status"),
+        Index(value = ["custom_account_type_id"], name = "index_accounts_custom_type"),
     ],
 )
 data class AccountEntity(
@@ -80,6 +82,10 @@ data class AccountEntity(
     val loanEmiAmountMinor: Long? = null,
     @ColumnInfo(name = "loan_emi_day")
     val loanEmiDay: Int? = null,
+    @ColumnInfo(name = "loan_kind")
+    val loanKind: LoanKind? = null,
+    @ColumnInfo(name = "custom_account_type_id")
+    val customAccountTypeId: String? = null,
 )
 
 @Entity(

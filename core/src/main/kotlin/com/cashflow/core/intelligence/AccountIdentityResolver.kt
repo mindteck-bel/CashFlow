@@ -80,14 +80,34 @@ object AccountIdentityResolver {
         AccountType.BANK,
         AccountType.SAVINGS,
         AccountType.SALARY,
+        AccountType.CURRENT,
+        AccountType.FIXED_DEPOSIT,
+        AccountType.RECURRING_DEPOSIT,
         AccountType.UPI_LINKED,
         -> AccountMatchClass.BANK
         AccountType.CREDIT_CARD -> AccountMatchClass.CREDIT_CARD
-        AccountType.LOAN -> AccountMatchClass.LOAN
+        AccountType.LOAN,
+        AccountType.OTHER_BORROWING,
+        -> AccountMatchClass.LOAN
         AccountType.WALLET -> AccountMatchClass.WALLET
         AccountType.MEAL_BENEFIT -> AccountMatchClass.MEAL_BENEFIT
         AccountType.CASH -> AccountMatchClass.CASH
-        AccountType.CUSTOM -> AccountMatchClass.CUSTOM
+        AccountType.EPF,
+        AccountType.VPF,
+        AccountType.PPF,
+        AccountType.NPS,
+        AccountType.APY,
+        AccountType.SSY,
+        AccountType.OTHER_PENSION,
+        AccountType.MUTUAL_FUND,
+        AccountType.BROKERAGE,
+        AccountType.BOND,
+        AccountType.SGB,
+        AccountType.GOLD,
+        AccountType.FNO_DERIVATIVES,
+        AccountType.OTHER_INVESTMENT,
+        AccountType.CUSTOM,
+        -> AccountMatchClass.CUSTOM
     }
 
     fun normalizeMask(rawMask: String?): String? {
@@ -109,14 +129,16 @@ object AccountIdentityResolver {
     ): String {
         val bank = institutionName?.trim()?.takeIf { it.isNotEmpty() } ?: "Unknown Institution"
         val mask = normalizeMask(maskedNumber)
-        val typeLabel = when (accountType) {
-            AccountType.BANK, AccountType.SAVINGS, AccountType.SALARY, AccountType.UPI_LINKED -> "Bank"
-            AccountType.CREDIT_CARD -> "Credit Card"
-            AccountType.LOAN -> "Loan"
-            AccountType.WALLET -> "Wallet"
-            AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
-            AccountType.CASH -> "Cash"
-            AccountType.CUSTOM -> "Account"
+        val typeLabel = when {
+            accountType.isBankAccount || accountType.isDeposit -> "Bank"
+            accountType == AccountType.CREDIT_CARD -> "Credit Card"
+            accountType.isLiability -> "Loan"
+            accountType == AccountType.WALLET -> "Wallet"
+            accountType == AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
+            accountType == AccountType.CASH -> "Cash"
+            accountType.isRetirement -> "Retirement"
+            accountType.isInvestment -> "Investment"
+            else -> "Account"
         }
         return buildString {
             append(bank)

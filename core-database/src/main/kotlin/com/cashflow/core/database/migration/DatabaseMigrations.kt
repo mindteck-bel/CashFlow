@@ -667,5 +667,248 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    /**
+     * Non-destructive Schema v4 -> v5 migration.
+     * Adds account/investment wealth modelling while preserving all existing financial data:
+     * - `custom_account_types` registry (user-defined types separate from system AccountType)
+     * - `loan_kind` + `custom_account_type_id` on `accounts`
+     * - Deposit terms (FD/RD), retirement scheme details (incl. NPS PRAN field),
+     *   investment holdings, holding valuations (with provenance), SIP schedules,
+     *   F&O positions and trades
+     *
+     * SIP is modelled as a schedule table, not an AccountType. PRAN is a field on
+     * retirement_scheme_details, not a separate account type.
+     */
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `custom_account_types` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `account_group` TEXT NOT NULL,
+                    `asset_liability_kind` TEXT NOT NULL,
+                    `icon_key` TEXT NOT NULL,
+                    `color_token` TEXT NOT NULL,
+                    `parent_type_id` TEXT,
+                    `is_system_default` INTEGER NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `sort_order` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_custom_account_types_name` ON `custom_account_types` (`name`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_custom_account_types_archived` ON `custom_account_types` (`is_archived`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_custom_account_types_parent` ON `custom_account_types` (`parent_type_id`)",
+            )
+
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `loan_kind` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `custom_account_type_id` TEXT")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_accounts_custom_type` ON `accounts` (`custom_account_type_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `deposit_terms` (
+                    `account_id` TEXT NOT NULL,
+                    `principal_minor` INTEGER NOT NULL,
+                    `interest_rate_bps` INTEGER,
+                    `start_date_local` TEXT,
+                    `maturity_date_local` TEXT,
+                    `compounding` TEXT NOT NULL,
+                    `rd_installment_minor` INTEGER,
+                    `bank_name` TEXT,
+                    `notes` TEXT,
+                    `currency_code` TEXT NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`account_id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_deposit_terms_account` ON `deposit_terms` (`account_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `retirement_scheme_details` (
+                    `account_id` TEXT NOT NULL,
+                    `scheme_account_number` TEXT,
+                    `employer_name` TEXT,
+                    `contribution_day` INTEGER,
+                    `notes` TEXT,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`account_id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_retirement_scheme_account` ON `retirement_scheme_details` (`account_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `investment_holdings` (
+                    `id` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `instrument_kind` TEXT NOT NULL,
+                    `display_name` TEXT NOT NULL,
+                    `symbol_or_isin` TEXT,
+                    `folio_or_demat_ref` TEXT,
+                    `quantity_micro` INTEGER NOT NULL,
+                    `cost_basis_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `is_archived` INTEGER NOT NULL,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_investment_holdings_account` ON `investment_holdings` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_investment_holdings_archived` ON `investment_holdings` (`is_archived`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `holding_valuations` (
+                    `id` TEXT NOT NULL,
+                    `holding_id` TEXT NOT NULL,
+                    `as_of_epoch_ms` INTEGER NOT NULL,
+                    `value_minor` INTEGER NOT NULL,
+                    `unit_price_minor` INTEGER,
+                    `source` TEXT NOT NULL,
+                    `notes` TEXT,
+                    `currency_code` TEXT NOT NULL,
+                    `recorded_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`holding_id`) REFERENCES `investment_holdings`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_holding_valuations_holding_asof` ON `holding_valuations` (`holding_id` ASC, `as_of_epoch_ms` DESC)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `sip_schedules` (
+                    `id` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `holding_id` TEXT,
+                    `amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `cadence` TEXT NOT NULL,
+                    `day_of_period` INTEGER,
+                    `next_due_date_local` TEXT,
+                    `status` TEXT NOT NULL,
+                    `funding_account_id` TEXT,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`holding_id`) REFERENCES `investment_holdings`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`funding_account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sip_schedules_account` ON `sip_schedules` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sip_schedules_holding` ON `sip_schedules` (`holding_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sip_schedules_status` ON `sip_schedules` (`status`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_sip_schedules_funding` ON `sip_schedules` (`funding_account_id`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `fno_positions` (
+                    `id` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `underlying_symbol` TEXT NOT NULL,
+                    `instrument_label` TEXT NOT NULL,
+                    `quantity` INTEGER NOT NULL,
+                    `average_price_minor` INTEGER NOT NULL,
+                    `margin_blocked_minor` INTEGER,
+                    `status` TEXT NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `opened_at_epoch_ms` INTEGER NOT NULL,
+                    `closed_at_epoch_ms` INTEGER,
+                    `notes` TEXT,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_positions_account` ON `fno_positions` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_positions_status` ON `fno_positions` (`status`)",
+            )
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `fno_trades` (
+                    `id` TEXT NOT NULL,
+                    `account_id` TEXT NOT NULL,
+                    `position_id` TEXT,
+                    `trade_side` TEXT NOT NULL,
+                    `underlying_symbol` TEXT NOT NULL,
+                    `instrument_label` TEXT NOT NULL,
+                    `quantity` INTEGER NOT NULL,
+                    `price_minor` INTEGER NOT NULL,
+                    `brokerage_minor` INTEGER NOT NULL,
+                    `charges_minor` INTEGER NOT NULL,
+                    `realized_pnl_minor` INTEGER,
+                    `traded_at_epoch_ms` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `linked_transaction_id` TEXT,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`position_id`) REFERENCES `fno_positions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`linked_transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_trades_account` ON `fno_trades` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_trades_position` ON `fno_trades` (`position_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_trades_linked_txn` ON `fno_trades` (`linked_transaction_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_fno_trades_traded_at` ON `fno_trades` (`traded_at_epoch_ms`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }

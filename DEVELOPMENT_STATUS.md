@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02  
+**Last Updated:** 2026-12-02 (Account & Investment Management → `v1.0.0-rc9`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ---
@@ -51,6 +51,7 @@
 | **Stabilization C** | Interactive Insights, Merchant/Contact Spend, Local PDF & Excel Export | Completed & Tested | `naveen/stabilization-rc6-427e` (`417adc6`) | Selectable charts; PDF (`PdfDocument`) + OOXML XLSX; re-auth gated SAF exports |
 | **Stabilization RC6** | Full verification + `v1.0.0-rc6` release packaging | Completed & Tested | `naveen/stabilization-rc6-427e` | 228/228 tests passing across 59 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Hotfix RC8** | Meal/prepaid SMS parser priority fix, Insights fixture API sync, `v1.0.0-rc8` release | Completed & Tested | `dev` | `:core:test` 95/95; Insights unit-test compile fixed (`Budget.name`/`limitAmountMinor`, `CREDIT_CARD_PAYMENT`) |
+| **Account & Investment Management** | Schema v5 account groups, holdings, SIP schedules, F&O, valuation provenance, custom types, portfolio overview | Completed & Tested | `dev` | 232/232 tests across 60 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test`); `v1.0.0-rc9` |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).

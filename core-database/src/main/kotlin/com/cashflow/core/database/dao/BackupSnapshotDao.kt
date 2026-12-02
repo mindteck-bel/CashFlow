@@ -7,14 +7,22 @@ import androidx.room.Query
 import com.cashflow.core.database.entity.AccountEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
+import com.cashflow.core.database.entity.CustomAccountTypeEntity
+import com.cashflow.core.database.entity.DepositTermsEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
 import com.cashflow.core.database.entity.FinancialObligationEntity
+import com.cashflow.core.database.entity.FnoPositionEntity
+import com.cashflow.core.database.entity.FnoTradeEntity
+import com.cashflow.core.database.entity.HoldingValuationEntity
 import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
+import com.cashflow.core.database.entity.InvestmentHoldingEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
 import com.cashflow.core.database.entity.MerchantRuleEntity
 import com.cashflow.core.database.entity.PendingClarificationEntity
 import com.cashflow.core.database.entity.RecurringPaymentPatternEntity
+import com.cashflow.core.database.entity.RetirementSchemeDetailsEntity
+import com.cashflow.core.database.entity.SipScheduleEntity
 import com.cashflow.core.database.entity.SmsMessageEntity
 import com.cashflow.core.database.entity.SmsProcessingHistoryEntity
 import com.cashflow.core.database.entity.SubscriptionEntity
@@ -71,7 +79,52 @@ interface BackupSnapshotDao {
     @Query("SELECT * FROM financial_obligations")
     suspend fun getAllFinancialObligations(): List<FinancialObligationEntity>
 
+    @Query("SELECT * FROM custom_account_types")
+    suspend fun getAllCustomAccountTypes(): List<CustomAccountTypeEntity>
+
+    @Query("SELECT * FROM deposit_terms")
+    suspend fun getAllDepositTerms(): List<DepositTermsEntity>
+
+    @Query("SELECT * FROM retirement_scheme_details")
+    suspend fun getAllRetirementSchemeDetails(): List<RetirementSchemeDetailsEntity>
+
+    @Query("SELECT * FROM investment_holdings")
+    suspend fun getAllInvestmentHoldings(): List<InvestmentHoldingEntity>
+
+    @Query("SELECT * FROM holding_valuations")
+    suspend fun getAllHoldingValuations(): List<HoldingValuationEntity>
+
+    @Query("SELECT * FROM sip_schedules")
+    suspend fun getAllSipSchedules(): List<SipScheduleEntity>
+
+    @Query("SELECT * FROM fno_positions")
+    suspend fun getAllFnoPositions(): List<FnoPositionEntity>
+
+    @Query("SELECT * FROM fno_trades")
+    suspend fun getAllFnoTrades(): List<FnoTradeEntity>
+
     // Child-to-parent wipe queries (respecting SQLite foreign keys)
+    @Query("DELETE FROM fno_trades")
+    suspend fun deleteAllFnoTrades()
+
+    @Query("DELETE FROM fno_positions")
+    suspend fun deleteAllFnoPositions()
+
+    @Query("DELETE FROM sip_schedules")
+    suspend fun deleteAllSipSchedules()
+
+    @Query("DELETE FROM holding_valuations")
+    suspend fun deleteAllHoldingValuations()
+
+    @Query("DELETE FROM investment_holdings")
+    suspend fun deleteAllInvestmentHoldings()
+
+    @Query("DELETE FROM retirement_scheme_details")
+    suspend fun deleteAllRetirementSchemeDetails()
+
+    @Query("DELETE FROM deposit_terms")
+    suspend fun deleteAllDepositTerms()
+
     @Query("DELETE FROM financial_obligations")
     suspend fun deleteAllFinancialObligations()
 
@@ -123,10 +176,16 @@ interface BackupSnapshotDao {
     @Query("DELETE FROM accounts")
     suspend fun deleteAllAccounts()
 
+    @Query("DELETE FROM custom_account_types")
+    suspend fun deleteAllCustomAccountTypes()
+
     @Query("DELETE FROM ignored_account_references")
     suspend fun deleteAllIgnoredAccountReferences()
 
     // Parent-to-child insert queries
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomAccountTypes(items: List<CustomAccountTypeEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAccounts(items: List<AccountEntity>)
 
@@ -177,4 +236,25 @@ interface BackupSnapshotDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFinancialObligations(items: List<FinancialObligationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDepositTerms(items: List<DepositTermsEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRetirementSchemeDetails(items: List<RetirementSchemeDetailsEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvestmentHoldings(items: List<InvestmentHoldingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertHoldingValuations(items: List<HoldingValuationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSipSchedules(items: List<SipScheduleEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFnoPositions(items: List<FnoPositionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFnoTrades(items: List<FnoTradeEntity>)
 }

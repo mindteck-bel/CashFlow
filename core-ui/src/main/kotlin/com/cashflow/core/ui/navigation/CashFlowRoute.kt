@@ -43,9 +43,10 @@ sealed interface CashFlowRoute {
     @Serializable data object SubscriptionDashboard : CashFlowRoute
     @Serializable data class SubscriptionDetail(val subscriptionId: String) : CashFlowRoute
 
-    // Accounts (Screens 16-17)
+    // Accounts (Screens 16-17) + custom account types
     @Serializable data object AccountManagement : CashFlowRoute
     @Serializable data class AccountDetail(val accountId: String) : CashFlowRoute
+    @Serializable data object CustomAccountTypes : CashFlowRoute
 
     // Tab 3: Insights & Budgets (Screens 20-21)
     @Serializable data object FinancialInsights : CashFlowRoute

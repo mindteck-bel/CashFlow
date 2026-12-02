@@ -59,8 +59,7 @@ data class AccountReconciliationResult(
 
 object AccountBalanceReconciler {
 
-    fun isLiabilityAccount(accountType: AccountType): Boolean =
-        accountType == AccountType.CREDIT_CARD || accountType == AccountType.LOAN
+    fun isLiabilityAccount(accountType: AccountType): Boolean = accountType.isLiability
 
     /**
      * Computes an account's calculated balance from its opening balance and all non-ignored
@@ -102,7 +101,9 @@ object AccountBalanceReconciler {
                 TransactionDirection.DEBIT -> debitsMinor = Math.addExact(debitsMinor, txn.amountMinor)
             }
 
-            if (account.accountType == AccountType.LOAN) {
+            if (account.accountType == AccountType.LOAN ||
+                account.accountType == AccountType.OTHER_BORROWING
+            ) {
                 when {
                     txn.transactionType == TransactionType.LOAN_DISBURSEMENT -> {
                         principalAdditionsMinor = Math.addExact(principalAdditionsMinor, txn.amountMinor)
@@ -146,7 +147,9 @@ object AccountBalanceReconciler {
                 } ?: account.availableCreditLimitMinor
             }
 
-            AccountType.LOAN -> {
+            AccountType.LOAN,
+            AccountType.OTHER_BORROWING,
+            -> {
                 val openingPrincipal = abs(account.openingBalanceMinor)
                 val rawPrincipal = Math.subtractExact(
                     Math.addExact(openingPrincipal, principalAdditionsMinor),

@@ -484,6 +484,7 @@ class CashFlowEndToEndLifecycleTest {
             CashFlowRoute.SubscriptionDetail("sub_1"),
             CashFlowRoute.AccountManagement,
             CashFlowRoute.AccountDetail("acc_1"),
+            CashFlowRoute.CustomAccountTypes,
             CashFlowRoute.FinancialInsights,
             CashFlowRoute.BudgetsAndGoals,
             CashFlowRoute.SettingsHub,
@@ -494,7 +495,7 @@ class CashFlowEndToEndLifecycleTest {
             CashFlowRoute.BackupAndRestore,
             CashFlowRoute.PrivacyAndData,
         )
-        assertThat(allRoutes.map { it::class }.toSet()).hasSize(28)
+        assertThat(allRoutes.map { it::class }.toSet()).hasSize(29)
         assertThat(TopLevelTab.entries).hasSize(5)
         TopLevelTab.entries.forEach { tab ->
             assertThat(tab.route).isIn(allRoutes)

@@ -67,7 +67,8 @@ private data class SettingsLink(
 )
 
 private val financialWorkspaceLinks = listOf(
-    SettingsLink("Accounts", "Bank, card, cash, and UPI accounts", CashFlowRoute.AccountManagement),
+    SettingsLink("Accounts", "Bank, card, cash, investments, and retirement", CashFlowRoute.AccountManagement),
+    SettingsLink("Custom account types", "Your own account types, icons, and colours", CashFlowRoute.CustomAccountTypes),
     SettingsLink("Categories", "Income and expense categories", CashFlowRoute.CategoryManagement),
     SettingsLink("Saved payees", "Merchants and auto-categories", CashFlowRoute.MerchantManagement),
     SettingsLink("Budgets & Goals", "Spending limits and savings targets", CashFlowRoute.BudgetsAndGoals),

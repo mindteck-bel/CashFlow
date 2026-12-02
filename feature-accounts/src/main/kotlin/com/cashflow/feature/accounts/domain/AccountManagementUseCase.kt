@@ -5,6 +5,8 @@ import com.cashflow.core.error.AppResult
 import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.finance.FinancialSummaryCalculator
+import com.cashflow.core.finance.PortfolioOverviewCalculator
+import com.cashflow.core.finance.ValueProvenance
 import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountOwnershipStatus
@@ -14,7 +16,10 @@ import com.cashflow.core.model.BalanceSnapshotSource
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.InvestmentHolding
+import com.cashflow.core.model.LoanKind
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
@@ -48,6 +53,8 @@ data class AccountInput(
     val loanInterestRateInput: String? = null,
     val loanEmiAmountInput: String? = null,
     val loanEmiDay: Int? = null,
+    val loanKind: LoanKind? = null,
+    val customAccountTypeId: String? = null,
 )
 
 enum class ManualAdjustmentMode {
@@ -81,6 +88,10 @@ data class AccountPortfolioSummary(
     val totalLiabilities: Money = Money.zero(currency),
     val netWorth: Money = netCalculatedBalance,
     val totalAvailableCreditLimit: Money = Money.zero(currency),
+    val investmentValue: Money = Money.zero(currency),
+    val retirementSavings: Money = Money.zero(currency),
+    val bankAndCashBalances: Money = Money.zero(currency),
+    val investmentProvenance: ValueProvenance = ValueProvenance.NONE,
 )
 
 /**
@@ -135,14 +146,44 @@ class AccountManagementUseCase @Inject constructor(
             creditLimitMinor = if (input.accountType == AccountType.CREDIT_CARD) creditLimit else null,
             trackCardPurchasesIndividually = input.trackCardPurchasesIndividually,
             billingCycleDay = input.billingCycleDay?.takeIf { it in 1..31 },
-            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN) {
+            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
                 loanOriginalPrincipal ?: kotlin.math.abs(opening.amountMinor).takeIf { it > 0L }
             } else {
                 null
             },
-            loanInterestRateBps = if (input.accountType == AccountType.LOAN) loanInterestRateBps else null,
-            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN) loanEmiAmount else null,
-            loanEmiDay = if (input.accountType == AccountType.LOAN) input.loanEmiDay?.takeIf { it in 1..31 } else null,
+            loanInterestRateBps = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
+                loanInterestRateBps
+            } else {
+                null
+            },
+            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
+                loanEmiAmount
+            } else {
+                null
+            },
+            loanEmiDay = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
+                input.loanEmiDay?.takeIf { it in 1..31 }
+            } else {
+                null
+            },
+            loanKind = if (input.accountType == AccountType.LOAN) {
+                input.loanKind ?: LoanKind.OTHER
+            } else {
+                null
+            },
+            customAccountTypeId = if (input.accountType == AccountType.CUSTOM) {
+                input.customAccountTypeId
+            } else {
+                null
+            },
             ownershipStatus = AccountOwnershipStatus.CONFIRMED,
             isAutoCreated = false,
             isArchived = false,
@@ -203,23 +244,41 @@ class AccountManagementUseCase @Inject constructor(
             creditLimitMinor = if (input.accountType == AccountType.CREDIT_CARD) creditLimit else null,
             trackCardPurchasesIndividually = input.trackCardPurchasesIndividually,
             billingCycleDay = input.billingCycleDay?.takeIf { it in 1..31 },
-            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN) {
+            loanOriginalPrincipalMinor = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
                 loanOriginalPrincipal ?: existing.loanOriginalPrincipalMinor
             } else {
                 null
             },
-            loanInterestRateBps = if (input.accountType == AccountType.LOAN) {
+            loanInterestRateBps = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
                 loanInterestRateBps ?: existing.loanInterestRateBps
             } else {
                 null
             },
-            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN) {
+            loanEmiAmountMinor = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
                 loanEmiAmount ?: existing.loanEmiAmountMinor
             } else {
                 null
             },
-            loanEmiDay = if (input.accountType == AccountType.LOAN) {
+            loanEmiDay = if (input.accountType == AccountType.LOAN ||
+                input.accountType == AccountType.OTHER_BORROWING
+            ) {
                 input.loanEmiDay?.takeIf { it in 1..31 } ?: existing.loanEmiDay
+            } else {
+                null
+            },
+            loanKind = if (input.accountType == AccountType.LOAN) {
+                input.loanKind ?: existing.loanKind ?: LoanKind.OTHER
+            } else {
+                null
+            },
+            customAccountTypeId = if (input.accountType == AccountType.CUSTOM) {
+                input.customAccountTypeId ?: existing.customAccountTypeId
             } else {
                 null
             },
@@ -670,48 +729,33 @@ class AccountManagementUseCase @Inject constructor(
             transactions: List<FinancialTransaction>,
             reconciliationsByAccountId: Map<String, AccountReconciliationResult>,
             currency: CurrencyCode = CurrencyCode.INR,
+            holdings: List<InvestmentHolding> = emptyList(),
+            latestValuationsByHoldingId: Map<String, HoldingValuation> = emptyMap(),
         ): AccountPortfolioSummary {
             val active = accounts.filter {
                 !it.isArchived &&
                     it.currency == currency &&
                     it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
             }
-            var totalAssetsMinor = 0L
-            var totalLiabilitiesMinor = 0L
-            var totalAvailableCreditMinor = 0L
             var totalReportedMinor = 0L
             var reportedCount = 0
-
             for (acc in active) {
+                if (AccountBalanceReconciler.isLiabilityAccount(acc.accountType)) continue
                 val rec = reconciliationsByAccountId[acc.id]
-                if (AccountBalanceReconciler.isLiabilityAccount(acc.accountType)) {
-                    val liabilityMinor = rec?.outstandingLiability?.amountMinor
-                        ?: if (acc.accountType == AccountType.CREDIT_CARD && acc.creditCardOutstandingMinor != null) {
-                            acc.creditCardOutstandingMinor!!
-                        } else {
-                            kotlin.math.abs(minOf(0L, rec?.calculatedBalance?.amountMinor ?: acc.calculatedBalanceMinor))
-                        }
-                    totalLiabilitiesMinor = Math.addExact(totalLiabilitiesMinor, liabilityMinor)
-
-                    if (acc.accountType == AccountType.CREDIT_CARD) {
-                        val availLimit = rec?.availableCreditLimit?.amountMinor ?: acc.availableCreditLimitMinor
-                        if (availLimit != null && availLimit > 0L) {
-                            totalAvailableCreditMinor = Math.addExact(totalAvailableCreditMinor, availLimit)
-                        }
-                    }
-                } else {
-                    val calcMinor = rec?.calculatedBalance?.amountMinor ?: acc.calculatedBalanceMinor
-                    totalAssetsMinor = Math.addExact(totalAssetsMinor, calcMinor)
-
-                    val reportedMinor = rec?.reportedBalance?.amountMinor ?: acc.lastReportedBalanceMinor
-                    if (reportedMinor != null) {
-                        totalReportedMinor = Math.addExact(totalReportedMinor, reportedMinor)
-                        reportedCount++
-                    }
+                val reportedMinor = rec?.reportedBalance?.amountMinor ?: acc.lastReportedBalanceMinor
+                if (reportedMinor != null) {
+                    totalReportedMinor = Math.addExact(totalReportedMinor, reportedMinor)
+                    reportedCount++
                 }
             }
 
-            val netWorthMinor = Math.subtractExact(totalAssetsMinor, totalLiabilitiesMinor)
+            val overview = PortfolioOverviewCalculator.summarize(
+                accounts = accounts,
+                transactions = transactions,
+                holdings = holdings,
+                latestValuationsByHoldingId = latestValuationsByHoldingId,
+                currency = currency,
+            )
             val financialSummary = FinancialSummaryCalculator.summarize(
                 transactions = transactions,
                 currency = currency,
@@ -720,16 +764,20 @@ class AccountManagementUseCase @Inject constructor(
 
             return AccountPortfolioSummary(
                 currency = currency,
-                netCalculatedBalance = Money(netWorthMinor, currency),
+                netCalculatedBalance = overview.netWorth.amount,
                 totalReportedBalance = if (reportedCount > 0) Money(totalReportedMinor, currency) else null,
                 reportedAccountCount = reportedCount,
-                activeAccountCount = active.size,
+                activeAccountCount = overview.ownedAccountCount,
                 excludedTransferVolume = financialSummary.excludedTransferVolume,
                 excludedCardSettlementVolume = financialSummary.excludedCardSettlementVolume,
-                totalAssets = Money(totalAssetsMinor, currency),
-                totalLiabilities = Money(totalLiabilitiesMinor, currency),
-                netWorth = Money(netWorthMinor, currency),
-                totalAvailableCreditLimit = Money(totalAvailableCreditMinor, currency),
+                totalAssets = overview.totalAssets.amount,
+                totalLiabilities = overview.totalLiabilities.amount,
+                netWorth = overview.netWorth.amount,
+                totalAvailableCreditLimit = overview.totalAvailableCreditLimit,
+                investmentValue = overview.investmentValue.amount,
+                retirementSavings = overview.retirementSavings.amount,
+                bankAndCashBalances = overview.bankAndCashBalances.amount,
+                investmentProvenance = overview.investmentValue.provenance,
             )
         }
     }

@@ -1,25 +1,27 @@
-# CashFlow v1.0.0-rc8
+# CashFlow v1.0.0-rc9
 
 CashFlow is an offline-first, privacy-focused personal finance manager for Android. Every transaction, account, budget, goal, subscription, and audit event stays exclusively on your device inside an AES-256 encrypted SQLCipher vault.
 
-## What's new in rc8
+## What's new in rc9
 
-- **Meal / prepaid SMS parsing fix:** Generic bank prepaid/meal card loads (for example “HDFC Bank Prepaid Card ending …”) and Zeta/Pluxee-style wallet credits are classified as `MEAL_BENEFIT` / `EMPLOYER_BENEFIT` instead of being forced into credit-card or generic wallet buckets by lower-priority parser rules.
-- **Insights test compile fix:** Align Insights Robolectric fixtures with current `Budget` (`name` / `limitAmountMinor`) and `FinancialObligationKind.CREDIT_CARD_PAYMENT` APIs so the release test suite compiles again.
-- Carries forward all rc6 stabilization work (meal/benefit accounts, obligations schema v4, accounts grouping, Insights interactivity, local PDF/Excel export, screen capture toggle, login branding).
+- **Complete Account & Investment Management (schema v5):** Banking (including Current, FD, RD), credit & loans (with loan kinds), retirement schemes (EPF/VPF/PPF/NPS/APY/SSY — PRAN stored as NPS field), investments (mutual funds, brokerage, bonds, SGB, gold, F&O), and everyday money.
+- **Correct modelling:** SIP is a schedule (not an account type); mutual fund schemes are holdings; F&O has positions/trades with brokerage, charges, and realized P&L; contributions transfer into assets and are not treated as spending.
+- **Portfolio overview:** Total assets, liabilities, investment value, retirement savings, bank & cash, card/loan outstanding, and net worth — with clear valuation provenance (manual / statement / cost-only; never invented market prices).
+- **Custom account types:** Create, rename, colour, archive without deleting history; system types stay separate.
+- **Backup compatibility:** `.cfbk` schemaVersion 5 with empty defaults so v4 backups still restore.
 
 ## Highlights
 
 - **Strictly Offline & Zero SMS Permissions:** Network permissions, `RECEIVE_SMS`, and `READ_SMS` remain stripped. Live bank, card, and UPI capture runs on-device via `NotificationListenerService`.
 - **4-Slot Cryptographic Vault:** Argon2id + StrongBox/TEE PIN/passphrase, biometric unlock, recovery key.
-- **On-Device Financial Notification Intelligence:** Allowlisted NotificationListenerService with deterministic Indian banking classification (OTP / promo / bill reminder / loan ad rejection).
-- **Ledger Accuracy:** Transfers, credit-card repayments, loan disbursements/principal, refunds, and meal allowances follow validated accounting rules.
-- **Encrypted `.cfbk` Backup:** Domain-separated AES-256-GCM backups with schema v4 obligation support and v3 restore compatibility.
+- **On-Device Financial Notification Intelligence:** Allowlisted NotificationListenerService with deterministic Indian banking classification.
+- **Ledger Accuracy:** Transfers, credit-card repayments, loan disbursements/principal, refunds, meal allowances, and investment contributions follow validated accounting rules.
+- **Encrypted `.cfbk` Backup:** Domain-separated AES-256-GCM backups with schema v5 investment tables and v4 restore compatibility.
 
 ## Artifacts Included
 
-- `CashFlow-v1.0.0-rc8-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
-- `CashFlow-v1.0.0-rc8-release.aab` — Signed Android App Bundle.
+- `CashFlow-v1.0.0-rc9-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
+- `CashFlow-v1.0.0-rc9-release.aab` — Signed Android App Bundle.
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ## Installation & Sideloading Notes

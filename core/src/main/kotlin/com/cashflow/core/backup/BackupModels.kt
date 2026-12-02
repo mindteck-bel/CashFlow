@@ -3,15 +3,23 @@ package com.cashflow.core.backup
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
+import com.cashflow.core.model.CustomAccountType
+import com.cashflow.core.model.DepositTerms
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.FnoPosition
+import com.cashflow.core.model.FnoTrade
+import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.InvestmentHolding
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
 import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.RecurringPaymentPattern
+import com.cashflow.core.model.RetirementSchemeDetails
+import com.cashflow.core.model.SipSchedule
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.Subscription
@@ -26,7 +34,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class CashFlowBackupSnapshot(
-    val schemaVersion: Int = 4,
+    val schemaVersion: Int = 5,
     val exportedAtEpochMs: Long,
     val includesSmsHistory: Boolean = false,
     val accounts: List<Account> = emptyList(),
@@ -46,6 +54,15 @@ data class CashFlowBackupSnapshot(
     val ignoredAccountReferences: List<IgnoredAccountReference> = emptyList(),
     /** Present from schema v4; empty default keeps v3 restore payloads decode-compatible. */
     val financialObligations: List<FinancialObligation> = emptyList(),
+    /** Present from schema v5; empty defaults keep v4 restore payloads decode-compatible. */
+    val customAccountTypes: List<CustomAccountType> = emptyList(),
+    val depositTerms: List<DepositTerms> = emptyList(),
+    val retirementSchemeDetails: List<RetirementSchemeDetails> = emptyList(),
+    val investmentHoldings: List<InvestmentHolding> = emptyList(),
+    val holdingValuations: List<HoldingValuation> = emptyList(),
+    val sipSchedules: List<SipSchedule> = emptyList(),
+    val fnoPositions: List<FnoPosition> = emptyList(),
+    val fnoTrades: List<FnoTrade> = emptyList(),
 ) {
     fun recordCounts(): Map<String, Int> = linkedMapOf(
         "accounts" to accounts.size,
@@ -68,6 +85,16 @@ data class CashFlowBackupSnapshot(
         }
         if (schemaVersion >= 4 || financialObligations.isNotEmpty()) {
             put("financialObligations", financialObligations.size)
+        }
+        if (schemaVersion >= 5 || customAccountTypes.isNotEmpty()) {
+            put("customAccountTypes", customAccountTypes.size)
+            put("depositTerms", depositTerms.size)
+            put("retirementSchemeDetails", retirementSchemeDetails.size)
+            put("investmentHoldings", investmentHoldings.size)
+            put("holdingValuations", holdingValuations.size)
+            put("sipSchedules", sipSchedules.size)
+            put("fnoPositions", fnoPositions.size)
+            put("fnoTrades", fnoTrades.size)
         }
     }
 }

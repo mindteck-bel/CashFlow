@@ -7,18 +7,26 @@ import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.ClarificationStatus
+import com.cashflow.core.model.CustomAccountType
+import com.cashflow.core.model.DepositTerms
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
+import com.cashflow.core.model.FnoPosition
+import com.cashflow.core.model.FnoTrade
+import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
+import com.cashflow.core.model.InvestmentHolding
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
 import com.cashflow.core.model.MerchantRule
 import com.cashflow.core.model.PendingClarification
 import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.RecurringPaymentPattern
+import com.cashflow.core.model.RetirementSchemeDetails
+import com.cashflow.core.model.SipSchedule
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.Subscription
@@ -251,4 +259,46 @@ interface FinancialObligationRepository {
     suspend fun getAll(): List<FinancialObligation>
     suspend fun upsert(obligation: FinancialObligation)
     suspend fun deleteById(obligationId: String)
+}
+
+interface CustomAccountTypeRepository {
+    fun observeActive(): Flow<List<CustomAccountType>>
+    fun observeAll(): Flow<List<CustomAccountType>>
+    suspend fun getAll(): List<CustomAccountType>
+    suspend fun getById(id: String): CustomAccountType?
+    suspend fun findByName(name: String): CustomAccountType?
+    suspend fun upsert(type: CustomAccountType)
+    suspend fun setArchived(id: String, archived: Boolean, updatedAtEpochMs: Long)
+}
+
+interface InvestmentPortfolioRepository {
+    suspend fun getAllDepositTerms(): List<DepositTerms>
+    suspend fun getDepositTerms(accountId: String): DepositTerms?
+    suspend fun upsertDepositTerms(terms: DepositTerms)
+
+    suspend fun getAllRetirementDetails(): List<RetirementSchemeDetails>
+    suspend fun getRetirementDetails(accountId: String): RetirementSchemeDetails?
+    suspend fun upsertRetirementDetails(details: RetirementSchemeDetails)
+
+    fun observeActiveHoldings(): Flow<List<InvestmentHolding>>
+    fun observeHoldingsForAccount(accountId: String): Flow<List<InvestmentHolding>>
+    suspend fun getAllHoldings(): List<InvestmentHolding>
+    suspend fun getHoldingById(id: String): InvestmentHolding?
+    suspend fun upsertHolding(holding: InvestmentHolding)
+    suspend fun setHoldingArchived(id: String, archived: Boolean, updatedAtEpochMs: Long)
+
+    suspend fun getLatestValuation(holdingId: String): HoldingValuation?
+    suspend fun getAllValuations(): List<HoldingValuation>
+    suspend fun insertValuation(valuation: HoldingValuation)
+
+    fun observeActiveSipSchedules(): Flow<List<SipSchedule>>
+    suspend fun getAllSipSchedules(): List<SipSchedule>
+    suspend fun upsertSipSchedule(schedule: SipSchedule)
+
+    fun observeOpenFnoPositions(): Flow<List<FnoPosition>>
+    suspend fun getAllFnoPositions(): List<FnoPosition>
+    suspend fun upsertFnoPosition(position: FnoPosition)
+
+    suspend fun getAllFnoTrades(): List<FnoTrade>
+    suspend fun upsertFnoTrade(trade: FnoTrade)
 }

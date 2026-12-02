@@ -1,8 +1,10 @@
 package com.cashflow.core.database.converter
 
 import androidx.room.TypeConverter
+import com.cashflow.core.model.AccountGroup
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.AssetLiabilityKind
 import com.cashflow.core.model.BackupOperationType
 import com.cashflow.core.model.BackupVerificationStatus
 import com.cashflow.core.model.BalanceSnapshotSource
@@ -13,15 +15,21 @@ import com.cashflow.core.model.ClarificationChannel
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.DepositCompounding
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialMessageCategory
 import com.cashflow.core.model.FinancialObligationKind
 import com.cashflow.core.model.FinancialObligationStatus
+import com.cashflow.core.model.FnoPositionStatus
+import com.cashflow.core.model.FnoTradeSide
+import com.cashflow.core.model.InstrumentKind
+import com.cashflow.core.model.LoanKind
 import com.cashflow.core.model.MerchantAliasMatchType
 import com.cashflow.core.model.MerchantAliasSource
 import com.cashflow.core.model.MerchantRuleMatchField
 import com.cashflow.core.model.MerchantRuleMatchOperator
 import com.cashflow.core.model.RecurringApprovalStatus
+import com.cashflow.core.model.SipScheduleStatus
 import com.cashflow.core.model.SmsClassificationOutcome
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
@@ -31,6 +39,7 @@ import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
+import com.cashflow.core.model.ValuationSource
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.security.SecurityEventSeverity
@@ -280,4 +289,67 @@ class DatabaseConverters {
     @TypeConverter
     fun toFinancialObligationStatus(name: String?): FinancialObligationStatus? =
         name?.let { enumValueOf<FinancialObligationStatus>(it) }
+
+    @TypeConverter
+    fun fromAccountGroup(value: AccountGroup?): String? = value?.name
+
+    @TypeConverter
+    fun toAccountGroup(name: String?): AccountGroup? =
+        name?.let { enumValueOf<AccountGroup>(it) }
+
+    @TypeConverter
+    fun fromLoanKind(value: LoanKind?): String? = value?.name
+
+    @TypeConverter
+    fun toLoanKind(name: String?): LoanKind? =
+        name?.let { enumValueOf<LoanKind>(it) }
+
+    @TypeConverter
+    fun fromAssetLiabilityKind(value: AssetLiabilityKind?): String? = value?.name
+
+    @TypeConverter
+    fun toAssetLiabilityKind(name: String?): AssetLiabilityKind? =
+        name?.let { enumValueOf<AssetLiabilityKind>(it) }
+
+    @TypeConverter
+    fun fromInstrumentKind(value: InstrumentKind?): String? = value?.name
+
+    @TypeConverter
+    fun toInstrumentKind(name: String?): InstrumentKind? =
+        name?.let { enumValueOf<InstrumentKind>(it) }
+
+    @TypeConverter
+    fun fromValuationSource(value: ValuationSource?): String? = value?.name
+
+    @TypeConverter
+    fun toValuationSource(name: String?): ValuationSource? =
+        name?.let { enumValueOf<ValuationSource>(it) }
+
+    @TypeConverter
+    fun fromSipScheduleStatus(value: SipScheduleStatus?): String? = value?.name
+
+    @TypeConverter
+    fun toSipScheduleStatus(name: String?): SipScheduleStatus? =
+        name?.let { enumValueOf<SipScheduleStatus>(it) }
+
+    @TypeConverter
+    fun fromDepositCompounding(value: DepositCompounding?): String? = value?.name
+
+    @TypeConverter
+    fun toDepositCompounding(name: String?): DepositCompounding? =
+        name?.let { enumValueOf<DepositCompounding>(it) }
+
+    @TypeConverter
+    fun fromFnoTradeSide(value: FnoTradeSide?): String? = value?.name
+
+    @TypeConverter
+    fun toFnoTradeSide(name: String?): FnoTradeSide? =
+        name?.let { enumValueOf<FnoTradeSide>(it) }
+
+    @TypeConverter
+    fun fromFnoPositionStatus(value: FnoPositionStatus?): String? = value?.name
+
+    @TypeConverter
+    fun toFnoPositionStatus(name: String?): FnoPositionStatus? =
+        name?.let { enumValueOf<FnoPositionStatus>(it) }
 }

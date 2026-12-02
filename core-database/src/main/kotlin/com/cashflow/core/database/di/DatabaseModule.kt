@@ -13,8 +13,10 @@ import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomCustomAccountTypeRepository
 import com.cashflow.core.database.repository.RoomFinancialObligationRepository
 import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
+import com.cashflow.core.database.repository.RoomInvestmentPortfolioRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
 import com.cashflow.core.database.repository.RoomSmsAuditRepository
 import com.cashflow.core.database.repository.RoomSmsDataPurgeStore
@@ -30,8 +32,10 @@ import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.CustomAccountTypeRepository
 import com.cashflow.core.repository.FinancialObligationRepository
 import com.cashflow.core.repository.IgnoredAccountReferenceRepository
+import com.cashflow.core.repository.InvestmentPortfolioRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.SmsDataPurgeStore
@@ -205,4 +209,16 @@ abstract class DatabaseRepositoryBindingsModule {
     abstract fun bindFinancialObligationRepository(
         impl: RoomFinancialObligationRepository,
     ): FinancialObligationRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCustomAccountTypeRepository(
+        impl: RoomCustomAccountTypeRepository,
+    ): CustomAccountTypeRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindInvestmentPortfolioRepository(
+        impl: RoomInvestmentPortfolioRepository,
+    ): InvestmentPortfolioRepository
 }

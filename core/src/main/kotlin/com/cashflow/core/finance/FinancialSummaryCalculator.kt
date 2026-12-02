@@ -111,7 +111,8 @@ object FinancialSummaryCalculator {
             return false
         }
         val primaryAccount = accountsById[txn.accountId]
-        return primaryAccount?.accountType == AccountType.LOAN
+        return primaryAccount?.accountType?.isLiability == true &&
+            primaryAccount.accountType != AccountType.CREDIT_CARD
     }
 
     fun summarize(
@@ -168,7 +169,7 @@ object FinancialSummaryCalculator {
                 excludedCount++
                 val primaryAccount = accountsById[txn.accountId]
                 val isBankCreditLeg = txn.direction == TransactionDirection.CREDIT &&
-                    primaryAccount?.accountType != AccountType.LOAN
+                    primaryAccount?.accountType?.isLiability != true
                 if (isBankCreditLeg || txn.linkedTransactionId == null) {
                     loanDisbursementInflowMinor = Math.addExact(loanDisbursementInflowMinor, txn.amountMinor)
                 }
@@ -225,8 +226,10 @@ object FinancialSummaryCalculator {
                         val primaryAccount = accountsById[txn.accountId]
                         val counterpartyAccount = txn.counterpartyAccountId?.let(accountsById::get)
                         val linkedToLoanAccount =
-                            primaryAccount?.accountType == AccountType.LOAN ||
-                                counterpartyAccount?.accountType == AccountType.LOAN
+                            (primaryAccount?.accountType?.isLiability == true &&
+                                primaryAccount.accountType != AccountType.CREDIT_CARD) ||
+                                (counterpartyAccount?.accountType?.isLiability == true &&
+                                    counterpartyAccount.accountType != AccountType.CREDIT_CARD)
                         val hasSplit = txn.principalMinor != null || txn.interestMinor != null
 
                         val interestExpenseMinor: Long

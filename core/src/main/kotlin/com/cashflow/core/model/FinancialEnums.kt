@@ -2,13 +2,35 @@ package com.cashflow.core.model
 
 import kotlinx.serialization.Serializable
 
+/**
+ * System-defined account types. UI labels such as SIP and PRAN are **not** types:
+ * SIP is a [SipScheduleStatus] schedule; PRAN is a field on NPS retirement details.
+ */
 @Serializable
 enum class AccountType {
     BANK,
     SAVINGS,
     SALARY,
+    CURRENT,
+    FIXED_DEPOSIT,
+    RECURRING_DEPOSIT,
     CREDIT_CARD,
     LOAN,
+    OTHER_BORROWING,
+    EPF,
+    VPF,
+    PPF,
+    NPS,
+    APY,
+    SSY,
+    OTHER_PENSION,
+    MUTUAL_FUND,
+    BROKERAGE,
+    BOND,
+    SGB,
+    GOLD,
+    FNO_DERIVATIVES,
+    OTHER_INVESTMENT,
     CASH,
     UPI_LINKED,
     WALLET,
@@ -16,14 +38,119 @@ enum class AccountType {
     CUSTOM,
     ;
 
+    val accountGroup: AccountGroup
+        get() = when (this) {
+            BANK, SAVINGS, SALARY, CURRENT, FIXED_DEPOSIT, RECURRING_DEPOSIT, UPI_LINKED ->
+                AccountGroup.BANKING
+            CREDIT_CARD, LOAN, OTHER_BORROWING ->
+                AccountGroup.CREDIT_AND_LIABILITIES
+            EPF, VPF, PPF, NPS, APY, SSY, OTHER_PENSION ->
+                AccountGroup.RETIREMENT_AND_GOVERNMENT
+            MUTUAL_FUND, BROKERAGE, BOND, SGB, GOLD, FNO_DERIVATIVES, OTHER_INVESTMENT ->
+                AccountGroup.INVESTMENTS
+            MEAL_BENEFIT, WALLET, CASH ->
+                AccountGroup.EVERYDAY_MONEY
+            CUSTOM ->
+                AccountGroup.CUSTOM
+        }
+
     val isBankAccount: Boolean
-        get() = this == BANK || this == SAVINGS || this == SALARY || this == UPI_LINKED
+        get() = this == BANK || this == SAVINGS || this == SALARY || this == CURRENT || this == UPI_LINKED
+
+    val isDeposit: Boolean
+        get() = this == FIXED_DEPOSIT || this == RECURRING_DEPOSIT
 
     val isMealBenefit: Boolean
         get() = this == MEAL_BENEFIT
 
     val isLiability: Boolean
-        get() = this == CREDIT_CARD || this == LOAN
+        get() = this == CREDIT_CARD || this == LOAN || this == OTHER_BORROWING
+
+    val isRetirement: Boolean
+        get() = accountGroup == AccountGroup.RETIREMENT_AND_GOVERNMENT
+
+    val isInvestment: Boolean
+        get() = accountGroup == AccountGroup.INVESTMENTS
+
+    val isEverydayMoney: Boolean
+        get() = accountGroup == AccountGroup.EVERYDAY_MONEY
+
+    /** Cash-like banking + everyday balances (excludes deposits, retirement, investments, liabilities). */
+    val isBankOrCashBalance: Boolean
+        get() = isBankAccount || isEverydayMoney
+}
+
+@Serializable
+enum class AccountGroup {
+    BANKING,
+    CREDIT_AND_LIABILITIES,
+    RETIREMENT_AND_GOVERNMENT,
+    INVESTMENTS,
+    EVERYDAY_MONEY,
+    CUSTOM,
+}
+
+@Serializable
+enum class LoanKind {
+    PERSONAL,
+    HOME,
+    VEHICLE,
+    OTHER,
+}
+
+@Serializable
+enum class AssetLiabilityKind {
+    ASSET,
+    LIABILITY,
+}
+
+@Serializable
+enum class InstrumentKind {
+    MUTUAL_FUND_SCHEME,
+    STOCK_EQUITY,
+    ETF,
+    BOND,
+    SGB,
+    GOLD,
+    OTHER,
+}
+
+@Serializable
+enum class ValuationSource {
+    MANUAL,
+    STATEMENT_IMPORT,
+    NAV_ASOF,
+    BROKER_FEED,
+    COST_BASIS_FALLBACK,
+}
+
+@Serializable
+enum class SipScheduleStatus {
+    ACTIVE,
+    PAUSED,
+    COMPLETED,
+    CANCELLED,
+}
+
+@Serializable
+enum class DepositCompounding {
+    SIMPLE,
+    QUARTERLY,
+    MONTHLY,
+    ANNUAL,
+    AT_MATURITY,
+}
+
+@Serializable
+enum class FnoTradeSide {
+    BUY,
+    SELL,
+}
+
+@Serializable
+enum class FnoPositionStatus {
+    OPEN,
+    CLOSED,
 }
 
 @Serializable
@@ -269,6 +396,8 @@ enum class BalanceSnapshotSource {
     SMS_REPORTED,
     MANUAL_ADJUSTMENT,
     OPENING_BALANCE,
+    MANUAL_VALUATION,
+    STATEMENT_IMPORT,
 }
 
 @Serializable
