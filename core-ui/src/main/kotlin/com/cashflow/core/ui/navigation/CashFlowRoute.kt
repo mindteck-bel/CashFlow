@@ -54,6 +54,7 @@ sealed interface CashFlowRoute {
 
     // Tab 5: Settings Hub & Screens 18, 19, 22, 23, 24, 25
     @Serializable data object SettingsHub : CashFlowRoute
+    @Serializable data object FinancialPeriodSettings : CashFlowRoute
     @Serializable data object CategoryManagement : CashFlowRoute
     @Serializable data object MerchantManagement : CashFlowRoute
     @Serializable data object NotificationPreferences : CashFlowRoute

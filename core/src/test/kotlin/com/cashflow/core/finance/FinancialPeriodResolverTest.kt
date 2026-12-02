@@ -77,4 +77,29 @@ class FinancialPeriodResolverTest {
         assertThat(label).contains("28 Jan")
         assertThat(label).contains("29 days")
     }
+
+    @Test
+    fun compactRange_omitsDayCount() {
+        val label = ResolvedFinancialPeriod.formatCompactRange(
+            start = LocalDate.of(2026, 11, 30),
+            end = LocalDate.of(2026, 12, 28),
+        )
+        assertThat(label).isEqualTo("30 Nov – 28 Dec")
+    }
+
+    @Test
+    fun salaryCycle_snapsStartToLastWorkingDay() {
+        // 1 Nov 2026 is Sunday → snap to Friday 30 Oct when Sat/Sun excluded.
+        val resolved = FinancialPeriodResolver.resolve(
+            preferences = FinancialPeriodPreferences(
+                kind = FinancialPeriodKind.SALARY_CYCLE,
+                salaryCycleStartDay = 1,
+                snapToLastWorkingDay = true,
+                excludedWeekdays = setOf(6, 7),
+            ),
+            anchorDate = LocalDate.of(2026, 11, 10),
+            offset = 0,
+        )
+        assertThat(resolved.start).isEqualTo(LocalDate.of(2026, 10, 30))
+    }
 }

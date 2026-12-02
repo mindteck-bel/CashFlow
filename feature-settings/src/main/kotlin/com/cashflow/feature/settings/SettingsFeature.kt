@@ -30,13 +30,11 @@ import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionManager
-import com.cashflow.core.finance.FinancialPeriodKind
 import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.finance.FinancialPeriodResolver
 import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.settings.AppearancePreferences
 import com.cashflow.core.settings.ThemeMode
-import com.cashflow.core.ui.components.CashFlowSegmentedControl
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -58,16 +56,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setDynamicColorEnabled(enabled: Boolean) {
         appPreferencesStore.setDynamicColorEnabled(enabled)
-    }
-
-    fun setFinancialPeriodKind(kind: FinancialPeriodKind) {
-        appPreferencesStore.updateFinancialPeriod { it.copy(kind = kind) }
-    }
-
-    fun setSalaryCycleStartDay(day: Int) {
-        appPreferencesStore.updateFinancialPeriod {
-            it.copy(salaryCycleStartDay = day.coerceIn(1, 28))
-        }
     }
 
     fun lockVaultNow() {
@@ -117,6 +105,9 @@ fun NavGraphBuilder.settingsNavGraph(
             appVersionName = appVersionName,
             appVersionCode = appVersionCode,
         )
+    }
+    composable<CashFlowRoute.FinancialPeriodSettings> {
+        FinancialPeriodSettingsScreen(onBack = onBack)
     }
     composable<CashFlowRoute.NotificationPreferences> {
         NotificationPreferencesScreen(onBack = onBack)
@@ -229,44 +220,19 @@ fun SettingsHomeScreen(
             }
         }
 
-        item(key = "financial_period_card") {
-            CashFlowCard {
-                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
-                    Text(
-                        text = "Financial period",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "Default window for the Home dashboard summary.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    CashFlowSegmentedControl(
-                        options = FinancialPeriodKind.entries,
-                        selected = financialPeriod.kind,
-                        onSelected = viewModel::setFinancialPeriodKind,
-                        label = { FinancialPeriodResolver.kindLabel(it) },
-                    )
-                    if (financialPeriod.kind == FinancialPeriodKind.SALARY_CYCLE) {
-                        Text(
-                            text = "Salary cycle starts on day ${financialPeriod.salaryCycleStartDay}",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
-                        ) {
-                            listOf(1, 5, 15, 25, 28).forEach { day ->
-                                FilterChip(
-                                    selected = financialPeriod.salaryCycleStartDay == day,
-                                    onClick = { viewModel.setSalaryCycleStartDay(day) },
-                                    label = { Text(day.toString()) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+        item(key = "section_preferences") {
+            CashFlowSectionHeader(title = "Preferences")
+        }
+
+        item(key = "financial_period_link") {
+            SettingsRowCard(
+                item = SettingsLink(
+                    title = "Financial Period",
+                    description = "${FinancialPeriodResolver.kindLabel(financialPeriod.kind)} · configure salary cycle, month, or custom range",
+                    route = CashFlowRoute.FinancialPeriodSettings,
+                ),
+                onClick = { onNavigate(CashFlowRoute.FinancialPeriodSettings) },
+            )
         }
 
         item(key = "section_workspace") {
