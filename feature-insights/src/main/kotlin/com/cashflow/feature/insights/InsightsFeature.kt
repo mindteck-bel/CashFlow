@@ -14,6 +14,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -24,6 +27,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import com.cashflow.core.designsystem.components.CashFlowCard
+import com.cashflow.core.designsystem.components.CashFlowPrimaryButton
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.components.CashFlowTonalButton
 import com.cashflow.core.designsystem.theme.CashFlowTheme
@@ -42,6 +46,7 @@ import com.cashflow.core.ui.charts.IncomeVsExpenseBarChart
 import com.cashflow.core.ui.charts.MonthlySpendingTrendChart
 import com.cashflow.core.ui.charts.SavingsTrendChart
 import com.cashflow.core.ui.charts.SubscriptionBreakdownChart
+import com.cashflow.core.ui.charts.formatShortMonthLabel
 import com.cashflow.core.ui.components.CashFlowSegmentedControl
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
@@ -59,6 +64,25 @@ import javax.inject.Inject
 data class InsightsUiState(
     val selectedPeriod: InsightsPeriod = InsightsPeriod.MONTHLY,
     val snapshot: FinancialInsightsSnapshot = FinancialInsightsEngine.compute(emptyList()),
+)
+
+private enum class InsightsChartSelection {
+    INCOME_VS_EXPENSE,
+    CATEGORY,
+    MONTHLY_TREND,
+    SAVINGS,
+    SUBSCRIPTION,
+    MERCHANT,
+}
+
+private data class ChartDetailSelection(
+    val chart: InsightsChartSelection,
+    val index: Int,
+    val title: String,
+    val amountLabel: String,
+    val periodOrCategory: String,
+    val transactionCount: Int?,
+    val filterQuery: String?,
 )
 
 @HiltViewModel
@@ -138,6 +162,13 @@ fun FinancialInsightsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snap = state.snapshot
+    var chartDetail by remember(state.selectedPeriod, snap.startDate, snap.endDate) {
+        mutableStateOf<ChartDetailSelection?>(null)
+    }
+
+    fun selectChart(detail: ChartDetailSelection?) {
+        chartDetail = detail
+    }
 
     FeatureShellScreen(
         title = "Insights",
@@ -147,7 +178,10 @@ fun FinancialInsightsScreen(
             CashFlowSegmentedControl(
                 options = InsightsPeriod.entries,
                 selected = state.selectedPeriod,
-                onSelected = viewModel::selectPeriod,
+                onSelected = {
+                    chartDetail = null
+                    viewModel.selectPeriod(it)
+                },
                 label = { period ->
                     period.name.lowercase().replaceFirstChar { it.uppercaseChar() }
                 },
@@ -260,11 +294,59 @@ fun FinancialInsightsScreen(
             }
         }
 
+        chartDetail?.let { detail ->
+            item(key = "chart_detail_card") {
+                CashFlowCard {
+                    Text("Selection detail", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KpiRow("Label", detail.title)
+                    KpiRow("Amount", detail.amountLabel)
+                    KpiRow("Period / category", detail.periodOrCategory)
+                    detail.transactionCount?.let { count ->
+                        KpiRow("Transactions", count.toString())
+                    }
+                    if (!detail.filterQuery.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        CashFlowPrimaryButton(
+                            text = "View in Transactions",
+                            onClick = {
+                                onNavigate(CashFlowRoute.TransactionList(filterQuery = detail.filterQuery))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
         item(key = "chart_income_vs_expense") {
             CashFlowCard {
                 Text("Income vs expenses", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                IncomeVsExpenseBarChart(points = snap.monthlyTrends)
+                val selectedIdx = chartDetail?.takeIf { it.chart == InsightsChartSelection.INCOME_VS_EXPENSE }?.index
+                IncomeVsExpenseBarChart(
+                    points = snap.monthlyTrends,
+                    selectedIndex = selectedIdx,
+                    onSelect = { idx ->
+                        if (idx == null) {
+                            selectChart(null)
+                        } else {
+                            val visible = snap.monthlyTrends.takeLast(6)
+                            val pt = visible.getOrNull(idx) ?: return@IncomeVsExpenseBarChart
+                            selectChart(
+                                ChartDetailSelection(
+                                    chart = InsightsChartSelection.INCOME_VS_EXPENSE,
+                                    index = idx,
+                                    title = formatShortMonthLabel(pt.yearMonth),
+                                    amountLabel = "In ${pt.income.formatDisplay()} · Out ${pt.expenses.formatDisplay()}",
+                                    periodOrCategory = pt.yearMonth,
+                                    transactionCount = null,
+                                    filterQuery = null,
+                                ),
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -272,7 +354,82 @@ fun FinancialInsightsScreen(
             CashFlowCard {
                 Text("By category", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                CategorySpendingDonutChart(categories = snap.categorySpending)
+                val selectedIdx = chartDetail?.takeIf { it.chart == InsightsChartSelection.CATEGORY }?.index
+                CategorySpendingDonutChart(
+                    categories = snap.categorySpending,
+                    selectedIndex = selectedIdx,
+                    onSelect = { idx ->
+                        if (idx == null) {
+                            selectChart(null)
+                        } else {
+                            val top = snap.categorySpending.filter { it.spent.amountMinor > 0L }.take(6)
+                            val cat = top.getOrNull(idx) ?: return@CategorySpendingDonutChart
+                            selectChart(
+                                ChartDetailSelection(
+                                    chart = InsightsChartSelection.CATEGORY,
+                                    index = idx,
+                                    title = cat.categoryName,
+                                    amountLabel = cat.spent.formatDisplay(),
+                                    periodOrCategory = "${snap.startDate} → ${snap.endDate}",
+                                    transactionCount = cat.transactionCount,
+                                    filterQuery = cat.categoryName,
+                                ),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        if (snap.merchantSpending.isNotEmpty()) {
+            item(key = "merchant_spend") {
+                CashFlowCard {
+                    Text("Top merchants / contacts", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    snap.merchantSpending.take(5).forEachIndexed { idx, merchant ->
+                        val selected = chartDetail?.chart == InsightsChartSelection.MERCHANT && chartDetail?.index == idx
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = merchant.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${merchant.spent.formatDisplay()} (${merchant.transactionCount})",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        CashFlowTonalButton(
+                            text = if (selected) "Selected · open detail" else "Select",
+                            onClick = {
+                                selectChart(
+                                    ChartDetailSelection(
+                                        chart = InsightsChartSelection.MERCHANT,
+                                        index = idx,
+                                        title = merchant.displayName,
+                                        amountLabel = merchant.spent.formatDisplay(),
+                                        periodOrCategory = "${snap.startDate} → ${snap.endDate}",
+                                        transactionCount = merchant.transactionCount,
+                                        filterQuery = merchant.displayName,
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
         }
 
@@ -280,7 +437,30 @@ fun FinancialInsightsScreen(
             CashFlowCard {
                 Text("Monthly spending", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                MonthlySpendingTrendChart(points = snap.monthlyTrends)
+                val selectedIdx = chartDetail?.takeIf { it.chart == InsightsChartSelection.MONTHLY_TREND }?.index
+                MonthlySpendingTrendChart(
+                    points = snap.monthlyTrends,
+                    selectedIndex = selectedIdx,
+                    onSelect = { idx ->
+                        if (idx == null) {
+                            selectChart(null)
+                        } else {
+                            val visible = snap.monthlyTrends.takeLast(6)
+                            val pt = visible.getOrNull(idx) ?: return@MonthlySpendingTrendChart
+                            selectChart(
+                                ChartDetailSelection(
+                                    chart = InsightsChartSelection.MONTHLY_TREND,
+                                    index = idx,
+                                    title = formatShortMonthLabel(pt.yearMonth),
+                                    amountLabel = pt.expenses.formatDisplay(),
+                                    periodOrCategory = pt.yearMonth,
+                                    transactionCount = null,
+                                    filterQuery = null,
+                                ),
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -288,7 +468,30 @@ fun FinancialInsightsScreen(
             CashFlowCard {
                 Text("Net savings", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(8.dp))
-                SavingsTrendChart(points = snap.monthlyTrends)
+                val selectedIdx = chartDetail?.takeIf { it.chart == InsightsChartSelection.SAVINGS }?.index
+                SavingsTrendChart(
+                    points = snap.monthlyTrends,
+                    selectedIndex = selectedIdx,
+                    onSelect = { idx ->
+                        if (idx == null) {
+                            selectChart(null)
+                        } else {
+                            val visible = snap.monthlyTrends.takeLast(6)
+                            val pt = visible.getOrNull(idx) ?: return@SavingsTrendChart
+                            selectChart(
+                                ChartDetailSelection(
+                                    chart = InsightsChartSelection.SAVINGS,
+                                    index = idx,
+                                    title = formatShortMonthLabel(pt.yearMonth),
+                                    amountLabel = pt.savings.formatDisplay(showPositiveSign = true),
+                                    periodOrCategory = pt.yearMonth,
+                                    transactionCount = null,
+                                    filterQuery = null,
+                                ),
+                            )
+                        }
+                    },
+                )
             }
         }
 
@@ -301,7 +504,30 @@ fun FinancialInsightsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    SubscriptionBreakdownChart(items = snap.subscriptionBreakdown)
+                    val selectedIdx = chartDetail?.takeIf { it.chart == InsightsChartSelection.SUBSCRIPTION }?.index
+                    SubscriptionBreakdownChart(
+                        items = snap.subscriptionBreakdown,
+                        selectedIndex = selectedIdx,
+                        onSelect = { idx ->
+                            if (idx == null) {
+                                selectChart(null)
+                            } else {
+                                val top = snap.subscriptionBreakdown.filter { it.monthlyNormalized.amountMinor > 0L }.take(5)
+                                val item = top.getOrNull(idx) ?: return@SubscriptionBreakdownChart
+                                selectChart(
+                                    ChartDetailSelection(
+                                        chart = InsightsChartSelection.SUBSCRIPTION,
+                                        index = idx,
+                                        title = item.name,
+                                        amountLabel = "${item.monthlyNormalized.formatDisplay()}/mo",
+                                        periodOrCategory = "Active subscription",
+                                        transactionCount = null,
+                                        filterQuery = item.name,
+                                    ),
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }

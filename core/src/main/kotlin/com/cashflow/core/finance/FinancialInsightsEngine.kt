@@ -6,6 +6,7 @@ import com.cashflow.core.intelligence.SubscriptionPortfolioSummary
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.FinancialMessageCategory
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
@@ -42,6 +43,9 @@ enum class InsightKind {
     SUBSCRIPTION_SUMMARY,
     UPCOMING_RECURRING,
     PENDING_CLARIFICATIONS,
+    MERCHANT_TOP,
+    SAVINGS_OPPORTUNITY,
+    INCOMPLETE_DATA,
 }
 
 data class DeterministicInsight(
@@ -58,6 +62,15 @@ data class CategorySpendBreakdown(
     val sharePercent: BigDecimal,
     val previousPeriodSpent: Money,
     val changePercent: BigDecimal?,
+    val transactionCount: Int = 0,
+)
+
+data class MerchantSpendBreakdown(
+    val merchantKey: String,
+    val displayName: String,
+    val spent: Money,
+    val sharePercent: BigDecimal,
+    val transactionCount: Int,
 )
 
 data class MonthlyTrendPoint(
@@ -110,6 +123,7 @@ data class FinancialInsightsSnapshot(
     val totalDebits: Money,
     val categorySpending: List<CategorySpendBreakdown>,
     val highestSpendingCategories: List<CategorySpendBreakdown>,
+    val merchantSpending: List<MerchantSpendBreakdown> = emptyList(),
     val monthlyTrends: List<MonthlyTrendPoint>,
     val dailySpendingTrend: List<DailySpendPoint>,
     val weeklySummary: WeeklySpendingSummary,
@@ -131,6 +145,19 @@ data class FinancialInsightsSnapshot(
 object FinancialInsightsEngine {
 
     private val HUNDRED = BigDecimal.valueOf(100)
+
+    /** Expense categories treated as discretionary for savings-opportunity insights. */
+    private val DISCRETIONARY_CATEGORY_IDS = setOf(
+        "cat_food_dining",
+        "cat_shopping",
+        "cat_entertainment",
+        "cat_travel",
+        "cat_subscriptions",
+        "cat_other_expense",
+    )
+
+    /** Minimum categorized expense share before category/merchant conclusions are considered reliable. */
+    private val MIN_CATEGORIZED_SHARE_PERCENT = BigDecimal("40.00")
 
     fun compute(
         transactions: List<FinancialTransaction>,
@@ -178,6 +205,20 @@ object FinancialInsightsEngine {
             .filter { it.amountMinor > 0L }
             .fold(0L) { acc, m -> Math.addExact(acc, m.amountMinor) }
 
+        val categoryTxnCounts = mutableMapOf<String, Int>()
+        for (txn in currentPeriodTxns) {
+            if (txn.currency != currency) continue
+            if (isExcludedFromInsights(txn, accountsById)) continue
+            val catId = txn.categoryId ?: continue
+            if ((currentSummary.categoryExpenseTotals[catId]?.amountMinor ?: 0L) <= 0L) continue
+            if (txn.direction != TransactionDirection.DEBIT &&
+                txn.transactionType != TransactionType.EXPENSE
+            ) {
+                continue
+            }
+            categoryTxnCounts[catId] = (categoryTxnCounts[catId] ?: 0) + 1
+        }
+
         val categoryBreakdown = currentSummary.categoryExpenseTotals
             .filterValues { it.amountMinor > 0L }
             .entries
@@ -193,8 +234,15 @@ object FinancialInsightsEngine {
                     sharePercent = share,
                     previousPeriodSpent = Money(prevMinor, currency),
                     changePercent = change,
+                    transactionCount = categoryTxnCounts[catId] ?: 0,
                 )
             }
+
+        val merchantBreakdown = buildMerchantSpendBreakdown(
+            transactions = currentPeriodTxns,
+            accountsById = accountsById,
+            currency = currency,
+        )
 
         // Monthly trends (6 months for Monthly/Quarterly, 12 months for Yearly)
         val trendMonthCount = if (period == InsightsPeriod.YEARLY) 12 else 6
@@ -309,6 +357,7 @@ object FinancialInsightsEngine {
         val deterministicInsights = buildDeterministicInsights(
             summary = currentSummary,
             categoryBreakdown = categoryBreakdown,
+            merchantBreakdown = merchantBreakdown,
             monthlyTrends = monthlyTrends,
             subPortfolio = subPortfolio,
             upcomingRecurring = upcomingRecurring,
@@ -327,6 +376,7 @@ object FinancialInsightsEngine {
             totalDebits = Money(totalDebitsMinor, currency),
             categorySpending = categoryBreakdown,
             highestSpendingCategories = categoryBreakdown.take(5),
+            merchantSpending = merchantBreakdown,
             monthlyTrends = monthlyTrends,
             dailySpendingTrend = dailyTrend,
             weeklySummary = weeklySummary,
@@ -344,6 +394,7 @@ object FinancialInsightsEngine {
     private fun buildDeterministicInsights(
         summary: FinancialSummary,
         categoryBreakdown: List<CategorySpendBreakdown>,
+        merchantBreakdown: List<MerchantSpendBreakdown>,
         monthlyTrends: List<MonthlyTrendPoint>,
         subPortfolio: SubscriptionPortfolioSummary,
         upcomingRecurring: List<Subscription>,
@@ -352,8 +403,20 @@ object FinancialInsightsEngine {
         currency: CurrencyCode,
     ): List<DeterministicInsight> {
         val list = mutableListOf<DeterministicInsight>()
+        val hasIncompleteData = hasInsufficientCategorizedData(summary, categoryBreakdown)
 
-        // 1. Expenses exceeding income
+        if (hasIncompleteData) {
+            list += DeterministicInsight(
+                kind = InsightKind.INCOMPLETE_DATA,
+                severity = InsightSeverity.INFO,
+                title = "Not enough categorized spending for firm conclusions",
+                detail = "Categorize more expenses to unlock reliable category, merchant, and savings insights. " +
+                    "Uncategorized spend: ${summary.uncategorizedExpenseTotal.formatDisplay()} " +
+                    "(${summary.uncategorizedTransactionCount} txn).",
+            )
+        }
+
+        // 1. Expenses exceeding income (safe even with incomplete categories)
         if (summary.netExpenses.amountMinor > summary.grossIncome.amountMinor && summary.netExpenses.amountMinor > 0L) {
             val deficit = Money(
                 Math.subtractExact(summary.netExpenses.amountMinor, summary.grossIncome.amountMinor),
@@ -367,32 +430,60 @@ object FinancialInsightsEngine {
             )
         }
 
-        // 2. Top spending category
-        categoryBreakdown.firstOrNull()?.let { top ->
-            list += DeterministicInsight(
-                kind = InsightKind.TOP_CATEGORY,
-                severity = InsightSeverity.INFO,
-                title = "${top.categoryName} is your highest spending category",
-                detail = "${top.spent.formatDisplay()} (${top.sharePercent.toPlainString()}% of categorized expenses).",
-            )
-        }
+        if (!hasIncompleteData) {
+            // 2. Top spending category
+            categoryBreakdown.firstOrNull()?.let { top ->
+                list += DeterministicInsight(
+                    kind = InsightKind.TOP_CATEGORY,
+                    severity = InsightSeverity.INFO,
+                    title = "${top.categoryName} is your highest spending category",
+                    detail = "${top.spent.formatDisplay()} (${top.sharePercent.toPlainString()}% of categorized expenses).",
+                )
+            }
 
-        // 3. Notable category spend change (>= 20% change vs previous period)
-        categoryBreakdown
-            .filter { it.previousPeriodSpent.amountMinor > 0L && it.changePercent != null }
-            .maxByOrNull { it.changePercent!!.abs() }
-            ?.let { changed ->
-                val pct = changed.changePercent!!
-                if (pct.abs() >= BigDecimal("20.00")) {
-                    val directionWord = if (pct > BigDecimal.ZERO) "higher" else "lower"
+            // 3. Notable category spend change (>= 20% change vs previous period)
+            categoryBreakdown
+                .filter { it.previousPeriodSpent.amountMinor > 0L && it.changePercent != null }
+                .maxByOrNull { it.changePercent!!.abs() }
+                ?.let { changed ->
+                    val pct = changed.changePercent!!
+                    if (pct.abs() >= BigDecimal("20.00")) {
+                        val directionWord = if (pct > BigDecimal.ZERO) "higher" else "lower"
+                        list += DeterministicInsight(
+                            kind = InsightKind.CATEGORY_CHANGE,
+                            severity = if (pct > BigDecimal.ZERO) InsightSeverity.WARNING else InsightSeverity.POSITIVE,
+                            title = "${changed.categoryName} spending is ${pct.abs().toPlainString()}% $directionWord",
+                            detail = "${changed.spent.formatDisplay()} vs ${changed.previousPeriodSpent.formatDisplay()} in the previous period.",
+                        )
+                    }
+                }
+
+            // 3b. Top merchant / contact spend
+            merchantBreakdown.firstOrNull()?.let { top ->
+                list += DeterministicInsight(
+                    kind = InsightKind.MERCHANT_TOP,
+                    severity = InsightSeverity.INFO,
+                    title = "${top.displayName} is your top merchant / contact",
+                    detail = "${top.spent.formatDisplay()} across ${top.transactionCount} transaction(s) " +
+                        "(${top.sharePercent.toPlainString()}% of merchant-tagged spend).",
+                )
+            }
+
+            // 3c. Savings opportunity from top discretionary category (surfaces savings-rate context)
+            categoryBreakdown
+                .firstOrNull { it.categoryId in DISCRETIONARY_CATEGORY_IDS && it.spent.amountMinor > 0L }
+                ?.let { discretionary ->
+                    val savingsPct = summary.savingsRatePercent.stripTrailingZeros().toPlainString()
                     list += DeterministicInsight(
-                        kind = InsightKind.CATEGORY_CHANGE,
-                        severity = if (pct > BigDecimal.ZERO) InsightSeverity.WARNING else InsightSeverity.POSITIVE,
-                        title = "${changed.categoryName} spending is ${pct.abs().toPlainString()}% $directionWord",
-                        detail = "${changed.spent.formatDisplay()} vs ${changed.previousPeriodSpent.formatDisplay()} in the previous period.",
+                        kind = InsightKind.SAVINGS_OPPORTUNITY,
+                        severity = InsightSeverity.POSITIVE,
+                        title = "Potential savings in ${discretionary.categoryName}",
+                        detail = "Current savings rate is $savingsPct%. Trimming ${discretionary.categoryName} " +
+                            "(${discretionary.spent.formatDisplay()}, ${discretionary.sharePercent.toPlainString()}% of categorized spend) " +
+                            "is the clearest discretionary lever this period.",
                     )
                 }
-            }
+        }
 
         // 4. Unusually high spend compared to prior 3-month average (>= 25% above baseline)
         if (monthlyTrends.size >= 4) {
@@ -453,6 +544,67 @@ object FinancialInsightsEngine {
         return list
     }
 
+    private fun hasInsufficientCategorizedData(
+        summary: FinancialSummary,
+        categoryBreakdown: List<CategorySpendBreakdown>,
+    ): Boolean {
+        if (summary.netExpenses.amountMinor <= 0L && summary.grossIncome.amountMinor <= 0L) {
+            return summary.includedTransactionCount == 0
+        }
+        if (summary.netExpenses.amountMinor <= 0L) return false
+        if (categoryBreakdown.isEmpty()) return true
+        val categorizedMinor = categoryBreakdown.fold(0L) { acc, row ->
+            Math.addExact(acc, row.spent.amountMinor)
+        }
+        val categorizedShare = percentOf(categorizedMinor, summary.netExpenses.amountMinor)
+        return categorizedShare < MIN_CATEGORIZED_SHARE_PERCENT
+    }
+
+    private fun buildMerchantSpendBreakdown(
+        transactions: List<FinancialTransaction>,
+        accountsById: Map<String, Account>,
+        currency: CurrencyCode,
+    ): List<MerchantSpendBreakdown> {
+        data class Acc(var minor: Long = 0L, var count: Int = 0, var displayName: String = "")
+
+        val byKey = linkedMapOf<String, Acc>()
+        for (txn in transactions) {
+            if (txn.currency != currency) continue
+            if (isExcludedFromInsights(txn, accountsById)) continue
+            if (txn.direction != TransactionDirection.DEBIT) continue
+            if (txn.transactionType != TransactionType.EXPENSE &&
+                txn.transactionType != TransactionType.OTHER
+            ) {
+                continue
+            }
+            val label = resolveMerchantLabel(txn) ?: continue
+            val key = label.lowercase()
+            val acc = byKey.getOrPut(key) { Acc(displayName = label) }
+            acc.minor = Math.addExact(acc.minor, txn.amountMinor)
+            acc.count += 1
+        }
+        val totalMinor = byKey.values.fold(0L) { acc, row -> Math.addExact(acc, row.minor) }
+        return byKey.entries
+            .sortedByDescending { it.value.minor }
+            .map { (key, acc) ->
+                MerchantSpendBreakdown(
+                    merchantKey = key,
+                    displayName = acc.displayName,
+                    spent = Money(acc.minor, currency),
+                    sharePercent = percentOf(acc.minor, totalMinor),
+                    transactionCount = acc.count,
+                )
+            }
+    }
+
+    private fun resolveMerchantLabel(txn: FinancialTransaction): String? {
+        val raw = txn.matchedContactName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: txn.counterpartyName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: txn.rawMerchantText?.trim()?.takeIf { it.isNotEmpty() }
+            ?: txn.merchantId?.trim()?.takeIf { it.isNotEmpty() }
+        return raw
+    }
+
     private fun resolvePeriodWindows(
         period: InsightsPeriod,
         anchor: LocalDate,
@@ -481,12 +633,28 @@ object FinancialInsightsEngine {
 
     private fun isExcludedMovement(txn: FinancialTransaction, accountsById: Map<String, Account>): Boolean {
         if (txn.isExcludedFromTotals) return true
+        if (txn.verificationStatus == VerificationStatus.IGNORED) return true
         if (txn.transactionType == TransactionType.INTERNAL_TRANSFER) return true
         if (txn.transactionType == TransactionType.LOAN_DISBURSEMENT) return true
         if (txn.transactionType == TransactionType.EMPLOYER_BENEFIT) return true
+        if (isBillReminderOrNonTransactional(txn)) return true
         if (FinancialSummaryCalculator.isCreditCardPaymentExcluded(txn, accountsById)) return true
         if (FinancialSummaryCalculator.isLoanLedgerCreditLeg(txn, accountsById)) return true
         return false
+    }
+
+    /** Insights-level exclusions mirror totals exclusions plus ignored / bill-reminder noise. */
+    private fun isExcludedFromInsights(txn: FinancialTransaction, accountsById: Map<String, Account>): Boolean =
+        isExcludedMovement(txn, accountsById)
+
+    private fun isBillReminderOrNonTransactional(txn: FinancialTransaction): Boolean {
+        val category = txn.messageCategory ?: return false
+        return category == FinancialMessageCategory.BILL_REMINDER ||
+            category == FinancialMessageCategory.OTP_AUTH ||
+            category == FinancialMessageCategory.PROMOTIONAL_MARKETING ||
+            category == FinancialMessageCategory.LOAN_ADVERTISEMENT ||
+            category == FinancialMessageCategory.MANDATE_OR_INFO_NOTICE ||
+            category == FinancialMessageCategory.NON_FINANCIAL_INFO
     }
 
     private fun percentOf(partMinor: Long, totalMinor: Long): BigDecimal {

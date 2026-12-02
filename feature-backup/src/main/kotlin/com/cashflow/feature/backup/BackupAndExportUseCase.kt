@@ -2,6 +2,9 @@ package com.cashflow.feature.backup
 
 import com.cashflow.core.backup.BackupSnapshotStore
 import com.cashflow.core.backup.CsvTransactionExporter
+import com.cashflow.core.backup.FinancialExportFilter
+import com.cashflow.core.backup.FinancialExportReportBuilder
+import com.cashflow.core.backup.FinancialWorkbookExporter
 import com.cashflow.core.backup.MonthlyFinancialReportGenerator
 import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
@@ -43,6 +46,30 @@ data class ExportedTextArtifact(
     val fileSha256Hex: String,
     val recordCount: Int,
 )
+
+data class ExportedBinaryArtifact(
+    val bytes: ByteArray,
+    val fileSha256Hex: String,
+    val recordCount: Int,
+    val mimeType: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ExportedBinaryArtifact) return false
+        return fileSha256Hex == other.fileSha256Hex &&
+            recordCount == other.recordCount &&
+            mimeType == other.mimeType &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = fileSha256Hex.hashCode()
+        result = 31 * result + recordCount
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+}
 
 @Singleton
 class BackupAndExportUseCase @Inject constructor(
@@ -281,6 +308,98 @@ class BackupAndExportUseCase @Inject constructor(
                 content = report,
                 fileSha256Hex = sha256,
                 recordCount = snapshot.transactions.size,
+            ),
+        )
+    }
+
+    suspend fun exportFinancialReportPdf(
+        filter: FinancialExportFilter = FinancialExportFilter(),
+        currency: CurrencyCode = CurrencyCode.INR,
+        fileDisplayName: String = "cashflow_report_${LocalDate.now()}.pdf",
+    ): AppResult<ExportedBinaryArtifact> {
+        requireFreshReauth("Confirm your identity before exporting a PDF financial report.")?.let { return it }
+
+        val snapshot = snapshotStore.captureSnapshot(includeSmsHistory = false)
+        val report = FinancialExportReportBuilder.build(
+            transactions = snapshot.transactions,
+            accounts = snapshot.accounts,
+            categories = snapshot.categories,
+            filter = filter,
+            currency = currency,
+        )
+        val bytes = FinancialReportPdfExporter.export(report)
+        val sha256 = EncryptedBackupEngine.sha256Hex(bytes)
+
+        backupMetadataRepository.insert(
+            BackupMetadataRecord(
+                id = "pdf_${UUID.randomUUID()}",
+                operationType = BackupOperationType.PDF_EXPORT,
+                formatVersion = 1,
+                fileDisplayName = fileDisplayName,
+                fileSha256 = sha256,
+                includesSmsHistory = false,
+                recordCountSummaryJson = """{"transactions":${report.transactions.size},"included":${report.summary.includedTransactionCount}}""",
+                verificationStatus = BackupVerificationStatus.VERIFIED,
+                createdAtEpochMs = clock.nowEpochMs(),
+            ),
+        )
+        securityEventLogger.log(
+            eventType = SecurityEventType.PDF_EXPORTED,
+            severity = SecurityEventSeverity.INFO,
+            detailCode = "TXN_COUNT_${report.transactions.size}",
+        )
+        return AppResult.Success(
+            ExportedBinaryArtifact(
+                bytes = bytes,
+                fileSha256Hex = sha256,
+                recordCount = report.transactions.size,
+                mimeType = "application/pdf",
+            ),
+        )
+    }
+
+    suspend fun exportFinancialWorkbookXlsx(
+        filter: FinancialExportFilter = FinancialExportFilter(),
+        currency: CurrencyCode = CurrencyCode.INR,
+        fileDisplayName: String = "cashflow_export_${LocalDate.now()}.xlsx",
+    ): AppResult<ExportedBinaryArtifact> {
+        requireFreshReauth("Confirm your identity before exporting an Excel workbook.")?.let { return it }
+
+        val snapshot = snapshotStore.captureSnapshot(includeSmsHistory = false)
+        val report = FinancialExportReportBuilder.build(
+            transactions = snapshot.transactions,
+            accounts = snapshot.accounts,
+            categories = snapshot.categories,
+            filter = filter,
+            currency = currency,
+        )
+        val bytes = FinancialWorkbookExporter.exportXlsx(report)
+        val sha256 = EncryptedBackupEngine.sha256Hex(bytes)
+
+        backupMetadataRepository.insert(
+            BackupMetadataRecord(
+                id = "xls_${UUID.randomUUID()}",
+                operationType = BackupOperationType.XLSX_EXPORT,
+                formatVersion = 1,
+                fileDisplayName = fileDisplayName,
+                fileSha256 = sha256,
+                includesSmsHistory = false,
+                recordCountSummaryJson = """{"transactions":${report.transactions.size},"included":${report.summary.includedTransactionCount}}""",
+                verificationStatus = BackupVerificationStatus.VERIFIED,
+                createdAtEpochMs = clock.nowEpochMs(),
+            ),
+        )
+        securityEventLogger.log(
+            eventType = SecurityEventType.XLSX_EXPORTED,
+            severity = SecurityEventSeverity.INFO,
+            detailCode = "TXN_COUNT_${report.transactions.size}",
+        )
+        return AppResult.Success(
+            ExportedBinaryArtifact(
+                bytes = bytes,
+                fileSha256Hex = sha256,
+                recordCount = report.transactions.size,
+                mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ),
         )
     }

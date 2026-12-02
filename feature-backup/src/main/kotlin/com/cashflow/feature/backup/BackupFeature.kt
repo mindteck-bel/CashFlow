@@ -342,6 +342,90 @@ class BackupViewModel @Inject constructor(
         }
     }
 
+    fun exportPdfToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            localState.value = localState.value.copy(isBusy = true)
+            val res = withContext(Dispatchers.IO) {
+                useCase.exportFinancialReportPdf(
+                    fileDisplayName = uri.lastPathSegment ?: "cashflow_report_${LocalDate.now()}.pdf",
+                )
+            }
+            when (res) {
+                is AppResult.Success -> {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(res.value.bytes)
+                                out.flush()
+                            } ?: error("Unable to open chosen PDF file.")
+                        }
+                    }.onSuccess {
+                        localState.value = localState.value.copy(
+                            isBusy = false,
+                            isErrorStatus = false,
+                            statusMessage = "Exported PDF report (${res.value.recordCount} transactions).",
+                        )
+                    }.onFailure { err ->
+                        localState.value = localState.value.copy(
+                            isBusy = false,
+                            isErrorStatus = true,
+                            statusMessage = "Failed to write PDF: ${err.message}",
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.value = localState.value.copy(
+                        isBusy = false,
+                        isErrorStatus = true,
+                        statusMessage = res.error.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportXlsxToUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            localState.value = localState.value.copy(isBusy = true)
+            val res = withContext(Dispatchers.IO) {
+                useCase.exportFinancialWorkbookXlsx(
+                    fileDisplayName = uri.lastPathSegment ?: "cashflow_export_${LocalDate.now()}.xlsx",
+                )
+            }
+            when (res) {
+                is AppResult.Success -> {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(res.value.bytes)
+                                out.flush()
+                            } ?: error("Unable to open chosen Excel file.")
+                        }
+                    }.onSuccess {
+                        localState.value = localState.value.copy(
+                            isBusy = false,
+                            isErrorStatus = false,
+                            statusMessage = "Exported Excel workbook (${res.value.recordCount} transactions).",
+                        )
+                    }.onFailure { err ->
+                        localState.value = localState.value.copy(
+                            isBusy = false,
+                            isErrorStatus = true,
+                            statusMessage = "Failed to write Excel file: ${err.message}",
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    localState.value = localState.value.copy(
+                        isBusy = false,
+                        isErrorStatus = true,
+                        statusMessage = res.error.message,
+                    )
+                }
+            }
+        }
+    }
+
     fun wipeAllData(confirmationPhrase: String) {
         viewModelScope.launch {
             localState.value = localState.value.copy(isBusy = true)
@@ -425,6 +509,20 @@ fun BackupAndRestoreScreen(
         contract = ActivityResultContracts.CreateDocument("text/markdown"),
     ) { uri ->
         if (uri != null) viewModel.exportMonthlyReportToUri(context, uri)
+    }
+
+    val createPdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf"),
+    ) { uri ->
+        if (uri != null) viewModel.exportPdfToUri(context, uri)
+    }
+
+    val createXlsxLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+    ) { uri ->
+        if (uri != null) viewModel.exportXlsxToUri(context, uri)
     }
 
     FeatureShellScreen(
@@ -597,6 +695,12 @@ fun BackupAndRestoreScreen(
         item(key = "local_exports_card") {
             CashFlowCard {
                 Text("Local Exports (Unencrypted User-Chosen Files)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Totals match in-app FinancialSummaryCalculator. Fresh re-auth is required.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CashFlowTonalButton(
                         text = "Export CSV",
@@ -608,6 +712,21 @@ fun BackupAndRestoreScreen(
                         text = "Monthly Report",
                         enabled = !state.isBusy,
                         onClick = { createReportLauncher.launch("cashflow_report_${YearMonth.now()}.md") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CashFlowTonalButton(
+                        text = "Export PDF",
+                        enabled = !state.isBusy,
+                        onClick = { createPdfLauncher.launch("cashflow_report_${LocalDate.now()}.pdf") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    CashFlowTonalButton(
+                        text = "Export Excel",
+                        enabled = !state.isBusy,
+                        onClick = { createXlsxLauncher.launch("cashflow_export_${LocalDate.now()}.xlsx") },
                         modifier = Modifier.weight(1f),
                     )
                 }

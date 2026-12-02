@@ -225,4 +225,82 @@ class FinancialInsightsEngineTest {
         assertThat(snapshot.portfolio.totalAvailableCreditLimit.amountMinor).isEqualTo(9_500_000L) // ₹95k separate!
         assertThat(snapshot.pendingAccountConfirmationsCount).isEqualTo(1)
     }
+
+    @Test
+    fun merchantBreakdown_groupsByContactThenCounterpartyThenRawMerchantAndExcludesTransfersBenefits() {
+        val bank = Account("acc_bank", "HDFC", AccountType.SAVINGS, currency = CurrencyCode.INR, createdAtEpochMs = now, updatedAtEpochMs = now)
+        val categories = listOf(cat("cat_food_dining", "Food & Dining"), cat("cat_shopping", "Shopping"))
+        val txns = listOf(
+            txn("a", "2026-12-01", 500_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining")
+                .copy(matchedContactName = "Ravi Kumar", rawMerchantText = "RAVI UPI"),
+            txn("b", "2026-12-02", 300_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining")
+                .copy(matchedContactName = "Ravi Kumar"),
+            txn("c", "2026-12-03", 200_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_shopping")
+                .copy(counterpartyName = "Amazon", rawMerchantText = "AMZN"),
+            txn("d", "2026-12-04", 150_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_shopping")
+                .copy(rawMerchantText = "Swiggy"),
+            // Exclusions must not appear in merchant insights
+            txn("x1", "2026-12-05", 9_000_000L, TransactionType.INTERNAL_TRANSFER, TransactionDirection.DEBIT, excluded = true)
+                .copy(rawMerchantText = "Self Transfer"),
+            txn("x2", "2026-12-05", 1_000_000L, TransactionType.EMPLOYER_BENEFIT, TransactionDirection.CREDIT, categoryId = null)
+                .copy(rawMerchantText = "Sodexo"),
+            txn("x3", "2026-12-05", 250_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_shopping")
+                .copy(
+                    verificationStatus = VerificationStatus.IGNORED,
+                    rawMerchantText = "Ignored Mart",
+                ),
+            txn("x4", "2026-12-05", 175_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_shopping")
+                .copy(
+                    messageCategory = com.cashflow.core.model.FinancialMessageCategory.BILL_REMINDER,
+                    rawMerchantText = "Electric Bill Reminder",
+                ),
+        )
+
+        val snapshot = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(bank),
+            categories = categories,
+            period = InsightsPeriod.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+
+        assertThat(snapshot.merchantSpending).isNotEmpty()
+        assertThat(snapshot.merchantSpending.first().displayName).isEqualTo("Ravi Kumar")
+        assertThat(snapshot.merchantSpending.first().spent.amountMinor).isEqualTo(800_000L)
+        assertThat(snapshot.merchantSpending.first().transactionCount).isEqualTo(2)
+        assertThat(snapshot.merchantSpending.map { it.displayName }).doesNotContain("Self Transfer")
+        assertThat(snapshot.merchantSpending.map { it.displayName }).doesNotContain("Sodexo")
+        assertThat(snapshot.merchantSpending.map { it.displayName }).doesNotContain("Ignored Mart")
+        assertThat(snapshot.merchantSpending.map { it.displayName }).doesNotContain("Electric Bill Reminder")
+        assertThat(snapshot.insights.map { it.kind }).containsAtLeast(
+            InsightKind.MERCHANT_TOP,
+            InsightKind.SAVINGS_OPPORTUNITY,
+        )
+    }
+
+    @Test
+    fun incompleteCategorizedData_emitsIncompleteInsightInsteadOfFakeCategoryConclusions() {
+        val bank = Account("acc_bank", "HDFC", AccountType.SAVINGS, currency = CurrencyCode.INR, createdAtEpochMs = now, updatedAtEpochMs = now)
+        val txns = listOf(
+            txn("inc", "2026-12-01", 5_000_000L, TransactionType.INCOME, TransactionDirection.CREDIT, categoryId = "cat_income_salary"),
+            // Mostly uncategorized expenses -> incomplete category conclusions
+            txn("u1", "2026-12-02", 2_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = null),
+            txn("u2", "2026-12-03", 1_500_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = null),
+            txn("c1", "2026-12-04", 100_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, categoryId = "cat_food_dining"),
+        )
+
+        val snapshot = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(bank),
+            categories = listOf(cat("cat_food_dining", "Food & Dining")),
+            period = InsightsPeriod.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 7),
+        )
+
+        val kinds = snapshot.insights.map { it.kind }
+        assertThat(kinds).contains(InsightKind.INCOMPLETE_DATA)
+        assertThat(kinds).doesNotContain(InsightKind.TOP_CATEGORY)
+        assertThat(kinds).doesNotContain(InsightKind.SAVINGS_OPPORTUNITY)
+        assertThat(kinds).doesNotContain(InsightKind.MERCHANT_TOP)
+    }
 }

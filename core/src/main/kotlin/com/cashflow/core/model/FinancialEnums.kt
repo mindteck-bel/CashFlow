@@ -276,6 +276,8 @@ enum class BackupOperationType {
     ENCRYPTED_BACKUP_RESTORE,
     CSV_EXPORT,
     MONTHLY_REPORT_EXPORT,
+    PDF_EXPORT,
+    XLSX_EXPORT,
 }
 
 @Serializable
