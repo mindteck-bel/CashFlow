@@ -8,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.cashflow.core.security"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26

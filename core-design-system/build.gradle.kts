@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.cashflow.core.designsystem"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 26
@@ -27,7 +27,9 @@ android {
 }
 
 dependencies {
-    implementation(platform(libs.androidx.compose.bom))
+    // Export the Compose BOM so api() consumers inherit version constraints
+    // (material-icons-extended is not versioned in the catalog).
+    api(platform(libs.androidx.compose.bom))
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.ui.graphics)
     api(libs.androidx.compose.ui.tooling.preview)

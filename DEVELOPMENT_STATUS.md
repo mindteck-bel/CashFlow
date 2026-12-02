@@ -1,12 +1,14 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 0 honesty)  
+**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 1 dependencies)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
 
-CashFlow Compose UI is **Material 3** (`compose-bom` + explicit `material3`) with graphite/teal brand tokens, semantic financial colors, and custom `CashFlowMotion` / wrapper chrome. Prior docs that said “Material 3 Expressive” referred to **aspirational naming / lookalikes**, not library `MaterialExpressiveTheme`, `MotionScheme`, or official Expressive components. Full Expressive adoption is tracked in the **M3 Expressive** rows below and is only claimed after those APIs are actually wired.
+CashFlow Compose UI is on **Material 3 `1.5.0`** (Compose BOM `2026.08.00` / Compose UI `1.12`) with graphite/teal brand tokens and semantic financial colors. Stable library Expressive APIs (`MaterialExpressiveTheme`, `MotionScheme`, `LoadingIndicator`, etc.) are **on the classpath** after Phase 1. Theme wiring and lookalike replacement are tracked in later **M3 Expressive** rows — do not claim full Expressive adoption until those land.
+
+**Toolchain note (Phase 1):** material3 `1.5.0` requires `compileSdk 37` and AGP `9.1+`. CashFlow now uses AGP `9.1.1`, Gradle `9.3.1`, Kotlin/KSP `2.2.21`, Hilt `2.57.2`, with temporary `android.builtInKotlin=false` + `android.newDsl=false` so existing module scripts keep working. `targetSdk` remains `35`. Robolectric unit tests pin `sdk=35` via `robolectric.properties`.
 
 ---
 
@@ -57,7 +59,7 @@ CashFlow Compose UI is **Material 3** (`compose-bom` + explicit `material3`) wit
 | **Hotfix RC8** | Meal/prepaid SMS parser priority fix, Insights fixture API sync, `v1.0.0-rc8` release | Completed & Tested | `dev` | `:core:test` 95/95; Insights unit-test compile fixed (`Budget.name`/`limitAmountMinor`, `CREDIT_CARD_PAYMENT`) |
 | **Account & Investment Management** | Schema v5 account groups, holdings, SIP schedules, F&O, valuation provenance, custom types, portfolio overview | Completed & Tested | `dev` | 232/232 tests across 60 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test`); `v1.0.0-rc9` |
 | **M3 Expressive Phase 0** | Correct false “Expressive” naming in README/theme/comments; document M3 + brand motion vs library Expressive | Completed & Tested | `dev` | Docs/comments only; suite green (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
-| **M3 Expressive Phase 1** | Dependency bump to material3 line that exposes Expressive APIs (prefer stable 1.5.0+) | Pending | `dev` | — |
+| **M3 Expressive Phase 1** | material3 `1.5.0` + BOM `2026.08.00`; AGP 9.1.1 / Gradle 9.3.1 / Kotlin 2.2.21 / compileSdk 37 | Completed & Tested | `dev` | Suite green; Expressive APIs on classpath, theme not swapped yet |
 | **M3 Expressive Phase 2** | `MaterialExpressiveTheme` + `MotionScheme` inside `CashFlowTheme` (keep brand tokens) | Pending | `dev` | — |
 | **M3 Expressive Phase 3** | Replace lookalike loaders/buttons where library APIs fit; keep product-specific widgets | Pending | `dev` | — |
 | **M3 Expressive Phase 4** | Navigation / sheets / selection refinement (calm financial UI) | Pending | `dev` | — |
