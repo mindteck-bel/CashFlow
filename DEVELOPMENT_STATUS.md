@@ -50,7 +50,7 @@
 | **Stabilization B** | Accounts Grouping, Compact Filters, Login Branding, Screen Capture Toggle, Obligations UI | Completed & Tested | `naveen/stabilization-rc6-427e` (`c152386`) | Grouped Accounts; selection components; Welcome Back branding; opt-in screen capture (default off) |
 | **Stabilization C** | Interactive Insights, Merchant/Contact Spend, Local PDF & Excel Export | Completed & Tested | `naveen/stabilization-rc6-427e` (`417adc6`) | Selectable charts; PDF (`PdfDocument`) + OOXML XLSX; re-auth gated SAF exports |
 | **Stabilization RC6** | Full verification + `v1.0.0-rc6` release packaging | Completed & Tested | `naveen/stabilization-rc6-427e` | 228/228 tests passing across 59 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
-| **Hotfix RC7** | Meal/prepaid SMS parser priority fix + `v1.0.0-rc7` release | Completed & Tested | `dev` | `:core:test` 95/95 (0 failures); `CreditCardParserRule` no longer overrides prepaid/meal loads as `CREDIT_CARD` |
+| **Hotfix RC8** | Meal/prepaid SMS parser priority fix, Insights fixture API sync, `v1.0.0-rc8` release | Completed & Tested | `dev` | `:core:test` 95/95; Insights unit-test compile fixed (`Budget.name`/`limitAmountMinor`, `CREDIT_CARD_PAYMENT`) |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).

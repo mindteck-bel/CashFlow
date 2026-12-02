@@ -272,9 +272,10 @@ class InsightsFeatureTest {
         budgetGoalRepo.upsertBudget(
             Budget(
                 id = "b_shop",
+                name = "Shopping",
                 categoryId = DatabaseSeeder.CAT_SHOPPING,
-                limitMinor = 1_000_000L, // ₹10,000
                 periodType = BudgetPeriodType.MONTHLY,
+                limitAmountMinor = 1_000_000L, // ₹10,000
                 createdAtEpochMs = epoch,
                 updatedAtEpochMs = epoch,
             ),
@@ -283,7 +284,7 @@ class InsightsFeatureTest {
             FinancialObligation(
                 id = "obl_1",
                 title = "Card Bill",
-                kind = FinancialObligationKind.CREDIT_CARD_BILL,
+                kind = FinancialObligationKind.CREDIT_CARD_PAYMENT,
                 status = FinancialObligationStatus.UPCOMING,
                 amountMinor = 250_000L,
                 dueDateLocal = today.plusDays(3).toString(),
