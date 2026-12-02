@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-01  
+**Last Updated:** 2026-12-02  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ---
@@ -46,6 +46,17 @@
 | **Overhaul Phase 5** | Optional Local Contact Matching, Counterparty Display & UPI Narration / User Notes | Completed & Tested | `dev` (`1a48fba`) | 220/220 tests passing across 58 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Overhaul Phase 6** | Dashboard & Insights Portfolio Net Worth, Liabilities, Pending Confirmations & Counterparty UX | Completed & Tested | `dev` (`f32a1be`) | 223/223 tests passing across 58 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test`) |
 | **Overhaul Phase 7** | Selective Atomic SMS-Imported Data Purge & End-to-End Release Verification | Completed & Tested | `dev` | 225/225 tests passing across 59 suites; 0 Kotlin warnings (`:app:processReleaseMainManifest`, `assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+| **Stabilization A** | Meal/Benefit Cards, Financial Obligations Schema v4, SMS Purge Preview Counts, Date Picker Limits | Completed & Tested | `naveen/stabilization-rc6-427e` (`aead7ab`) | Schema v4 + `MIGRATION_3_4`; `MEAL_BENEFIT` / `EMPLOYER_BENEFIT`; purge preview before delete |
+| **Stabilization B** | Accounts Grouping, Compact Filters, Login Branding, Screen Capture Toggle, Obligations UI | Completed & Tested | `naveen/stabilization-rc6-427e` (`c152386`) | Grouped Accounts; selection components; Welcome Back branding; opt-in screen capture (default off) |
+| **Stabilization C** | Interactive Insights, Merchant/Contact Spend, Local PDF & Excel Export | Completed & Tested | `naveen/stabilization-rc6-427e` (`417adc6`) | Selectable charts; PDF (`PdfDocument`) + OOXML XLSX; re-auth gated SAF exports |
+| **Stabilization RC6** | Full verification + `v1.0.0-rc6` release packaging | Completed & Tested | `naveen/stabilization-rc6-427e` | 228/228 tests passing across 59 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
+
+### Stabilization known limitations (honest)
+- Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
+- Financial obligations UI lives under Subscriptions (no separate full-screen hub yet).
+- PDF/Excel filter APIs support date/account/category; Backup UI still uses simplified export entry points.
+- Login branding uses Lock icon + text (feature module cannot reference `:app` mipmap directly).
+- Meal/benefit allowance vs salary is ledger-correct via `EMPLOYER_BENEFIT`; automatic Sodexo/Pluxee SMS brand detection remains best-effort via existing classifier/institution keys.
 
 ---
 
