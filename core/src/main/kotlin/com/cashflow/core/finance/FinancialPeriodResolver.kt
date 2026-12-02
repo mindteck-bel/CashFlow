@@ -1,5 +1,6 @@
 package com.cashflow.core.finance
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -16,18 +17,41 @@ enum class FinancialPeriodKind {
     CUSTOM_RANGE,
 }
 
+/**
+ * Local-only financial period configuration for the Home dashboard.
+ *
+ * [excludedWeekdays] uses ISO day-of-week values (1 = Monday … 7 = Sunday).
+ * [holidayIsos] are optional `yyyy-MM-dd` holiday dates treated as non-working
+ * when [snapToLastWorkingDay] is enabled.
+ */
 data class FinancialPeriodPreferences(
     val kind: FinancialPeriodKind = FinancialPeriodKind.SALARY_CYCLE,
-    /** 1–28 inclusive; day-of-month the salary cycle starts. Days 29–31 clamp per month. */
+    /** 1–28 inclusive; day-of-month the salary cycle starts. Days clamp per month length. */
     val salaryCycleStartDay: Int = 1,
     /** Inclusive ISO start for [FinancialPeriodKind.CUSTOM_RANGE]. */
     val customStartIso: String? = null,
     /** Inclusive ISO end for [FinancialPeriodKind.CUSTOM_RANGE]. */
     val customEndIso: String? = null,
+    /**
+     * When true, salary-cycle boundary dates that land on an excluded weekday or
+     * holiday snap to the previous working day.
+     */
+    val snapToLastWorkingDay: Boolean = false,
+    /** ISO day-of-week integers treated as non-working (1=Mon … 7=Sun). */
+    val excludedWeekdays: Set<Int> = emptySet(),
+    /** Optional holiday dates (`yyyy-MM-dd`). */
+    val holidayIsos: List<String> = emptyList(),
 ) {
     init {
         require(salaryCycleStartDay in 1..28) { "salaryCycleStartDay must be in 1..28" }
+        require(excludedWeekdays.all { it in 1..7 }) { "excludedWeekdays must be ISO 1..7" }
     }
+
+    val excludedDayOfWeek: Set<DayOfWeek>
+        get() = excludedWeekdays.mapNotNull { runCatching { DayOfWeek.of(it) }.getOrNull() }.toSet()
+
+    val holidayDates: Set<LocalDate>
+        get() = holidayIsos.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.toSet()
 }
 
 data class ResolvedFinancialPeriod(
@@ -39,27 +63,30 @@ data class ResolvedFinancialPeriod(
     val dayCount: Int,
     val offset: Int,
 ) {
+    /** Compact range for tight toolbars: `30 Nov – 28 Dec`. */
+    val compactRangeLabel: String
+        get() = formatCompactRange(start, end)
+
+    /** Longer label including day count. Prefer [compactRangeLabel] on Home. */
     val rangeLabel: String
         get() = formatRangeLabel(start, end, dayCount)
 
     companion object {
         private val SHORT_DAY: DateTimeFormatter =
             DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+        private val SHORT_DAY_YEAR: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+        fun formatCompactRange(start: LocalDate, end: LocalDate): String {
+            val sameYear = start.year == end.year
+            val startLabel = start.format(if (sameYear) SHORT_DAY else SHORT_DAY_YEAR)
+            val endLabel = end.format(if (sameYear) SHORT_DAY else SHORT_DAY_YEAR)
+            return "$startLabel – $endLabel"
+        }
 
         fun formatRangeLabel(start: LocalDate, end: LocalDate, dayCount: Int): String {
-            val sameYear = start.year == end.year
-            val startLabel = if (sameYear) {
-                start.format(SHORT_DAY)
-            } else {
-                start.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
-            }
-            val endLabel = if (sameYear) {
-                end.format(SHORT_DAY)
-            } else {
-                end.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
-            }
             val daysLabel = if (dayCount == 1) "1 day" else "$dayCount days"
-            return "$startLabel – $endLabel, $daysLabel"
+            return "${formatCompactRange(start, end)} · $daysLabel"
         }
     }
 }
@@ -77,10 +104,8 @@ object FinancialPeriodResolver {
     ): ResolvedFinancialPeriod {
         return when (preferences.kind) {
             FinancialPeriodKind.CALENDAR_MONTH -> resolveCalendarMonth(anchorDate, offset)
-            FinancialPeriodKind.SALARY_CYCLE ->
-                resolveSalaryCycle(anchorDate, offset, preferences.salaryCycleStartDay)
-            FinancialPeriodKind.CUSTOM_RANGE ->
-                resolveCustom(preferences, anchorDate, offset)
+            FinancialPeriodKind.SALARY_CYCLE -> resolveSalaryCycle(preferences, anchorDate, offset)
+            FinancialPeriodKind.CUSTOM_RANGE -> resolveCustom(preferences, anchorDate, offset)
         }
     }
 
@@ -88,6 +113,33 @@ object FinancialPeriodResolver {
         FinancialPeriodKind.SALARY_CYCLE -> "Salary cycle"
         FinancialPeriodKind.CALENDAR_MONTH -> "Calendar month"
         FinancialPeriodKind.CUSTOM_RANGE -> "Custom range"
+    }
+
+    fun shortKindLabel(kind: FinancialPeriodKind): String = when (kind) {
+        FinancialPeriodKind.SALARY_CYCLE -> "Salary"
+        FinancialPeriodKind.CALENDAR_MONTH -> "Month"
+        FinancialPeriodKind.CUSTOM_RANGE -> "Custom"
+    }
+
+    /**
+     * Snaps [date] to the previous working day when it falls on an excluded weekday
+     * or holiday. If [snap] is false, returns [date] unchanged.
+     */
+    fun adjustToLastWorkingDay(
+        date: LocalDate,
+        snap: Boolean,
+        excluded: Set<DayOfWeek>,
+        holidays: Set<LocalDate>,
+    ): LocalDate {
+        if (!snap) return date
+        if (excluded.isEmpty() && holidays.isEmpty()) return date
+        var cursor = date
+        var guard = 0
+        while (guard < 14 && (cursor.dayOfWeek in excluded || cursor in holidays)) {
+            cursor = cursor.minusDays(1)
+            guard++
+        }
+        return cursor
     }
 
     private fun resolveCalendarMonth(anchor: LocalDate, offset: Int): ResolvedFinancialPeriod {
@@ -107,19 +159,32 @@ object FinancialPeriodResolver {
     }
 
     private fun resolveSalaryCycle(
+        preferences: FinancialPeriodPreferences,
         anchor: LocalDate,
         offset: Int,
-        cycleStartDay: Int,
     ): ResolvedFinancialPeriod {
-        val start = shiftSalaryCycle(
-            salaryCycleStartContaining(anchor, cycleStartDay),
+        val cycleDay = preferences.salaryCycleStartDay
+        val excluded = preferences.excludedDayOfWeek
+        val holidays = preferences.holidayDates
+        val snap = preferences.snapToLastWorkingDay
+
+        val rawStart = shiftSalaryCycle(
+            salaryCycleStartContaining(anchor, cycleDay),
             offset,
-            cycleStartDay,
+            cycleDay,
         )
-        val nextStart = shiftSalaryCycle(start, 1, cycleStartDay)
-        val end = nextStart.minusDays(1)
-        val prevStart = shiftSalaryCycle(start, -1, cycleStartDay)
-        val prevEnd = start.minusDays(1)
+        val start = adjustToLastWorkingDay(rawStart, snap, excluded, holidays)
+        val rawNextStart = shiftSalaryCycle(rawStart, 1, cycleDay)
+        val nextStart = adjustToLastWorkingDay(rawNextStart, snap, excluded, holidays)
+        // Period ends the day before the next cycle start (after working-day snap).
+        val end = nextStart.minusDays(1).let { candidate ->
+            if (candidate.isBefore(start)) start else candidate
+        }
+        val rawPrevStart = shiftSalaryCycle(rawStart, -1, cycleDay)
+        val prevStart = adjustToLastWorkingDay(rawPrevStart, snap, excluded, holidays)
+        val prevEnd = start.minusDays(1).let { candidate ->
+            if (candidate.isBefore(prevStart)) prevStart else candidate
+        }
         return ResolvedFinancialPeriod(
             kind = FinancialPeriodKind.SALARY_CYCLE,
             start = start,
@@ -161,7 +226,7 @@ object FinancialPeriodResolver {
         )
     }
 
-    /** First day of the salary cycle that contains [anchor]. */
+    /** First day of the salary cycle that contains [anchor] (before working-day snap). */
     fun salaryCycleStartContaining(anchor: LocalDate, cycleStartDay: Int): LocalDate {
         val day = clampDay(YearMonth.from(anchor), cycleStartDay)
         val thisMonthStart = YearMonth.from(anchor).atDay(day)

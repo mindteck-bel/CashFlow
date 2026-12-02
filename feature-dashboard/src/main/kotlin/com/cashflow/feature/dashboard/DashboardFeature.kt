@@ -210,29 +210,6 @@ class DashboardViewModel @Inject constructor(
     fun resetPeriodOffset() {
         periodOffsetFlow.value = 0
     }
-
-    fun setPeriodKind(kind: FinancialPeriodKind) {
-        appPreferencesStore.updateFinancialPeriod { it.copy(kind = kind) }
-        periodOffsetFlow.value = 0
-    }
-
-    fun setSalaryCycleStartDay(day: Int) {
-        appPreferencesStore.updateFinancialPeriod {
-            it.copy(salaryCycleStartDay = day.coerceIn(1, 28))
-        }
-        periodOffsetFlow.value = 0
-    }
-
-    fun setCustomRange(startIso: String?, endIso: String?) {
-        appPreferencesStore.updateFinancialPeriod {
-            it.copy(
-                kind = FinancialPeriodKind.CUSTOM_RANGE,
-                customStartIso = startIso,
-                customEndIso = endIso,
-            )
-        }
-        periodOffsetFlow.value = 0
-    }
 }
 
 /**
@@ -276,7 +253,6 @@ private fun DashboardScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snap = state.snapshot
-    var periodSheetOpen by remember { mutableStateOf(false) }
     var showAllCategories by remember { mutableStateOf(false) }
     val highlights = remember(snap.insights) { selectDashboardHighlights(snap) }
 
@@ -300,14 +276,15 @@ private fun DashboardScreen(
             GreetingHeader()
         }
 
-        item(key = "period_selector") {
-            PeriodSelectorRow(
-                kindLabel = FinancialPeriodResolver.kindLabel(state.periodPreferences.kind),
-                rangeLabel = state.resolvedPeriod.rangeLabel,
+        item(key = "period_display") {
+            PeriodDisplayRow(
+                kindLabel = FinancialPeriodResolver.shortKindLabel(state.periodPreferences.kind),
+                rangeLabel = state.resolvedPeriod.compactRangeLabel,
+                dayCountLabel = if (state.resolvedPeriod.dayCount == 1) "1 day" else "${state.resolvedPeriod.dayCount} days",
                 canGoForward = state.periodOffset < 0,
-                onOpenPicker = { periodSheetOpen = true },
                 onPrevious = { viewModel.shiftPeriod(-1) },
                 onNext = { viewModel.shiftPeriod(1) },
+                onOpenSettings = { onNavigate(CashFlowRoute.FinancialPeriodSettings) },
             )
         }
 
@@ -391,16 +368,6 @@ private fun DashboardScreen(
         }
     }
 
-    if (periodSheetOpen) {
-        PeriodSettingsSheet(
-            preferences = state.periodPreferences,
-            onDismiss = { periodSheetOpen = false },
-            onKindSelected = viewModel::setPeriodKind,
-            onSalaryDaySelected = viewModel::setSalaryCycleStartDay,
-            onCustomRange = viewModel::setCustomRange,
-            onResetOffset = viewModel::resetPeriodOffset,
-        )
-    }
 }
 
 @Composable
@@ -426,57 +393,70 @@ private fun GreetingHeader() {
 }
 
 @Composable
-private fun PeriodSelectorRow(
+private fun PeriodDisplayRow(
     kindLabel: String,
     rangeLabel: String,
+    dayCountLabel: String,
     canGoForward: Boolean,
-    onOpenPicker: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(
-            onClick = onOpenPicker,
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.heightIn(min = 44.dp),
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.heightIn(min = 40.dp),
             ) {
                 Text(
                     text = kindLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = "Change financial period",
-                    modifier = Modifier.size(18.dp),
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                 )
             }
+            Spacer(modifier = Modifier.weight(1f))
+            TextButton(onClick = onOpenSettings) {
+                Text("Settings", maxLines = 1, softWrap = false)
+            }
         }
-        Spacer(modifier = Modifier.weight(1f))
-        IconButton(onClick = onPrevious) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous period")
-        }
-        Text(
-            text = rangeLabel,
-            style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(2f, fill = false),
-        )
-        IconButton(onClick = onNext, enabled = canGoForward) {
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next period")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous period")
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = rangeLabel,
+                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = dayCountLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            IconButton(onClick = onNext, enabled = canGoForward) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next period")
+            }
         }
     }
 }
@@ -542,10 +522,10 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.lg),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Income", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted)
+                Text("Income", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
                 MoneyText(
                     money = summary.grossIncome,
                     sentiment = MoneySentiment.INCOME,
@@ -555,7 +535,7 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Expenses", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted)
+                Text("Expenses", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
                 MoneyText(
                     money = summary.netExpenses,
                     sentiment = MoneySentiment.EXPENSE,
@@ -563,22 +543,26 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
                     colorOverride = semantics.heroExpense,
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Balance", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(
-                        Icons.Rounded.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = semantics.heroContentMuted,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    MoneyText(
-                        money = summary.netCashFlow,
-                        style = MaterialTheme.typography.titleMedium,
-                        colorOverride = semantics.heroContent,
-                    )
-                }
-            }
+        }
+        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Rounded.AccountBalanceWallet,
+                contentDescription = null,
+                tint = semantics.heroContentMuted,
+                modifier = Modifier.size(16.dp),
+            )
+            Text("Balance", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
+            Spacer(modifier = Modifier.weight(1f))
+            MoneyText(
+                money = summary.netCashFlow,
+                style = MaterialTheme.typography.titleMedium,
+                colorOverride = semantics.heroContent,
+            )
         }
     }
 }
@@ -1197,112 +1181,6 @@ private fun QuickActionTile(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PeriodSettingsSheet(
-    preferences: FinancialPeriodPreferences,
-    onDismiss: () -> Unit,
-    onKindSelected: (FinancialPeriodKind) -> Unit,
-    onSalaryDaySelected: (Int) -> Unit,
-    onCustomRange: (String?, String?) -> Unit,
-    onResetOffset: () -> Unit,
-) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    var customStart by remember(preferences.customStartIso) {
-        mutableStateOf(preferences.customStartIso.orEmpty())
-    }
-    var customEnd by remember(preferences.customEndIso) {
-        mutableStateOf(preferences.customEndIso.orEmpty())
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text("Financial period", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Choose how the Home dashboard groups income and expenses.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            CashFlowSegmentedControl(
-                options = FinancialPeriodKind.entries,
-                selected = preferences.kind,
-                onSelected = {
-                    onKindSelected(it)
-                    onResetOffset()
-                },
-                label = { FinancialPeriodResolver.kindLabel(it) },
-            )
-            when (preferences.kind) {
-                FinancialPeriodKind.SALARY_CYCLE -> {
-                    Text("Cycle starts on day", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 5, 15, 25, 28).forEach { day ->
-                            val selected = preferences.salaryCycleStartDay == day
-                            Surface(
-                                onClick = { onSalaryDaySelected(day) },
-                                shape = CircleShape,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                            ) {
-                                Text(
-                                    text = day.toString(),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                        }
-                    }
-                }
-                FinancialPeriodKind.CALENDAR_MONTH -> {
-                    Text(
-                        "Uses the 1st through the last day of each calendar month.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                FinancialPeriodKind.CUSTOM_RANGE -> {
-                    CashFlowDatePickerField(
-                        label = "From",
-                        isoDate = customStart,
-                        onIsoDateSelected = {
-                            customStart = it
-                            onCustomRange(it.ifBlank { null }, customEnd.ifBlank { null })
-                        },
-                    )
-                    CashFlowDatePickerField(
-                        label = "To",
-                        isoDate = customEnd,
-                        onIsoDateSelected = {
-                            customEnd = it
-                            onCustomRange(customStart.ifBlank { null }, it.ifBlank { null })
-                        },
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
 /**
  * Prefer unusual spending, savings trends, upcoming obligations, and warnings.
  * Drop incomplete-data noise and avoid repeating headline savings figures.
@@ -1326,7 +1204,13 @@ private fun selectDashboardHighlights(
     return snapshot.insights
         .asSequence()
         .filter { it.kind != InsightKind.INCOMPLETE_DATA }
+        // Avoid repeating sections already visible on Home.
+        .filter {
+            it.kind != InsightKind.UPCOMING_RECURRING &&
+                it.kind != InsightKind.SUBSCRIPTION_SUMMARY &&
+                it.kind != InsightKind.TOP_CATEGORY
+        }
         .sortedBy { preferredOrder.indexOf(it.kind).let { idx -> if (idx < 0) 99 else idx } }
-        .take(3)
+        .take(2)
         .toList()
 }

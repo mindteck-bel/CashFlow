@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02 (Home dashboard redesign → `v1.0.0-rc11`)  
+**Last Updated:** 2026-12-02 (Home/UI polish → `v1.0.0-rc12`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -84,6 +84,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **M3 Expressive Phase 4** | Keep NavigationBar; theme-motion nav icons; rememberBottomSheetState; keep SegmentedButton | Completed & Tested | `dev` | ShortNavigationBar skipped (5-tab IA) |
 | **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist + `v1.0.0-rc10` | Completed & Tested | `dev` | See honesty checklist above; 233 tests |
 | **Home Dashboard Redesign** | Calmer Home UX: financial period engine (salary / calendar / custom), savings-safe badges, tonal surfaces, progressive disclosure | Completed & Tested | `naveen/home-dashboard-redesign-e03e` | `:core` period resolver tests + `:feature-dashboard` ViewModel tests green; `assembleDebug` green → `v1.0.0-rc11` |
+| **Home/UI Polish rc12** | Period config moved to Settings; dashboard display-only; single-line amount/chip/date fixes; working-day/holiday rules; category legend readability | Completed & Tested | `naveen/dashboard-ui-polish-e03e` | Period + dashboard tests + `assembleDebug` green → `v1.0.0-rc12` |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -91,7 +92,18 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - PDF/Excel filter APIs support date/account/category; Backup UI still uses simplified export entry points.
 - Login branding uses Lock icon + text (feature module cannot reference `:app` mipmap directly).
 - Meal/benefit allowance vs salary is ledger-correct via `EMPLOYER_BENEFIT`; prepaid/meal SMS brand detection now prefers `IN_MEAL_BENEFIT_V2` over credit-card/wallet forced account types.
-- Home dashboard financial period defaults to **Salary cycle** (configurable start day 1–28); Calendar month and Custom range are also supported from Home + Settings. Insights screen still uses its own Monthly/Quarterly/Yearly filters.
+- Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
+
+---
+
+## Home/UI Polish (`v1.0.0-rc12`)
+
+**Status:** Completed & Tested on `naveen/dashboard-ui-polish-e03e`
+
+- **Financial Period settings screen:** Salary cycle / Calendar month / Custom range; salary start day; snap-to-last-working-day; excluded weekdays; optional holidays. All persisted locally via `AppPreferencesStore`.
+- **Dashboard display-only period row:** Compact readable date range + day count; no bottom-sheet editing on Home.
+- **Wrapping fixes:** `MoneyText`, status badges, buttons, segmented labels, and category legend use single-line / non-wrapping financial text; savings Balance moved to a full-width row so large amounts do not wrap mid-digit.
+- **Highlights:** At most 2, skipping incomplete/top-category/upcoming/subscription duplicates already shown elsewhere.
 
 ---
 

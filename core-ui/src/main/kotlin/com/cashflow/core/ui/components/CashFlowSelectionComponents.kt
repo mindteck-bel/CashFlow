@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 
@@ -59,7 +60,14 @@ fun <T> CashFlowSegmentedControl(
                 selected = selected == option,
                 onClick = { onSelected(option) },
                 enabled = enabled,
-                label = { Text(label(option)) },
+                label = {
+                    Text(
+                        text = label(option),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
             )
         }
     }

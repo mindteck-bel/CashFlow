@@ -141,6 +141,12 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
             .putInt(KEY_SALARY_CYCLE_DAY, state.salaryCycleStartDay)
             .putString(KEY_CUSTOM_START, state.customStartIso)
             .putString(KEY_CUSTOM_END, state.customEndIso)
+            .putBoolean(KEY_SNAP_WORKING_DAY, state.snapToLastWorkingDay)
+            .putStringSet(
+                KEY_EXCLUDED_WEEKDAYS,
+                state.excludedWeekdays.map { it.toString() }.toSet(),
+            )
+            .putStringSet(KEY_HOLIDAYS, state.holidayIsos.toSet())
             .apply()
     }
 
@@ -149,11 +155,21 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
             FinancialPeriodKind.valueOf(prefs.getString(KEY_PERIOD_KIND, null).orEmpty())
         }.getOrDefault(FinancialPeriodKind.SALARY_CYCLE)
         val day = prefs.getInt(KEY_SALARY_CYCLE_DAY, 1).coerceIn(1, 28)
+        val excluded = prefs.getStringSet(KEY_EXCLUDED_WEEKDAYS, emptySet()).orEmpty()
+            .mapNotNull { it.toIntOrNull()?.takeIf { d -> d in 1..7 } }
+            .toSet()
+        val holidays = prefs.getStringSet(KEY_HOLIDAYS, emptySet()).orEmpty()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .sorted()
         return FinancialPeriodPreferences(
             kind = kind,
             salaryCycleStartDay = day,
             customStartIso = prefs.getString(KEY_CUSTOM_START, null),
             customEndIso = prefs.getString(KEY_CUSTOM_END, null),
+            snapToLastWorkingDay = prefs.getBoolean(KEY_SNAP_WORKING_DAY, false),
+            excludedWeekdays = excluded,
+            holidayIsos = holidays,
         )
     }
 
@@ -226,5 +242,8 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         private const val KEY_SALARY_CYCLE_DAY = "financial_salary_cycle_day"
         private const val KEY_CUSTOM_START = "financial_custom_start"
         private const val KEY_CUSTOM_END = "financial_custom_end"
+        private const val KEY_SNAP_WORKING_DAY = "financial_snap_working_day"
+        private const val KEY_EXCLUDED_WEEKDAYS = "financial_excluded_weekdays"
+        private const val KEY_HOLIDAYS = "financial_holidays"
     }
 }
