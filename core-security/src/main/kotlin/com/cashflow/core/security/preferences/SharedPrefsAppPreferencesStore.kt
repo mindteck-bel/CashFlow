@@ -2,6 +2,8 @@ package com.cashflow.core.security.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.cashflow.core.finance.FinancialPeriodKind
+import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.settings.AppearancePreferences
 import com.cashflow.core.settings.NotificationPreferencesState
@@ -40,6 +42,9 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
 
     private val _allowScreenCapture = MutableStateFlow(prefs.getBoolean(KEY_ALLOW_SCREEN_CAPTURE, false))
     override val allowScreenCapture: StateFlow<Boolean> = _allowScreenCapture.asStateFlow()
+
+    private val _financialPeriod = MutableStateFlow(readFinancialPeriod())
+    override val financialPeriod: StateFlow<FinancialPeriodPreferences> = _financialPeriod.asStateFlow()
 
     override fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
@@ -121,6 +126,37 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         _allowScreenCapture.value = enabled
     }
 
+    override fun setFinancialPeriod(preferences: FinancialPeriodPreferences) {
+        persistFinancialPeriod(preferences)
+        _financialPeriod.value = preferences
+    }
+
+    override fun updateFinancialPeriod(transform: (FinancialPeriodPreferences) -> FinancialPeriodPreferences) {
+        setFinancialPeriod(transform(_financialPeriod.value))
+    }
+
+    private fun persistFinancialPeriod(state: FinancialPeriodPreferences) {
+        prefs.edit()
+            .putString(KEY_PERIOD_KIND, state.kind.name)
+            .putInt(KEY_SALARY_CYCLE_DAY, state.salaryCycleStartDay)
+            .putString(KEY_CUSTOM_START, state.customStartIso)
+            .putString(KEY_CUSTOM_END, state.customEndIso)
+            .apply()
+    }
+
+    private fun readFinancialPeriod(): FinancialPeriodPreferences {
+        val kind = runCatching {
+            FinancialPeriodKind.valueOf(prefs.getString(KEY_PERIOD_KIND, null).orEmpty())
+        }.getOrDefault(FinancialPeriodKind.SALARY_CYCLE)
+        val day = prefs.getInt(KEY_SALARY_CYCLE_DAY, 1).coerceIn(1, 28)
+        return FinancialPeriodPreferences(
+            kind = kind,
+            salaryCycleStartDay = day,
+            customStartIso = prefs.getString(KEY_CUSTOM_START, null),
+            customEndIso = prefs.getString(KEY_CUSTOM_END, null),
+        )
+    }
+
     private fun persistNotificationCapture(state: NotificationCapturePreferences) {
         prefs.edit()
             .putStringSet(
@@ -186,5 +222,9 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         private const val KEY_CAPTURE_DISABLED_PACKAGES = "notif_capture_disabled_packages"
         private const val KEY_CONTACT_MATCHING_ENABLED = "privacy_contact_matching_enabled"
         private const val KEY_ALLOW_SCREEN_CAPTURE = "privacy_allow_screen_capture"
+        private const val KEY_PERIOD_KIND = "financial_period_kind"
+        private const val KEY_SALARY_CYCLE_DAY = "financial_salary_cycle_day"
+        private const val KEY_CUSTOM_START = "financial_custom_start"
+        private const val KEY_CUSTOM_END = "financial_custom_end"
     }
 }
