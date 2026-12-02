@@ -59,12 +59,40 @@ object SmsParserRuleRegistry {
         RefundAndReversalParserRule,
         LoanDisbursementParserRule,
         EmiAndMandateParserRule,
+        MealBenefitParserRule,
         CreditCardParserRule,
         UpiParserRule,
         WalletParserRule,
         BankAccountParserRule,
         GenericFallbackParserRule,
     ).sortedByDescending { it.priority }
+}
+
+private fun isMealBenefitContext(context: SmsSegmentContext): Boolean {
+    if (context.senderInfo.defaultAccountType == AccountType.MEAL_BENEFIT) {
+        return true
+    }
+    return FinancialMessageExtractor.detectAccountType(
+        text = context.segmentText,
+        senderInfo = context.senderInfo,
+        messageCategory = context.messageCategory,
+    ) == AccountType.MEAL_BENEFIT
+}
+
+private object MealBenefitParserRule : SmsParserRule {
+    override val ruleId: String = "IN_MEAL_BENEFIT_V2"
+    // Above CreditCard (110) / Wallet (100) so "Prepaid Card ending …" and Zeta/Pluxee
+    // loads are not forced into CREDIT_CARD / WALLET by lower-priority rules.
+    override val priority: Int = 112
+
+    override fun matches(context: SmsSegmentContext): Boolean = isMealBenefitContext(context)
+
+    override fun parse(context: SmsSegmentContext): ParsedTransactionCandidate? =
+        FinancialMessageExtractor.buildCandidate(
+            context = context,
+            ruleId = ruleId,
+            forcedAccountType = AccountType.MEAL_BENEFIT,
+        )
 }
 
 private object RefundAndReversalParserRule : SmsParserRule {
@@ -113,11 +141,14 @@ private object CreditCardParserRule : SmsParserRule {
     override val priority: Int = 110
     private val trigger = Regex("""(?i)\b(?:credit\s+card|card\s+ending|cc\s+xx|cred\s+club|card\s+bill|sbi\s+card|amex|onecard)\b""")
 
-    override fun matches(context: SmsSegmentContext): Boolean =
-        context.messageCategory == FinancialMessageCategory.CREDIT_CARD_PURCHASE ||
+    override fun matches(context: SmsSegmentContext): Boolean {
+        // "HDFC Bank Prepaid Card ending 9012" matches card-ending, but is a meal/benefit load.
+        if (isMealBenefitContext(context)) return false
+        return context.messageCategory == FinancialMessageCategory.CREDIT_CARD_PURCHASE ||
             context.messageCategory == FinancialMessageCategory.CREDIT_CARD_REPAYMENT ||
             context.senderInfo.category == SmsSenderCategory.CREDIT_CARD ||
             trigger.containsMatchIn(context.segmentText)
+    }
 
     override fun parse(context: SmsSegmentContext): ParsedTransactionCandidate? {
         val direction = FinancialMessageExtractor.detectDirection(context.segmentText, context.messageCategory)
@@ -157,8 +188,12 @@ private object WalletParserRule : SmsParserRule {
     override val priority: Int = 100
     private val trigger = Regex("""(?i)\b(?:paytm\s+wallet|amazon\s+pay|phonepe\s+wallet|mobikwik|wallet\s+bal)\b""")
 
-    override fun matches(context: SmsSegmentContext): Boolean =
-        context.senderInfo.category == SmsSenderCategory.WALLET || trigger.containsMatchIn(context.segmentText)
+    override fun matches(context: SmsSegmentContext): Boolean {
+        // Zeta/Pluxee/Sodexo senders are categorized as WALLET but must stay MEAL_BENEFIT.
+        if (isMealBenefitContext(context)) return false
+        return context.senderInfo.category == SmsSenderCategory.WALLET ||
+            trigger.containsMatchIn(context.segmentText)
+    }
 
     override fun parse(context: SmsSegmentContext): ParsedTransactionCandidate? =
         FinancialMessageExtractor.buildCandidate(

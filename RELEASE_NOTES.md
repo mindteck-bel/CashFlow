@@ -1,19 +1,11 @@
-# CashFlow v1.0.0-rc6
+# CashFlow v1.0.0-rc7
 
 CashFlow is an offline-first, privacy-focused personal finance manager for Android. Every transaction, account, budget, goal, subscription, and audit event stays exclusively on your device inside an AES-256 encrypted SQLCipher vault.
 
-## What's new in rc6
+## What's new in rc7
 
-- **Meal / benefit cards:** `MEAL_BENEFIT` accounts with remaining balance tracking; employer allowance credits use `EMPLOYER_BENEFIT` so they do not inflate salary/income totals.
-- **Financial obligations:** Schema v4 `financial_obligations` for utility, EMI, credit-card, insurance, and subscription reminders with upcoming/overdue/paid states (Subscriptions UI section + repository).
-- **Accounts grouping:** Bank, Credit Cards, Loans, Meal/Benefit, Wallets, Cash sections with relevant balances and outstanding amounts.
-- **SMS purge preview:** Confirmation dialog shows how many imported records will be removed before delete; manual data preserved.
-- **Compact filters:** Shared segmented / horizontal filter components; Transactions and Insights period controls tightened.
-- **Date pickers:** Future dates blocked for transactions and historical filters; still allowed for due dates and obligations.
-- **Interactive Insights:** Selectable charts, merchant/contact spend, incomplete-data warnings, and savings opportunity insights.
-- **Local PDF & Excel export:** Re-auth gated SAF exports with totals from the validated ledger calculator.
-- **Screen capture:** Opt-in Allow Screen Capture (off by default) respecting `FLAG_SECURE`.
-- **Login branding:** CashFlow name, tagline “Your money. Your control.”, and Welcome Back unlock UX.
+- **Meal / prepaid SMS parsing fix:** Generic bank prepaid/meal card loads (for example “HDFC Bank Prepaid Card ending …”) and Zeta/Pluxee-style wallet credits are classified as `MEAL_BENEFIT` / `EMPLOYER_BENEFIT` instead of being forced into credit-card or generic wallet buckets by lower-priority parser rules.
+- Carries forward all rc6 stabilization work (meal/benefit accounts, obligations schema v4, accounts grouping, Insights interactivity, local PDF/Excel export, screen capture toggle, login branding).
 
 ## Highlights
 
@@ -25,8 +17,8 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Artifacts Included
 
-- `CashFlow-v1.0.0-rc6-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
-- `CashFlow-v1.0.0-rc6-release.aab` — Signed Android App Bundle.
+- `CashFlow-v1.0.0-rc7-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
+- `CashFlow-v1.0.0-rc7-release.aab` — Signed Android App Bundle.
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ## Installation & Sideloading Notes
@@ -38,4 +30,4 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Hardware Verification Note
 
-Automated JVM/Robolectric suites (59 suites, 228 tests) plus R8 packaging, `apksigner` v2/v3, and `aapt2` permission audits are verified in CI. StrongBox/TEE, live NotificationListenerService OEM behavior, and TalkBack visual checks should be validated on a physical device before wide rollout.
+Automated JVM suites plus R8 packaging, `apksigner` v2/v3, and `aapt2` permission audits are verified in CI. StrongBox/TEE, live NotificationListenerService OEM behavior, and TalkBack visual checks should be validated on a physical device before wide rollout.
