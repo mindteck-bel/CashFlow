@@ -1,10 +1,8 @@
 package com.cashflow.core.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -42,6 +40,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,16 +62,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,6 +78,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cashflow.core.designsystem.theme.CashFlowMotion
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Branded CashFlow segmented ring emblem matching the launcher icon, with an optional
@@ -240,100 +239,60 @@ fun CashFlowBrandLogo(
     }
 }
 
-private data class ExpressivePressState(
+private data class PressScaleState(
     val interactionSource: MutableInteractionSource,
     val scale: State<Float>,
-    val cornerRadius: State<Dp>,
 )
 
+/**
+ * Subtle press scale driven by [MaterialTheme.motionScheme] (via [CashFlowMotion.themeFastSpatialSpec]).
+ * Keeps financial UI calm — no aggressive corner morph.
+ */
 @Composable
-private fun rememberExpressivePressState(
-    restingRadius: Dp,
-    pressedRadius: Dp,
-    pressedScale: Float,
-): ExpressivePressState {
+private fun rememberPressScaleState(
+    pressedScale: Float = 0.985f,
+): PressScaleState {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = CashFlowMotion.fastSpatialSpec(),
-        label = "expressive_press_scale",
+        animationSpec = CashFlowMotion.themeFastSpatialSpec(),
+        label = "cashflow_press_scale",
     )
-    val cornerRadius = animateDpAsState(
-        targetValue = if (isPressed) pressedRadius else restingRadius,
-        animationSpec = CashFlowMotion.fastSpatialSpec(),
-        label = "expressive_press_radius",
-    )
-    return ExpressivePressState(
+    return PressScaleState(
         interactionSource = interactionSource,
         scale = scale,
-        cornerRadius = cornerRadius,
     )
 }
 
 /**
- * Custom Canvas morphing scalloped-polygon loading indicator (CashFlow lookalike).
- * Prefer androidx.compose.material3.LoadingIndicator when that library API is adopted.
+ * CashFlow loading indicator backed by Material 3 Expressive
+ * [ContainedLoadingIndicator] (still `@OptIn(ExperimentalMaterial3ExpressiveApi)` in 1.5.0).
+ * Tinted with brand primary / primaryContainer.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CashFlowLoadingIndicator(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
 ) {
-    val transition = rememberInfiniteTransition(label = "cashflow_expressive_loader")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "loader_rotation",
-    )
-    val morph by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "loader_morph",
-    )
-
     Box(
         modifier = modifier.size(48.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val baseRadius = size.minDimension * 0.38f
-            val lobeAmplitude = size.minDimension * 0.08f * morph
-            val lobes = 8
-            val steps = 96
-            val path = Path()
-
-            for (i in 0..steps) {
-                val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
-                val r = baseRadius + lobeAmplitude * cos(lobes * theta)
-                val x = center.x + r * cos(theta)
-                val y = center.y + r * sin(theta)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-
-            drawCircle(
-                color = containerColor,
-                radius = size.minDimension * 0.48f,
-                center = center,
-            )
-            rotate(degrees = rotation, pivot = center) {
-                drawPath(path = path, color = color)
-            }
-        }
+        ContainedLoadingIndicator(
+            modifier = Modifier.size(40.dp),
+            containerColor = containerColor,
+            indicatorColor = color,
+        )
     }
 }
 
+/**
+ * Branded financial card: M3 [Card] with outline border + `surfaceContainerLow`.
+ * Clickable cards get a calm theme-motion press scale; shape stays [MaterialTheme.shapes.large].
+ */
 @Composable
 fun CashFlowCard(
     modifier: Modifier = Modifier,
@@ -347,13 +306,10 @@ fun CashFlowCard(
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
     )
     val colors = CardDefaults.cardColors(containerColor = containerColor)
+    val shape = MaterialTheme.shapes.large
 
     if (onClick != null) {
-        val pressState = rememberExpressivePressState(
-            restingRadius = 20.dp,
-            pressedRadius = 12.dp,
-            pressedScale = 0.985f,
-        )
+        val pressState = rememberPressScaleState(pressedScale = 0.985f)
         Card(
             onClick = onClick,
             interactionSource = pressState.interactionSource,
@@ -363,7 +319,7 @@ fun CashFlowCard(
                     scaleX = pressState.scale.value
                     scaleY = pressState.scale.value
                 },
-            shape = RoundedCornerShape(pressState.cornerRadius.value),
+            shape = shape,
             colors = colors,
             border = border,
             elevation = CardDefaults.cardElevation(defaultElevation = CashFlowTheme.elevation.none),
@@ -373,7 +329,7 @@ fun CashFlowCard(
     } else {
         Card(
             modifier = modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
+            shape = shape,
             colors = colors,
             border = border,
             elevation = CardDefaults.cardElevation(defaultElevation = CashFlowTheme.elevation.none),
@@ -509,6 +465,10 @@ fun CashFlowSectionHeader(
     }
 }
 
+/**
+ * Primary CTA: M3 [Button] with brand colors, min height for touch targets,
+ * and calm theme-motion press scale. Shape uses [MaterialTheme.shapes.extraLarge].
+ */
 @Composable
 fun CashFlowPrimaryButton(
     text: String,
@@ -518,11 +478,7 @@ fun CashFlowPrimaryButton(
     icon: ImageVector? = null,
     minHeight: Dp = 52.dp,
 ) {
-    val pressState = rememberExpressivePressState(
-        restingRadius = 28.dp,
-        pressedRadius = 12.dp,
-        pressedScale = 0.97f,
-    )
+    val pressState = rememberPressScaleState(pressedScale = 0.98f)
     Button(
         onClick = onClick,
         interactionSource = pressState.interactionSource,
@@ -533,7 +489,7 @@ fun CashFlowPrimaryButton(
                 scaleY = pressState.scale.value
             },
         enabled = enabled,
-        shape = RoundedCornerShape(pressState.cornerRadius.value),
+        shape = MaterialTheme.shapes.extraLarge,
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -552,6 +508,9 @@ fun CashFlowPrimaryButton(
     }
 }
 
+/**
+ * Tonal secondary action: M3 [FilledTonalButton] with the same calm press treatment.
+ */
 @Composable
 fun CashFlowTonalButton(
     text: String,
@@ -561,11 +520,7 @@ fun CashFlowTonalButton(
     icon: ImageVector? = null,
     minHeight: Dp = 48.dp,
 ) {
-    val pressState = rememberExpressivePressState(
-        restingRadius = 28.dp,
-        pressedRadius = 12.dp,
-        pressedScale = 0.97f,
-    )
+    val pressState = rememberPressScaleState(pressedScale = 0.98f)
     FilledTonalButton(
         onClick = onClick,
         interactionSource = pressState.interactionSource,
@@ -576,7 +531,7 @@ fun CashFlowTonalButton(
                 scaleY = pressState.scale.value
             },
         enabled = enabled,
-        shape = RoundedCornerShape(pressState.cornerRadius.value),
+        shape = MaterialTheme.shapes.extraLarge,
     ) {
         if (icon != null) {
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
