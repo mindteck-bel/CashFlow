@@ -1,12 +1,31 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 4 nav/sheets)  
+**Last Updated:** 2026-12-02 (Material 3 Expressive migration complete → `v1.0.0-rc10`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
 
-CashFlow Compose UI is on **Material 3 `1.5.0`** with library **`MaterialExpressiveTheme` + `MotionScheme.expressive()`**. `CashFlowLoadingIndicator` wraps **`ContainedLoadingIndicator`** (`@OptIn(ExperimentalMaterial3ExpressiveApi)`). Buttons/cards use theme motion. Bottom nav stays M3 **`NavigationBar`** (not `ShortNavigationBar`) with calm theme-motion selection scale. Sheets use **`rememberBottomSheetState`** (Hidden + Expanded). Segmented/filter selection remains M3. Product-specific hero/OTP/logo/badges stay custom.
+CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **real** Expressive theme host and selected library components. This is **partial, production-honest Expressive adoption** — not every Expressive surface in the Material catalog.
+
+#### Honesty checklist — library Expressive API vs CashFlow wrapper
+
+| Surface | Status | Notes |
+| --- | --- | --- |
+| `MaterialExpressiveTheme` | **Library** | Hosts brand color/type/shape inside `CashFlowTheme` |
+| `MotionScheme.expressive()` / `MaterialTheme.motionScheme` | **Library** | Stock M3 components inherit; wrappers/nav icons use theme specs |
+| Increased shape roles (`largeIncreased`, …) | **Library tokens** | Defined; used selectively (heroes/CTAs), not every list row |
+| `ContainedLoadingIndicator` | **Library (opt-in)** | Via `CashFlowLoadingIndicator`; needs `@OptIn(ExperimentalMaterial3ExpressiveApi)` |
+| `CashFlowPrimaryButton` / `CashFlowTonalButton` / `CashFlowCard` | **M3 + brand chrome** | M3 Button/Card + calm press scale + brand border/min-height |
+| `CashFlowHeroCard`, OTP PIN, brand logo, status badges | **Custom product** | Kept intentionally |
+| Bottom navigation | **Standard M3 `NavigationBar`** | `ShortNavigationBar` skipped for 5-tab financial IA |
+| Sheets | **M3 `ModalBottomSheet` + `rememberBottomSheetState`** | Hidden/Expanded only |
+| Selection | **M3 `SegmentedButton` / `FilterChip` / `Switch`** | Already correct; no ButtonGroup forced onto dense ledgers |
+| Emphasized typography roles | **Not customized** | Defaults from Expressive theme; amounts stay on `tnum` paths |
+| ButtonGroup / SplitButton / FAB menu / floating toolbars | **Not adopted** | Non-goal for calm ledger UX in this pass |
+
+**Do claim:** library Expressive **theme + motion** are live; loader uses official ContainedLoadingIndicator.  
+**Do not claim:** every Material Expressive component catalog item is wired app-wide.
 
 **Toolchain note (Phase 1):** material3 `1.5.0` requires `compileSdk 37` and AGP `9.1+`. CashFlow now uses AGP `9.1.1`, Gradle `9.3.1`, Kotlin/KSP `2.2.21`, Hilt `2.57.2`, with temporary `android.builtInKotlin=false` + `android.newDsl=false` so existing module scripts keep working. `targetSdk` remains `35`. Robolectric unit tests pin `sdk=35` via `robolectric.properties`.
 
@@ -63,7 +82,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** with library **`MaterialExpress
 | **M3 Expressive Phase 2** | `MaterialExpressiveTheme` + `MotionScheme.expressive()` inside `CashFlowTheme` (brand tokens kept) | Completed & Tested | `dev` | Theme + motion wired; lookalike wrappers still in use |
 | **M3 Expressive Phase 3** | Library ContainedLoadingIndicator; calm theme-motion press on buttons/cards; keep hero/OTP/logo | Completed & Tested | `dev` | ContainedLoadingIndicator still ExperimentalMaterial3ExpressiveApi opt-in |
 | **M3 Expressive Phase 4** | Keep NavigationBar; theme-motion nav icons; rememberBottomSheetState; keep SegmentedButton | Completed & Tested | `dev` | ShortNavigationBar skipped (5-tab IA) |
-| **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist | Pending | `dev` | — |
+| **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist + `v1.0.0-rc10` | Completed & Tested | `dev` | See honesty checklist above; 233 tests |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
