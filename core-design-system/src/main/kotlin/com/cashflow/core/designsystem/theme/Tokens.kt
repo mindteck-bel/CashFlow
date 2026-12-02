@@ -27,10 +27,17 @@ data class CashFlowElevation(
     val high: Dp = 6.dp,
 )
 
+/**
+ * Brand shape scale. Increased Expressive roles are set for heroes/CTAs only —
+ * list rows and dense ledger surfaces should keep using [large] / [medium].
+ */
 val CashFlowShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(20.dp),
+    largeIncreased = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(36.dp),
+    extraExtraLarge = RoundedCornerShape(48.dp),
 )

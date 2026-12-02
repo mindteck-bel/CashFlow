@@ -1,10 +1,13 @@
 package com.cashflow.core.designsystem.theme
 
 import android.os.Build
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,27 +17,54 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 
+/**
+ * Spring helpers for **non-Material** animations (nav host, OTP focus, skeletons).
+ *
+ * Stock Material components inherit motion from [MaterialTheme.motionScheme]
+ * (wired as [MotionScheme.expressive] inside [CashFlowTheme]). Prefer
+ * [MaterialTheme.motionScheme] inside Composables when animating Material-owned UI.
+ */
 @Immutable
 object CashFlowMotion {
-    fun <T> expressiveSpatialSpec() = spring<T>(
+    fun <T> expressiveSpatialSpec(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessMediumLow,
     )
 
-    fun <T> fastSpatialSpec() = spring<T>(
+    fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessMedium,
     )
 
-    fun <T> expressiveEffectsSpec() = spring<T>(
+    fun <T> expressiveEffectsSpec(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium,
     )
 
-    fun <T> fastEffectsSpec() = spring<T>(
+    fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessHigh,
     )
+
+    @Composable
+    @ReadOnlyComposable
+    fun <T> themeSpatialSpec(): FiniteAnimationSpec<T> =
+        MaterialTheme.motionScheme.defaultSpatialSpec()
+
+    @Composable
+    @ReadOnlyComposable
+    fun <T> themeEffectsSpec(): FiniteAnimationSpec<T> =
+        MaterialTheme.motionScheme.defaultEffectsSpec()
+
+    @Composable
+    @ReadOnlyComposable
+    fun <T> themeFastSpatialSpec(): FiniteAnimationSpec<T> =
+        MaterialTheme.motionScheme.fastSpatialSpec()
+
+    @Composable
+    @ReadOnlyComposable
+    fun <T> themeFastEffectsSpec(): FiniteAnimationSpec<T> =
+        MaterialTheme.motionScheme.fastEffectsSpec()
 }
 
 val LocalCashFlowSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -59,15 +89,12 @@ object CashFlowTheme {
 }
 
 /**
- * Root CashFlow Material 3 theme.
+ * Root CashFlow theme using library [MaterialExpressiveTheme] + [MotionScheme.expressive].
  *
- * Hosts standard [MaterialTheme] with CashFlow brand color/type/shape tokens and
- * [CashFlowMotion] spring helpers. This is **not** library Material 3 Expressive
- * (`MaterialExpressiveTheme` / `MotionScheme`) until those APIs are wired on a
- * material3 line that exposes them (1.5.0+).
- *
- * Dynamic color defaults to OFF to preserve the graphite + emerald financial palette,
- * and semantic financial colors remain immutable even when dynamic color is opted in.
+ * Preserves CashFlow brand [CashFlowLightColorScheme] / [CashFlowDarkColorScheme],
+ * [CashFlowTypography] (tabular numerals), [CashFlowShapes], and semantic financial
+ * CompositionLocals. Dynamic color defaults to OFF so graphite + emerald stay brand-true;
+ * semantic income/expense colors remain immutable even when dynamic color is opted in.
  */
 @Composable
 fun CashFlowTheme(
@@ -90,8 +117,9 @@ fun CashFlowTheme(
         LocalCashFlowSpacing provides CashFlowSpacing(),
         LocalCashFlowElevation provides CashFlowElevation(),
     ) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = colorScheme,
+            motionScheme = MotionScheme.expressive(),
             typography = CashFlowTypography,
             shapes = CashFlowShapes,
             content = content,

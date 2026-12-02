@@ -2,9 +2,11 @@ package com.cashflow.core.designsystem
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MotionScheme
 import com.cashflow.core.designsystem.theme.CashFlowDarkColorScheme
 import com.cashflow.core.designsystem.theme.CashFlowLightColorScheme
 import com.cashflow.core.designsystem.theme.CashFlowSemanticColors
+import com.cashflow.core.designsystem.theme.CashFlowShapes
 import com.cashflow.core.designsystem.theme.CashFlowSpacing
 import com.cashflow.core.designsystem.theme.CashFlowTypography
 import com.cashflow.core.designsystem.theme.DarkSemanticColors
@@ -16,9 +18,9 @@ import org.junit.Test
 import kotlin.math.pow
 
 /**
- * Phase 20 automated WCAG 2.1 AA contrast & design-token verification across both
- * Light and Dark Material 3 color schemes, semantic financial tokens,
- * dark hero gradient tokens, and tabular-numeral typography scale.
+ * WCAG 2.1 AA contrast & design-token verification across both Light and Dark
+ * Material 3 color schemes (hosted by MaterialExpressiveTheme), semantic financial
+ * tokens, dark hero gradient tokens, and tabular-numeral typography scale.
  */
 class DesignSystemAccessibilityAndTokensTest {
 
@@ -67,6 +69,17 @@ class DesignSystemAccessibilityAndTokensTest {
         for (i in 0 until ordered.lastIndex) {
             assertThat(ordered[i].value).isLessThan(ordered[i + 1].value)
         }
+    }
+
+    @Test
+    fun `expressive shape roles and MotionScheme API are available for MaterialExpressiveTheme`() {
+        // Sanity: increased shape tokens are populated (heroes/CTAs), and the
+        // library MotionScheme.expressive() factory is callable without OptIn.
+        assertThat(CashFlowShapes.largeIncreased).isNotNull()
+        assertThat(CashFlowShapes.extraLargeIncreased).isNotNull()
+        assertThat(CashFlowShapes.extraExtraLarge).isNotNull()
+        assertThat(MotionScheme.expressive()).isNotNull()
+        assertThat(MotionScheme.standard()).isNotNull()
     }
 
     private fun verifyColorSchemeContrast(themeName: String, scheme: ColorScheme) {
