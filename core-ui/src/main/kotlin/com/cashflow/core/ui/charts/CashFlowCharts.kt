@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -302,9 +303,9 @@ fun CategorySpendingDonutChart(
                 }
             }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 top.forEachIndexed { idx, cat ->
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
@@ -316,22 +317,22 @@ fun CategorySpendingDonutChart(
                                     Modifier
                                 },
                             ),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         ChartLegendDot(
-                            label = "${cat.categoryName} (${cat.sharePercent.toPlainString()}%)",
+                            label = cat.categoryName,
                             color = palette[idx % palette.size].copy(
                                 alpha = if (resolvedSelected == null || resolvedSelected == idx) 1f else 0.4f,
                             ),
-                            modifier = Modifier.weight(1f),
                             bold = resolvedSelected == idx,
                         )
                         Text(
-                            text = cat.spent.formatDisplay(),
+                            text = "${cat.spent.formatDisplay()} · ${cat.sharePercent.stripTrailingZeros().toPlainString()}%",
                             style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
                             fontWeight = if (resolvedSelected == idx) FontWeight.Bold else FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -783,7 +784,7 @@ private fun ChartLegendDot(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
+        Spacer(
             modifier = Modifier
                 .size(10.dp)
                 .background(color = color, shape = CircleShape),
@@ -793,7 +794,9 @@ private fun ChartLegendDot(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
     }
 }

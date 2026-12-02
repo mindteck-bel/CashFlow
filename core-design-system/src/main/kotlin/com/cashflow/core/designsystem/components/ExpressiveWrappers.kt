@@ -425,6 +425,9 @@ fun CashFlowStatusBadge(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -503,6 +506,7 @@ fun CashFlowPrimaryButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -541,6 +545,7 @@ fun CashFlowTonalButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
     }

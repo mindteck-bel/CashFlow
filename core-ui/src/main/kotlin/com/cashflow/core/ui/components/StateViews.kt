@@ -87,6 +87,9 @@ fun MoneyText(
         text = formatted,
         style = style.withTabularNumerals(),
         color = resolvedColor,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Visible,
         modifier = modifier.semantics {
             contentDescription = "$spokenPrefix$formatted"
         },
@@ -247,6 +250,7 @@ fun FeatureShellScreen(
                         text = title,
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
