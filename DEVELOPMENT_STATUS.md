@@ -1,8 +1,12 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02 (Account & Investment Management → `v1.0.0-rc9`)  
+**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 0 honesty)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
+
+### UI stack honesty (current)
+
+CashFlow Compose UI is **Material 3** (`compose-bom` + explicit `material3`) with graphite/teal brand tokens, semantic financial colors, and custom `CashFlowMotion` / wrapper chrome. Prior docs that said “Material 3 Expressive” referred to **aspirational naming / lookalikes**, not library `MaterialExpressiveTheme`, `MotionScheme`, or official Expressive components. Full Expressive adoption is tracked in the **M3 Expressive** rows below and is only claimed after those APIs are actually wired.
 
 ---
 
@@ -52,6 +56,12 @@
 | **Stabilization RC6** | Full verification + `v1.0.0-rc6` release packaging | Completed & Tested | `naveen/stabilization-rc6-427e` | 228/228 tests passing across 59 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test --rerun-tasks`) |
 | **Hotfix RC8** | Meal/prepaid SMS parser priority fix, Insights fixture API sync, `v1.0.0-rc8` release | Completed & Tested | `dev` | `:core:test` 95/95; Insights unit-test compile fixed (`Budget.name`/`limitAmountMinor`, `CREDIT_CARD_PAYMENT`) |
 | **Account & Investment Management** | Schema v5 account groups, holdings, SIP schedules, F&O, valuation provenance, custom types, portfolio overview | Completed & Tested | `dev` | 232/232 tests across 60 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test`); `v1.0.0-rc9` |
+| **M3 Expressive Phase 0** | Correct false “Expressive” naming in README/theme/comments; document M3 + brand motion vs library Expressive | Completed & Tested | `dev` | Docs/comments only; suite green (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **M3 Expressive Phase 1** | Dependency bump to material3 line that exposes Expressive APIs (prefer stable 1.5.0+) | Pending | `dev` | — |
+| **M3 Expressive Phase 2** | `MaterialExpressiveTheme` + `MotionScheme` inside `CashFlowTheme` (keep brand tokens) | Pending | `dev` | — |
+| **M3 Expressive Phase 3** | Replace lookalike loaders/buttons where library APIs fit; keep product-specific widgets | Pending | `dev` | — |
+| **M3 Expressive Phase 4** | Navigation / sheets / selection refinement (calm financial UI) | Pending | `dev` | — |
+| **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist | Pending | `dev` | — |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -221,7 +231,7 @@
   - `ClarificationResolutionUseCase`: resolves clarifications (`USER_VERIFIED`, `RESOLVED`), integrates `MerchantLearningEngine` (enforcing aggregator/P2P anti-over-generalization guards), supports `remindLater` (`SNOOZED`, stays visible in queue), `ignoreTransaction` (`IGNORED` + `isExcludedFromTotals = true`), and `preserveOnDismiss` (dismissed prompts stay `OPEN` in queue).
   - Upgraded Room DAO `upsert` methods (`TransactionDao`, `PendingClarificationDao`, `AccountDao`, `MerchantDao`, `MerchantAliasDao`, `MerchantRuleDao`) to true `@Upsert` (`INSERT` then `UPDATE`) so updating existing rows never triggers SQLite `ON DELETE CASCADE` on child `pending_clarifications`.
 
-- **Material 3 Expressive UI & Deep-Link Routing (`:feature-clarification`, `:app`):**
+- **Material 3 UI & Deep-Link Routing (`:feature-clarification`, `:app`):**
   - `PendingClarificationsScreen` & `PendingClarificationsViewModel` (Screen 11): interaction mode selector, confidence badges (`Medium`/`Low`/`Snoozed`), exact minor-unit `Money.formatDisplay()` amounts, bank + `••••1234`, inline quick category chips, Remind Later, and Ignore actions.
   - `SmartClarificationSheetScreen` & `SmartClarificationSheetViewModel` (Screen 12): `NEW TRANSACTION` header, formatted amount, bank + `••••1234`, `"What was this payment for?"`, the 8 required quick category options (`Food & Dining`, `Shopping`, `Transportation`, `Bills & Utilities`, `Entertainment`, `Healthcare`, `Personal Transfer`, `Other`), `"Choose another category"` picker, Merchant/Recipient & Description editors, opt-in local learning switch with aggregator/P2P safety explanations, `"Remind me later"`, and `"Ignore transaction"`.
   - `MainActivity` & `CashFlowAppNavHost`: routes validated `cashflow://clarification/<id>` deep links directly to `SmartClarificationSheet` after `VaultSessionState.Unlocked`.
@@ -237,7 +247,7 @@
 - **Decimal-Safe Transaction CRUD & Ledger Consistency (`:feature-transactions`, `:core-database`):**
   - `TransactionManagementUseCase`: decimal-safe `Money.parse` entry (zero `Double`/`Float`), manual creation (`MANUALLY_ENTERED`), editing (`USER_VERIFIED` + optional local merchant learning respecting aggregator/P2P guards + auto-resolving open clarifications), deletion (reversing balance delta & unlinking paired transfers/refunds), date-wise descending grouping (`groupByDate`), and possible duplicate flagging (`detectPossibleDuplicateIds` within ±120s).
   - `CategoryAndMerchantManagementUseCase` & `CategoryRepository.deleteCustomCategory`: create/rename/delete custom categories while protecting system default categories and safely archiving in-use custom categories to preserve FK `RESTRICT` integrity; create/edit merchants, aliases, and learned `MerchantRule`s (including blocking broad payment-aggregator rules).
-- **Material 3 Expressive Screens & ViewModels (`:feature-transactions`, `:feature-settings`):**
+- **Material 3 Screens & ViewModels (`:feature-transactions`, `:feature-settings`):**
   - `TransactionListScreen` & `TransactionListViewModel` (Screen 7): pending clarifications banner, search bar (merchant, recipient, description, reference), expandable multi-facet filters (account, category, transaction type, verification status, date range, min/max amount), date-grouped ledger cards, duplicate indicator badge, and clear verification status badges (`Automatically categorised`, `User verified`, `Pending clarification`, `Manually entered`).
   - `TransactionDetailScreen` & `TransactionDetailViewModel` (Screen 8): hero amount & confidence/verification badge, full metadata, paired transfer/CC-settlement/refund link card, redacted SMS audit source card, edit & confirmed delete.
   - `AddEditTransactionScreen` & `AddEditTransactionViewModel` (Screens 9–10): decimal-safe currency input, type/account/category pickers, date/merchant/description/reference fields, and local merchant learning toggle with aggregator protection.
@@ -259,7 +269,7 @@
 - **Subscription Dashboard, Detail & Approval Flow (`:feature-subscriptions`, `:core-database`):**
   - Upgraded `SubscriptionDao` and `RecurringPaymentPatternDao` to `@Upsert` to protect `transactions.subscription_id` foreign-key references on edits.
   - `SubscriptionManagementUseCase`: on-demand transaction scanning, explicit pattern approval (promotes to `ACTIVE` `Subscription` and links historical transactions), dismissal (`REJECTED_NOT_SUBSCRIPTION` prevents repeat nagging), decimal-safe manual subscription creation, Active/Paused/Cancelled state transitions, reminder lead-time configuration, and deletion.
-  - `SubscriptionDashboardScreen` (Screen 14) & `SubscriptionDetailScreen` (Screen 15) with Material 3 Expressive cards, portfolio totals, upcoming payments, Approve/Dismiss candidate cards, grouped Active/Paused/Cancelled sections, manual entry form, reminder controls, and linked payment history.
+  - `SubscriptionDashboardScreen` (Screen 14) & `SubscriptionDetailScreen` (Screen 15) with Material 3 cards, portfolio totals, upcoming payments, Approve/Dismiss candidate cards, grouped Active/Paused/Cancelled sections, manual entry form, reminder controls, and linked payment history.
   - Verified by `SubscriptionFeatureTest` (3 Robolectric + seeded Room integration tests covering scan/approval/transaction linking, dismissal persistence, and manual CRUD + status transitions + reminder edits).
 
 ---
@@ -274,7 +284,7 @@
   - Explicitly separates **Bank-Reported Balance** (with UTC snapshot timestamp) from **Calculated Balance** via `AccountBalanceReconciler` without overwriting the ledger; supports two explicit manual adjustment modes (`RECORD_REPORTED_SNAPSHOT` preserving transparent discrepancy delta, and `ALIGN_OPENING_BALANCE` reconciling cleanly without distorting income/expense totals).
   - Computes net balance portfolio summary (`summarizePortfolio`) across active accounts without double-counting internal transfers or credit card bill settlements (`trackCardPurchasesIndividually`), displaying excluded transfer & CC settlement volumes alongside net calculated vs reported totals.
   - Deterministic SMS masked account suffix matching (`matchAccountBySmsHints` / `matchAccountInList`) resolving institution + 4-digit suffix or unique suffix across active accounts.
-- **Material 3 Expressive UI (`:feature-accounts`):**
+- **Material 3 UI (`:feature-accounts`):**
   - `AccountManagementScreen` & `AccountManagementViewModel` (Screen 16): net balance summary hero card, Add Account form supporting all 6+ account types, account cards displaying Bank-Reported Balance (with timestamp) vs Calculated Balance & reconciliation delta pill, Archive/Restore controls.
   - `AccountDetailScreen` & `AccountDetailViewModel` (Screen 17): opening balance, calculated vs bank-reported reconciliation delta, manual balance adjustment controls, SMS suffix & account settings editor, and account-wise transaction history with quick `+ Add Entry`.
   - Verified by `AccountManagementTest` (4 Robolectric + seeded Room integration tests covering CRUD across all account types & archiving, reported vs calculated reconciliation & both manual adjustment modes, credit card settlement & internal transfer anti-double-counting, and SMS masked account suffix matching).
@@ -292,7 +302,7 @@
   - Verified by `FinancialInsightsEngineTest` (1 comprehensive pure-JVM test suite covering all metrics, period filters, anti-double-counting, and insight generation).
 - **Native Jetpack Compose Canvas Charts (`:core-ui`):**
   - `CashFlowCharts.kt`: zero third-party chart libraries; light/dark Material 3 semantic colors via `CashFlowTheme.semanticColors` with TalkBack accessible content descriptions (`IncomeVsExpenseBarChart`, `CategorySpendingDonutChart`, `MonthlySpendingTrendChart`, `SavingsTrendChart`, `SubscriptionBreakdownChart`).
-- **Material 3 Expressive Dashboard & Insights Screens (`:feature-dashboard`, `:feature-insights`):**
+- **Material 3 Dashboard & Insights Screens (`:feature-dashboard`, `:feature-insights`):**
   - `HomeDashboardScreen` & `DashboardViewModel` (Screen 6): hero net balance & savings card, pending clarifications alert banner, 7-day spend & monthly subscription KPI tiles, top spending categories donut chart, deterministic insights, upcoming recurring payments, quick navigation actions, and recent transactions.
   - `FinancialInsightsScreen` & `InsightsViewModel` (Screen 20): Monthly/Quarterly/Yearly filter chips, summary KPIs, deterministic insight cards, and all 5 native Canvas charts.
   - Verified by `DashboardFeatureTest` (1 Robolectric + seeded Room ViewModel test) and `InsightsFeatureTest` (1 Robolectric + seeded Room ViewModel test verifying period switching & transfer exclusion).
@@ -312,7 +322,7 @@
 - **Budgets & Goals CRUD, Live Room Sync & UI (`:feature-insights`, `:core-database`):**
   - Upgraded `BudgetDao.upsert` and `FinancialGoalDao.upsert` in `PlanningDaos.kt` to `@Upsert`.
   - `BudgetsAndGoalsUseCase` & `BudgetsAndGoalsViewModel`: decimal-safe (`Money.parse`) CRUD for overall & category budgets and savings goals, quick goal contributions with automatic `ACTIVE` -> `COMPLETED` promotion on target attainment, and live reactive recomputation whenever transactions change.
-  - `BudgetsAndGoalsScreen` (Screen 21) wired into `insightsNavGraph` (accessible from Dashboard, Insights, and navigation): Material 3 Expressive budget progress cards with warning/exceeded badges, create/delete budget forms, savings goal cards with pace metrics, inline quick `+ Contribute`, and create/delete goal forms.
+  - `BudgetsAndGoalsScreen` (Screen 21) wired into `insightsNavGraph` (accessible from Dashboard, Insights, and navigation): Material 3 budget progress cards with warning/exceeded badges, create/delete budget forms, savings goal cards with pace metrics, inline quick `+ Contribute`, and create/delete goal forms.
   - Verified by `BudgetsAndGoalsFeatureTest` (2 Robolectric + seeded Room integration tests verifying live transaction-driven threshold transitions and savings goal contributions).
 
 ---
@@ -338,7 +348,7 @@
 
 ---
 
-## Phase 13 — Settings, Security/Privacy Screens & Complete 25-Screen Material 3 Expressive Parity
+## Phase 13 — Settings, Security/Privacy Screens & Complete 25-Screen Material 3 Parity
 
 **Status:** Completed & Tested on `dev`
 

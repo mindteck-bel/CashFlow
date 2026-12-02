@@ -17,7 +17,7 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 - `:core` — Pure Kotlin domain models, exact minor-unit `Money` arithmetic, financial calculators, SMS parser, deduplication, and merchant/subscription intelligence
 - `:core-security` — Vault manager, 4-slot key hierarchy, Argon2id/HKDF/AES-GCM/ECDH primitives, encrypted `.cfbk` engine, and OWASP MASVS hardening
 - `:core-database` — SQLCipher Room schema v2, DAOs, repositories, migrations, audit store, and atomic backup snapshot store
-- `:core-design-system` — Material 3 Expressive light/dark WCAG 2.1 AA color schemes, typography (`tnum`), and reusable components
+- `:core-design-system` — Material 3 light/dark WCAG 2.1 AA color schemes, typography (`tnum`), brand motion helpers, and reusable components (library Material 3 Expressive theme APIs are adopted only when listed as such in `DEVELOPMENT_STATUS.md`)
 - `:core-ui` — Shared UI state wrappers, navigation routes, and Canvas financial charts
 - Feature modules: `:feature-authentication`, `:feature-dashboard`, `:feature-transactions`, `:feature-sms`, `:feature-clarification`, `:feature-subscriptions`, `:feature-accounts`, `:feature-insights`, `:feature-settings`, `:feature-backup`
 

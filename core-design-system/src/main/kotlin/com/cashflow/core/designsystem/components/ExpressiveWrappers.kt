@@ -272,8 +272,8 @@ private fun rememberExpressivePressState(
 }
 
 /**
- * Material 3 Expressive morphing scalloped-polygon loading indicator that smoothly
- * oscillates between a soft circle and an 8-lobed rounded badge while rotating.
+ * Custom Canvas morphing scalloped-polygon loading indicator (CashFlow lookalike).
+ * Prefer androidx.compose.material3.LoadingIndicator when that library API is adopted.
  */
 @Composable
 fun CashFlowLoadingIndicator(
@@ -384,7 +384,8 @@ fun CashFlowCard(
 }
 
 /**
- * Expressive tinted icon container using a soft squircle shape for feature cards and list rows.
+ * Branded tinted icon container using a soft squircle shape for feature cards and list rows.
+ * Product-specific chrome — not a Material 3 Expressive library component.
  */
 @Composable
 fun CashFlowExpressiveIconBadge(

@@ -7,8 +7,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Material 3 Expressive typography scale with tabular numerals ("tnum") enforced
+ * Material 3 typography scale with tabular numerals ("tnum") enforced
  * on display/amount styles so currency figures align cleanly without jitter.
+ * Emphasized Expressive type roles are not used until the library theme is adopted.
  */
 private const val TABULAR_NUMERALS = "tnum"
 

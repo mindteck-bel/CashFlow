@@ -17,7 +17,7 @@ import kotlin.math.pow
 
 /**
  * Phase 20 automated WCAG 2.1 AA contrast & design-token verification across both
- * Light and Dark Material 3 Expressive color schemes, semantic financial tokens,
+ * Light and Dark Material 3 color schemes, semantic financial tokens,
  * dark hero gradient tokens, and tabular-numeral typography scale.
  */
 class DesignSystemAccessibilityAndTokensTest {

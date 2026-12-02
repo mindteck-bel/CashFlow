@@ -59,8 +59,13 @@ object CashFlowTheme {
 }
 
 /**
- * Root CashFlow Material 3 Expressive theme built on stable Material 3 1.4.0 APIs
- * paired with [CashFlowMotion] expressive spring physics.
+ * Root CashFlow Material 3 theme.
+ *
+ * Hosts standard [MaterialTheme] with CashFlow brand color/type/shape tokens and
+ * [CashFlowMotion] spring helpers. This is **not** library Material 3 Expressive
+ * (`MaterialExpressiveTheme` / `MotionScheme`) until those APIs are wired on a
+ * material3 line that exposes them (1.5.0+).
+ *
  * Dynamic color defaults to OFF to preserve the graphite + emerald financial palette,
  * and semantic financial colors remain immutable even when dynamic color is opted in.
  */
