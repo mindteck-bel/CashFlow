@@ -2,18 +2,26 @@ package com.cashflow.feature.subscriptions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cashflow.core.error.AppError
 import com.cashflow.core.error.AppResult
 import com.cashflow.core.intelligence.SubscriptionDetectionEngine
 import com.cashflow.core.intelligence.SubscriptionPortfolioSummary
 import com.cashflow.core.model.BillingCycle
+import com.cashflow.core.model.FinancialObligation
+import com.cashflow.core.model.FinancialObligationKind
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.RecurringPaymentPattern
 import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.money.CurrencyCode
+import com.cashflow.core.money.Money
+import com.cashflow.core.repository.FinancialObligationRepository
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
+import com.cashflow.core.time.CashFlowDateFormatter
+import com.cashflow.core.time.WallClock
 import com.cashflow.feature.subscriptions.domain.ManualSubscriptionInput
 import com.cashflow.feature.subscriptions.domain.SubscriptionManagementUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +35,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
 
 data class SubscriptionDashboardUiState(
@@ -205,5 +214,100 @@ class SubscriptionDetailViewModel @Inject constructor(
             useCase.deleteSubscription(id)
             _uiState.update { it.copy(deleted = true) }
         }
+    }
+}
+
+data class ObligationsUiState(
+    val upcoming: List<FinancialObligation> = emptyList(),
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class ObligationsViewModel @Inject constructor(
+    private val obligationRepository: FinancialObligationRepository,
+    private val wallClock: WallClock,
+) : ViewModel() {
+
+    private val messageFlow = MutableStateFlow<String?>(null)
+
+    val uiState: StateFlow<ObligationsUiState> = combine(
+        obligationRepository.observeAll(),
+        messageFlow,
+    ) { all, msg ->
+        val upcoming = all
+            .filter {
+                it.status == FinancialObligationStatus.UPCOMING ||
+                    it.status == FinancialObligationStatus.OVERDUE
+            }
+            .sortedWith(compareBy({ it.dueDateLocal }, { it.title }))
+        ObligationsUiState(upcoming = upcoming, statusMessage = msg)
+    }.flowOn(Dispatchers.Default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = ObligationsUiState(),
+    )
+
+    fun addObligation(
+        title: String,
+        amountInput: String,
+        dueDateLocal: String,
+        kind: FinancialObligationKind = FinancialObligationKind.OTHER,
+    ) {
+        viewModelScope.launch {
+            when (val result = createObligation(title, amountInput, dueDateLocal, kind)) {
+                is AppResult.Success -> messageFlow.value = "Added obligation '${result.value.title}'"
+                is AppResult.Failure -> messageFlow.value = result.error.message
+            }
+        }
+    }
+
+    fun markPaid(obligationId: String) {
+        viewModelScope.launch {
+            val existing = obligationRepository.getById(obligationId) ?: return@launch
+            val now = wallClock.nowEpochMs()
+            obligationRepository.upsert(
+                existing.copy(
+                    status = FinancialObligationStatus.PAID,
+                    paidAtEpochMs = now,
+                    updatedAtEpochMs = now,
+                ),
+            )
+            messageFlow.value = "Marked '${existing.title}' as paid"
+        }
+    }
+
+    private suspend fun createObligation(
+        title: String,
+        amountInput: String,
+        dueDateLocal: String,
+        kind: FinancialObligationKind,
+    ): AppResult<FinancialObligation> {
+        val cleanTitle = title.trim()
+        if (cleanTitle.length < 2) {
+            return AppResult.Failure(AppError.ValidationError("INVALID_TITLE", "Title must be at least 2 characters"))
+        }
+        val parsedMoney = when (val res = Money.parse(amountInput, CurrencyCode.INR)) {
+            is AppResult.Failure -> return res
+            is AppResult.Success -> res.value
+        }
+        if (parsedMoney.amountMinor < 0L) {
+            return AppResult.Failure(AppError.ValidationError("INVALID_AMOUNT", "Amount cannot be negative"))
+        }
+        val dueIso = CashFlowDateFormatter.parseToIso(dueDateLocal)
+            ?: return AppResult.Failure(AppError.ValidationError("INVALID_DATE", "Pick a valid due date"))
+        val now = wallClock.nowEpochMs()
+        val obligation = FinancialObligation(
+            id = "obl_${UUID.randomUUID().toString().take(12)}",
+            title = cleanTitle,
+            kind = kind,
+            status = FinancialObligationStatus.UPCOMING,
+            amountMinor = parsedMoney.amountMinor,
+            currency = CurrencyCode.INR,
+            dueDateLocal = dueIso,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        obligationRepository.upsert(obligation)
+        return AppResult.Success(obligation)
     }
 }

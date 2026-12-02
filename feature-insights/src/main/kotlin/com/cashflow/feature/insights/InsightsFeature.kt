@@ -2,8 +2,6 @@ package com.cashflow.feature.insights
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +42,7 @@ import com.cashflow.core.ui.charts.IncomeVsExpenseBarChart
 import com.cashflow.core.ui.charts.MonthlySpendingTrendChart
 import com.cashflow.core.ui.charts.SavingsTrendChart
 import com.cashflow.core.ui.charts.SubscriptionBreakdownChart
+import com.cashflow.core.ui.components.CashFlowSegmentedControl
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -132,7 +130,6 @@ fun NavGraphBuilder.insightsNavGraph(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FinancialInsightsScreen(
     onNavigate: (CashFlowRoute) -> Unit,
@@ -147,15 +144,14 @@ fun FinancialInsightsScreen(
         onLockVault = onLockVault,
     ) {
         item(key = "period_selector") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InsightsPeriod.entries.forEach { period ->
-                    FilterChip(
-                        selected = state.selectedPeriod == period,
-                        onClick = { viewModel.selectPeriod(period) },
-                        label = { Text(period.name.lowercase().replaceFirstChar { it.uppercaseChar() }) },
-                    )
-                }
-            }
+            CashFlowSegmentedControl(
+                options = InsightsPeriod.entries,
+                selected = state.selectedPeriod,
+                onSelected = viewModel::selectPeriod,
+                label = { period ->
+                    period.name.lowercase().replaceFirstChar { it.uppercaseChar() }
+                },
+            )
         }
 
         if (snap.portfolio.ownedAccountCount > 0) {

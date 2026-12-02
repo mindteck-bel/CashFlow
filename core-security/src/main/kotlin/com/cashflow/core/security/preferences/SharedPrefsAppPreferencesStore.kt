@@ -38,6 +38,9 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
     private val _contactMatchingEnabled = MutableStateFlow(prefs.getBoolean(KEY_CONTACT_MATCHING_ENABLED, false))
     override val contactMatchingEnabled: StateFlow<Boolean> = _contactMatchingEnabled.asStateFlow()
 
+    private val _allowScreenCapture = MutableStateFlow(prefs.getBoolean(KEY_ALLOW_SCREEN_CAPTURE, false))
+    override val allowScreenCapture: StateFlow<Boolean> = _allowScreenCapture.asStateFlow()
+
     override fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
         _appearance.value = _appearance.value.copy(themeMode = mode)
@@ -113,6 +116,11 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         _contactMatchingEnabled.value = enabled
     }
 
+    override fun setAllowScreenCapture(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ALLOW_SCREEN_CAPTURE, enabled).apply()
+        _allowScreenCapture.value = enabled
+    }
+
     private fun persistNotificationCapture(state: NotificationCapturePreferences) {
         prefs.edit()
             .putStringSet(
@@ -177,5 +185,6 @@ class SharedPrefsAppPreferencesStore @Inject constructor(
         private const val KEY_CAPTURE_DISABLED_CATEGORIES = "notif_capture_disabled_categories"
         private const val KEY_CAPTURE_DISABLED_PACKAGES = "notif_capture_disabled_packages"
         private const val KEY_CONTACT_MATCHING_ENABLED = "privacy_contact_matching_enabled"
+        private const val KEY_ALLOW_SCREEN_CAPTURE = "privacy_allow_screen_capture"
     }
 }

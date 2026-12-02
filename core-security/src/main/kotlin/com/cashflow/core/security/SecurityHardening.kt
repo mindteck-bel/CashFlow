@@ -16,12 +16,23 @@ import javax.inject.Singleton
 
 /**
  * Applies screen capture and Recents thumbnail hardening to sensitive Activities.
+ *
+ * @param allowScreenCapture when true, clears [WindowManager.LayoutParams.FLAG_SECURE]
+ * and enables Recents screenshots. Defaults to hardened (false).
  */
 object ActivitySecurityHardening {
-    fun applyWindowSecurity(activity: Activity) {
-        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.setRecentsScreenshotEnabled(false)
+    @JvmOverloads
+    fun applyWindowSecurity(activity: Activity, allowScreenCapture: Boolean = false) {
+        if (allowScreenCapture) {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.setRecentsScreenshotEnabled(true)
+            }
+        } else {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.setRecentsScreenshotEnabled(false)
+            }
         }
     }
 }

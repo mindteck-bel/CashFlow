@@ -80,14 +80,77 @@ fun SubscriptionDashboardScreen(
     onLockVault: () -> Unit,
     onOpenDetail: (String) -> Unit,
     viewModel: SubscriptionDashboardViewModel = hiltViewModel(),
+    obligationsViewModel: ObligationsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val obligationsState by obligationsViewModel.uiState.collectAsStateWithLifecycle()
     var showAddForm by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
     var amountInput by remember { mutableStateOf("") }
     var cycleInput by remember { mutableStateOf(BillingCycle.MONTHLY) }
     var customDaysInput by remember { mutableStateOf("28") }
     var nextDueInput by remember { mutableStateOf(LocalDate.now().plusMonths(1).toString()) }
+    var showAddObligation by remember { mutableStateOf(false) }
+    var obligationTitle by remember { mutableStateOf("") }
+    var obligationAmount by remember { mutableStateOf("") }
+    var obligationDue by remember { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
+
+    if (showAddObligation) {
+        AlertDialog(
+            onDismissRequest = { showAddObligation = false },
+            title = { Text("Add financial obligation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = obligationTitle,
+                        onValueChange = { obligationTitle = it },
+                        label = { Text("Title (e.g. Electricity bill)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = obligationAmount,
+                        onValueChange = { obligationAmount = it },
+                        label = { Text("Amount") },
+                        prefix = { Text("₹") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    CashFlowDatePickerField(
+                        isoDate = obligationDue,
+                        onIsoDateSelected = { obligationDue = it },
+                        label = "Due date",
+                        allowFutureDates = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        obligationsViewModel.addObligation(
+                            title = obligationTitle,
+                            amountInput = obligationAmount,
+                            dueDateLocal = obligationDue,
+                        )
+                        obligationTitle = ""
+                        obligationAmount = ""
+                        obligationDue = LocalDate.now().plusDays(7).toString()
+                        showAddObligation = false
+                    },
+                    enabled = obligationTitle.trim().length >= 2 && obligationAmount.isNotBlank(),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddObligation = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     FeatureShellScreen(
         title = "Subscriptions",
@@ -153,6 +216,78 @@ fun SubscriptionDashboardScreen(
             item {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
                     Text(msg, modifier = Modifier.padding(12.dp))
+                }
+            }
+        }
+        obligationsState.statusMessage?.let { msg ->
+            item(key = "obligation_status") {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Text(msg, modifier = Modifier.padding(12.dp))
+                }
+            }
+        }
+
+        item(key = "obligations_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Financial obligations (${obligationsState.upcoming.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                TextButton(onClick = { showAddObligation = true }) {
+                    Text("+ Add")
+                }
+            }
+        }
+        if (obligationsState.upcoming.isEmpty()) {
+            item(key = "obligations_empty") {
+                Text(
+                    text = "Track one-off bills, EMIs, and premiums due soon.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            items(
+                items = obligationsState.upcoming,
+                key = { "obl_${it.id}" },
+                contentType = { "obligation_row" },
+            ) { obligation ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(obligation.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Due ${CashFlowDateFormatter.formatDisplay(obligation.dueDateLocal)} • ${obligation.status.name.lowercase().replaceFirstChar { it.uppercaseChar() }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = obligation.amount.formatDisplay(),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            TextButton(onClick = { obligationsViewModel.markPaid(obligation.id) }) {
+                                Text("Paid")
+                            }
+                        }
+                    }
                 }
             }
         }

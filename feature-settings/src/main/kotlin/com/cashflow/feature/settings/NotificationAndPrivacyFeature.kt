@@ -377,6 +377,7 @@ class PrivacyAndDataViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(PrivacyDataUiState())
     val uiState: StateFlow<PrivacyDataUiState> = _uiState.asStateFlow()
     val contactMatchingEnabled: StateFlow<Boolean> = appPreferencesStore.contactMatchingEnabled
+    val allowScreenCapture: StateFlow<Boolean> = appPreferencesStore.allowScreenCapture
 
     init {
         refresh()
@@ -390,6 +391,20 @@ class PrivacyAndDataViewModel @Inject constructor(
                     "Local contact matching turned on for incoming UPI payments."
                 } else {
                     "Local contact matching turned off."
+                },
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun setAllowScreenCapture(enabled: Boolean) {
+        appPreferencesStore.setAllowScreenCapture(enabled)
+        _uiState.update {
+            it.copy(
+                statusMessage = if (enabled) {
+                    "Screen capture allowed. Screenshots and Recents previews can include vault contents."
+                } else {
+                    "Screen capture blocked again (default). Screenshots and Recents previews stay protected."
                 },
                 errorMessage = null,
             )
@@ -564,6 +579,7 @@ fun PrivacyAndDataManagementScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val contactMatchingEnabled by viewModel.contactMatchingEnabled.collectAsStateWithLifecycle()
+    val allowScreenCapture by viewModel.allowScreenCapture.collectAsStateWithLifecycle()
     val notificationAccessController = rememberNotificationAccessController()
     val readSmsController = com.cashflow.core.ui.permissions.rememberReadSmsPermissionController()
     val accessState = notificationAccessController.state
@@ -584,6 +600,7 @@ fun PrivacyAndDataManagementScreen(
     }
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
     var showSmsPurgeDialog by rememberSaveable { mutableStateOf(false) }
+    var showScreenCaptureConfirm by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(showSmsPurgeDialog) {
         if (showSmsPurgeDialog) {
@@ -591,6 +608,35 @@ fun PrivacyAndDataManagementScreen(
         } else {
             viewModel.clearSmsPurgePreview()
         }
+    }
+
+    if (showScreenCaptureConfirm) {
+        AlertDialog(
+            onDismissRequest = { showScreenCaptureConfirm = false },
+            title = { Text("Allow screen capture?") },
+            text = {
+                Text(
+                    "CashFlow blocks screenshots and Recents thumbnails by default so vault balances " +
+                        "and transactions stay private. Enabling this lets Android capture the app screen, " +
+                        "including while the vault is unlocked. You can turn it off again anytime.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showScreenCaptureConfirm = false
+                        viewModel.setAllowScreenCapture(true)
+                    },
+                ) {
+                    Text("Allow screen capture")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showScreenCaptureConfirm = false }) {
+                    Text("Keep protected")
+                }
+            },
+        )
     }
 
     if (showSmsPurgeDialog) {
@@ -781,6 +827,25 @@ fun PrivacyAndDataManagementScreen(
                                 viewModel.setContactMatchingEnabled(true)
                             } else {
                                 contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "screen_capture_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    NotificationToggleRow(
+                        title = "Allow Screen Capture",
+                        subtitle = "Off by default. Blocks screenshots and Recents previews so vault contents stay private. Only enable if you need to capture the screen.",
+                        checked = allowScreenCapture,
+                        onCheckedChange = { wantEnabled ->
+                            if (!wantEnabled) {
+                                viewModel.setAllowScreenCapture(false)
+                            } else {
+                                showScreenCaptureConfirm = true
                             }
                         },
                     )

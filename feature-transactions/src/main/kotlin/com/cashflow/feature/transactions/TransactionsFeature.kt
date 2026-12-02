@@ -69,6 +69,7 @@ import com.cashflow.core.money.Money
 import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
+import com.cashflow.core.ui.components.CashFlowHorizontalFilterRow
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 
@@ -274,62 +275,50 @@ fun TransactionListScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text("Status", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VerificationStatus.entries.forEach { status ->
-                                FilterChip(
-                                    selected = status in state.filter.verificationStatuses,
-                                    onClick = { viewModel.toggleVerificationStatus(status) },
-                                    label = { Text(status.displayLabel()) },
-                                )
-                            }
-                        }
+                        CashFlowHorizontalFilterRow(
+                            options = VerificationStatus.entries,
+                            selectedPredicate = { it in state.filter.verificationStatuses },
+                            onToggle = { viewModel.toggleVerificationStatus(it) },
+                            label = { it.displayLabel() },
+                        )
 
                         Text("Type", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(
+                        CashFlowHorizontalFilterRow(
+                            options = listOf(
                                 TransactionType.EXPENSE,
                                 TransactionType.INCOME,
                                 TransactionType.INTERNAL_TRANSFER,
                                 TransactionType.CREDIT_CARD_PAYMENT,
                                 TransactionType.REFUND,
                                 TransactionType.EMI,
-                            ).forEach { type ->
-                                FilterChip(
-                                    selected = type in state.filter.transactionTypes,
-                                    onClick = { viewModel.toggleTransactionType(type) },
-                                    label = { Text(type.displayLabel()) },
-                                )
-                            }
-                        }
+                            ),
+                            selectedPredicate = { it in state.filter.transactionTypes },
+                            onToggle = { viewModel.toggleTransactionType(it) },
+                            label = { it.displayLabel() },
+                        )
 
                         if (state.accounts.isNotEmpty()) {
                             Text("Account", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                state.accounts.forEach { acc ->
-                                    FilterChip(
-                                        selected = state.filter.accountId == acc.id,
-                                        onClick = {
-                                            viewModel.selectAccount(if (state.filter.accountId == acc.id) null else acc.id)
-                                        },
-                                        label = { Text(acc.name) },
-                                    )
-                                }
-                            }
+                            CashFlowHorizontalFilterRow(
+                                options = state.accounts,
+                                selectedPredicate = { state.filter.accountId == it.id },
+                                onToggle = { acc ->
+                                    viewModel.selectAccount(if (state.filter.accountId == acc.id) null else acc.id)
+                                },
+                                label = { it.name },
+                            )
                         }
 
                         if (state.categories.isNotEmpty()) {
                             Text("Category", style = MaterialTheme.typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                state.categories.take(10).forEach { cat ->
-                                    FilterChip(
-                                        selected = state.filter.categoryId == cat.id,
-                                        onClick = {
-                                            viewModel.selectCategory(if (state.filter.categoryId == cat.id) null else cat.id)
-                                        },
-                                        label = { Text(cat.name) },
-                                    )
-                                }
-                            }
+                            CashFlowHorizontalFilterRow(
+                                options = state.categories.take(10),
+                                selectedPredicate = { state.filter.categoryId == it.id },
+                                onToggle = { cat ->
+                                    viewModel.selectCategory(if (state.filter.categoryId == cat.id) null else cat.id)
+                                },
+                                label = { it.name },
+                            )
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -101,6 +101,9 @@ fun AccountManagementScreen(
     var loanEmiAmountInput by remember { mutableStateOf("") }
     var loanEmiDayInput by remember { mutableStateOf("") }
     var activePendingGroup by remember { mutableStateOf<PendingDetectedAccountGroup?>(null) }
+    val groupedActiveAccounts = remember(state.activeAccounts) {
+        groupActiveAccounts(state.activeAccounts)
+    }
 
     activePendingGroup?.let { group ->
         PendingAccountConfirmationDialog(
@@ -443,17 +446,26 @@ fun AccountManagementScreen(
                 )
             }
         } else {
-            items(
-                items = state.activeAccounts,
-                key = { it.id },
-                contentType = { "account_card" },
-            ) { account ->
-                AccountCard(
-                    account = account,
-                    reconciliation = state.reconciliationsByAccountId[account.id],
-                    onClick = { onOpenDetail(account.id) },
-                    onToggleArchive = { viewModel.setArchived(account.id, archived = true) },
-                )
+            groupedActiveAccounts.forEach { section ->
+                item(key = "account_section_${section.key}", contentType = "section_header") {
+                    Text(
+                        text = "${section.title} (${section.accounts.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(
+                    items = section.accounts,
+                    key = { it.id },
+                    contentType = { "account_card" },
+                ) { account ->
+                    AccountCard(
+                        account = account,
+                        reconciliation = state.reconciliationsByAccountId[account.id],
+                        onClick = { onOpenDetail(account.id) },
+                        onToggleArchive = { viewModel.setArchived(account.id, archived = true) },
+                    )
+                }
             }
         }
 
@@ -640,77 +652,111 @@ private fun AccountCard(
                 }
             }
 
-            if (account.accountType == AccountType.CREDIT_CARD) {
-                val outstanding = reconciliation?.outstandingLiability
-                    ?: Money(account.creditCardOutstandingMinor ?: kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
-                val availLimit = reconciliation?.availableCreditLimit
-                    ?: account.availableCreditLimitMinor?.let { Money(it, account.currency) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text("Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(outstanding.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Available limit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = availLimit?.formatDisplay() ?: "—",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            } else if (account.accountType == AccountType.LOAN) {
-                val principalLeft = reconciliation?.outstandingLiability
-                    ?: Money(kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text("Principal left", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(principalLeft.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Monthly EMI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = account.loanEmiAmountMinor?.let { Money(it, account.currency).formatDisplay() } ?: "—",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        account.loanInterestRateBps?.let { bps ->
+            when (account.accountType) {
+                AccountType.CREDIT_CARD -> {
+                    val outstanding = reconciliation?.outstandingLiability
+                        ?: Money(account.creditCardOutstandingMinor ?: kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
+                    val availLimit = reconciliation?.availableCreditLimit
+                        ?: account.availableCreditLimitMinor?.let { Money(it, account.currency) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text("Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(outstanding.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Available limit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = "${formatBpsPercent(bps)}% p.a.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = availLimit?.formatDisplay() ?: "—",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text("Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Bank balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            text = reported?.formatDisplay() ?: "Not synced yet",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        reportedAt?.let {
+                AccountType.LOAN -> {
+                    val principalLeft = reconciliation?.outstandingLiability
+                        ?: Money(kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor)), account.currency)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text("Principal left", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(principalLeft.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Monthly EMI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                text = "Updated ${formatEpochLocalDate(it)}",
+                                text = account.loanEmiAmountMinor?.let { Money(it, account.currency).formatDisplay() } ?: "—",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            account.loanInterestRateBps?.let { bps ->
+                                Text(
+                                    text = "${formatBpsPercent(bps)}% p.a.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                AccountType.MEAL_BENEFIT -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text(
+                                "Remaining benefit balance",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Last reported", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = reported?.formatDisplay() ?: "Not synced yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            reportedAt?.let {
+                                Text(
+                                    text = "Updated ${formatEpochLocalDate(it)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column {
+                            Text("Balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(calc.formatDisplay(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Bank balance", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = reported?.formatDisplay() ?: "Not synced yet",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            reportedAt?.let {
+                                Text(
+                                    text = "Updated ${formatEpochLocalDate(it)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -1192,6 +1238,49 @@ fun AccountType.displayLabel(): String = when (this) {
     AccountType.WALLET -> "Wallet"
     AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
     AccountType.CUSTOM -> "Custom"
+}
+
+private data class AccountSection(
+    val key: String,
+    val title: String,
+    val accounts: List<Account>,
+)
+
+private fun groupActiveAccounts(accounts: List<Account>): List<AccountSection> {
+    val ordered = listOf(
+        "bank" to "Bank Accounts",
+        "credit_cards" to "Credit Cards",
+        "loans" to "Loans",
+        "meal_benefit" to "Meal / Benefit Cards",
+        "wallets" to "Wallets",
+        "cash" to "Cash",
+        "other" to "Other",
+    )
+    val buckets = ordered.associate { it.first to mutableListOf<Account>() }
+    accounts.forEach { account ->
+        val key = when (account.accountType) {
+            AccountType.BANK,
+            AccountType.SAVINGS,
+            AccountType.SALARY,
+            AccountType.UPI_LINKED,
+            -> "bank"
+            AccountType.CREDIT_CARD -> "credit_cards"
+            AccountType.LOAN -> "loans"
+            AccountType.MEAL_BENEFIT -> "meal_benefit"
+            AccountType.WALLET -> "wallets"
+            AccountType.CASH -> "cash"
+            AccountType.CUSTOM -> "other"
+        }
+        buckets.getValue(key).add(account)
+    }
+    return ordered.mapNotNull { (key, title) ->
+        val sectionAccounts = buckets.getValue(key)
+        if (sectionAccounts.isEmpty()) {
+            null
+        } else {
+            AccountSection(key = key, title = title, accounts = sectionAccounts)
+        }
+    }
 }
 
 private fun formatBpsPercent(bps: Int): String =

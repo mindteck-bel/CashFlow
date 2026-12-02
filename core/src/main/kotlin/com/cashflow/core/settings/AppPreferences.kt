@@ -52,6 +52,8 @@ interface AppPreferencesStore {
     val notifications: StateFlow<NotificationPreferencesState>
     val notificationCapture: StateFlow<NotificationCapturePreferences>
     val contactMatchingEnabled: StateFlow<Boolean>
+    /** Off by default. When false, FLAG_SECURE blocks screenshots and Recents thumbnails. */
+    val allowScreenCapture: StateFlow<Boolean>
 
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColorEnabled(enabled: Boolean)
@@ -61,4 +63,5 @@ interface AppPreferencesStore {
     fun setNotificationPackageEnabled(packageName: String, enabled: Boolean)
     fun resetNotificationCaptureDefaults()
     fun setContactMatchingEnabled(enabled: Boolean)
+    fun setAllowScreenCapture(enabled: Boolean)
 }

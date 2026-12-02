@@ -135,8 +135,20 @@ fun WelcomeOnboardingScreen(
             item {
                 CashFlowHeroCard {
                     Text(
-                        text = "Welcome to CashFlow",
+                        text = "CashFlow",
                         style = MaterialTheme.typography.headlineLarge,
+                        color = CashFlowTheme.semanticColors.heroContent,
+                    )
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+                    Text(
+                        text = "Your money. Your control.",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CashFlowTheme.semanticColors.heroContentMuted,
+                    )
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
+                    Text(
+                        text = "Welcome",
+                        style = MaterialTheme.typography.headlineSmall,
                         color = CashFlowTheme.semanticColors.heroContent,
                     )
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))

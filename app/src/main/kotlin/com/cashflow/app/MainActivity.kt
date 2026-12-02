@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,13 +44,18 @@ class MainActivity : FragmentActivity() {
     private var pendingDeepLinkRoute by mutableStateOf<ValidatedAppIntent.SafeInternalRoute?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        ActivitySecurityHardening.applyWindowSecurity(this)
+        // Hardened by default until preferences are injected and observed.
+        ActivitySecurityHardening.applyWindowSecurity(this, allowScreenCapture = false)
         super.onCreate(savedInstanceState)
         sanitizeIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
             val sessionState by vaultSessionManager.sessionState.collectAsStateWithLifecycle()
             val appearance by appPreferencesStore.appearance.collectAsStateWithLifecycle()
+            val allowScreenCapture by appPreferencesStore.allowScreenCapture.collectAsStateWithLifecycle()
+            LaunchedEffect(allowScreenCapture) {
+                ActivitySecurityHardening.applyWindowSecurity(this@MainActivity, allowScreenCapture)
+            }
             val darkTheme = when (appearance.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -94,6 +100,12 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         showPrivacyCurtain = false
+        if (::appPreferencesStore.isInitialized) {
+            ActivitySecurityHardening.applyWindowSecurity(
+                this,
+                allowScreenCapture = appPreferencesStore.allowScreenCapture.value,
+            )
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

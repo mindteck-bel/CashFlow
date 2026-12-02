@@ -35,9 +35,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -98,16 +100,39 @@ fun VaultLockScreen(
                 EnvironmentWarningBanner(report = state.environmentReport)
             }
             item {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Vault Locked",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(52.dp),
-                )
-                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "CashFlow vault",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                 Text(
-                    text = "Unlock CashFlow",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = "CashFlow",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xxs))
+                Text(
+                    text = "Your money. Your control.",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
+                Text(
+                    text = "Welcome Back",
+                    style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                 )
             }
