@@ -284,8 +284,8 @@ fun FeatureShellScreen(
         } else {
             CashFlowTheme.spacing.md
         }
-        val effectsSpec = CashFlowMotion.expressiveEffectsSpec<Float>()
-        val spatialSpec = CashFlowMotion.expressiveSpatialSpec<Float>()
+        val effectsSpec = CashFlowMotion.themeEffectsSpec<Float>()
+        val spatialSpec = CashFlowMotion.themeSpatialSpec<Float>()
         AnimatedContent(
             targetState = isLoading,
             transitionSpec = {

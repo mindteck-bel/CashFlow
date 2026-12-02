@@ -33,7 +33,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -699,7 +700,10 @@ private fun BudgetEditorBottomSheet(
         periodType: BudgetPeriodType,
     ) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var limitInput by remember(existing?.id) {
         mutableStateOf(
@@ -849,7 +853,10 @@ private fun GoalEditorBottomSheet(
         notes: String?,
     ) -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
     var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
     var targetInput by remember(existing?.id) {
         mutableStateOf(

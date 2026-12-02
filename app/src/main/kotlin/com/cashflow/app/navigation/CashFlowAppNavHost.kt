@@ -194,8 +194,9 @@ private fun AuthenticatedAppShell(
                     TopLevelTab.entries.forEach { tab ->
                         val selected = currentDestination?.hasRoute(tab.route::class) == true
                         val iconScale by animateFloatAsState(
-                            targetValue = if (selected) 1.12f else 1f,
-                            animationSpec = CashFlowMotion.fastSpatialSpec(),
+                            // Calm selection scale — expressive motion, not oversized bounce.
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = CashFlowMotion.themeFastSpatialSpec(),
                             label = "nav_icon_scale_${tab.name}",
                         )
                         NavigationBarItem(

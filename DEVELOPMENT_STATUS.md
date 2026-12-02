@@ -1,12 +1,12 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 3 components)  
+**Last Updated:** 2026-12-02 (Material 3 Expressive migration — Phase 4 nav/sheets)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
 
-CashFlow Compose UI is on **Material 3 `1.5.0`** with library **`MaterialExpressiveTheme` + `MotionScheme.expressive()`**. `CashFlowLoadingIndicator` now wraps library **`ContainedLoadingIndicator`** (`@OptIn(ExperimentalMaterial3ExpressiveApi)`). Buttons/cards use theme motion for calm press scale and keep brand borders/min-heights. Product-specific widgets (hero card, OTP PIN, brand logo, status badges) stay custom. Nav/sheets refinement is Phase 4.
+CashFlow Compose UI is on **Material 3 `1.5.0`** with library **`MaterialExpressiveTheme` + `MotionScheme.expressive()`**. `CashFlowLoadingIndicator` wraps **`ContainedLoadingIndicator`** (`@OptIn(ExperimentalMaterial3ExpressiveApi)`). Buttons/cards use theme motion. Bottom nav stays M3 **`NavigationBar`** (not `ShortNavigationBar`) with calm theme-motion selection scale. Sheets use **`rememberBottomSheetState`** (Hidden + Expanded). Segmented/filter selection remains M3. Product-specific hero/OTP/logo/badges stay custom.
 
 **Toolchain note (Phase 1):** material3 `1.5.0` requires `compileSdk 37` and AGP `9.1+`. CashFlow now uses AGP `9.1.1`, Gradle `9.3.1`, Kotlin/KSP `2.2.21`, Hilt `2.57.2`, with temporary `android.builtInKotlin=false` + `android.newDsl=false` so existing module scripts keep working. `targetSdk` remains `35`. Robolectric unit tests pin `sdk=35` via `robolectric.properties`.
 
@@ -62,7 +62,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** with library **`MaterialExpress
 | **M3 Expressive Phase 1** | material3 `1.5.0` + BOM `2026.08.00`; AGP 9.1.1 / Gradle 9.3.1 / Kotlin 2.2.21 / compileSdk 37 | Completed & Tested | `dev` | Suite green; Expressive APIs on classpath, theme not swapped yet |
 | **M3 Expressive Phase 2** | `MaterialExpressiveTheme` + `MotionScheme.expressive()` inside `CashFlowTheme` (brand tokens kept) | Completed & Tested | `dev` | Theme + motion wired; lookalike wrappers still in use |
 | **M3 Expressive Phase 3** | Library ContainedLoadingIndicator; calm theme-motion press on buttons/cards; keep hero/OTP/logo | Completed & Tested | `dev` | ContainedLoadingIndicator still ExperimentalMaterial3ExpressiveApi opt-in |
-| **M3 Expressive Phase 4** | Navigation / sheets / selection refinement (calm financial UI) | Pending | `dev` | — |
+| **M3 Expressive Phase 4** | Keep NavigationBar; theme-motion nav icons; rememberBottomSheetState; keep SegmentedButton | Completed & Tested | `dev` | ShortNavigationBar skipped (5-tab IA) |
 | **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist | Pending | `dev` | — |
 
 ### Stabilization known limitations (honest)
