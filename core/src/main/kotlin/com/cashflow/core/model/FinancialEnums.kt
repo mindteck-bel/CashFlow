@@ -12,11 +12,15 @@ enum class AccountType {
     CASH,
     UPI_LINKED,
     WALLET,
+    MEAL_BENEFIT,
     CUSTOM,
     ;
 
     val isBankAccount: Boolean
         get() = this == BANK || this == SAVINGS || this == SALARY || this == UPI_LINKED
+
+    val isMealBenefit: Boolean
+        get() = this == MEAL_BENEFIT
 
     val isLiability: Boolean
         get() = this == CREDIT_CARD || this == LOAN
@@ -142,7 +146,26 @@ enum class TransactionType {
     LOAN_DISBURSEMENT,
     LOAN_REPAYMENT,
     INVESTMENT,
+    EMPLOYER_BENEFIT,
     OTHER,
+}
+
+@Serializable
+enum class FinancialObligationKind {
+    UTILITY_BILL,
+    LOAN_EMI,
+    CREDIT_CARD_PAYMENT,
+    INSURANCE_PREMIUM,
+    SUBSCRIPTION_RENEWAL,
+    OTHER,
+}
+
+@Serializable
+enum class FinancialObligationStatus {
+    UPCOMING,
+    OVERDUE,
+    PAID,
+    CANCELLED,
 }
 
 @Serializable

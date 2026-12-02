@@ -4,6 +4,7 @@ import com.cashflow.core.model.Account
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
 import com.cashflow.core.model.FinancialGoal
+import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
@@ -25,7 +26,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class CashFlowBackupSnapshot(
-    val schemaVersion: Int = 3,
+    val schemaVersion: Int = 4,
     val exportedAtEpochMs: Long,
     val includesSmsHistory: Boolean = false,
     val accounts: List<Account> = emptyList(),
@@ -43,6 +44,8 @@ data class CashFlowBackupSnapshot(
     val smsMessages: List<SmsMessageRecord> = emptyList(),
     val smsProcessingHistory: List<SmsProcessingHistoryRecord> = emptyList(),
     val ignoredAccountReferences: List<IgnoredAccountReference> = emptyList(),
+    /** Present from schema v4; empty default keeps v3 restore payloads decode-compatible. */
+    val financialObligations: List<FinancialObligation> = emptyList(),
 ) {
     fun recordCounts(): Map<String, Int> = linkedMapOf(
         "accounts" to accounts.size,
@@ -62,6 +65,9 @@ data class CashFlowBackupSnapshot(
     ).apply {
         if (schemaVersion >= 3 || ignoredAccountReferences.isNotEmpty()) {
             put("ignoredAccountReferences", ignoredAccountReferences.size)
+        }
+        if (schemaVersion >= 4 || financialObligations.isNotEmpty()) {
+            put("financialObligations", financialObligations.size)
         }
     }
 }

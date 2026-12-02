@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -39,6 +40,7 @@ import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.repository.SmsAuditRepository
+import com.cashflow.core.repository.SmsDataPurgeResult
 import com.cashflow.core.repository.SmsDataPurgeStore
 import com.cashflow.core.security.SecurityEventLogger
 import com.cashflow.core.security.SecurityEventSeverity
@@ -354,6 +356,8 @@ data class PrivacyDataUiState(
     val isLoading: Boolean = false,
     val isReauthFresh: Boolean = false,
     val recordCounts: Map<String, Int> = emptyMap(),
+    val smsPurgePreview: SmsDataPurgeResult? = null,
+    val isSmsPurgePreviewLoading: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -416,6 +420,30 @@ class PrivacyAndDataViewModel @Inject constructor(
 
     fun requestReauthForSmsPurge() {
         vaultSessionManager.requestReauth("Confirm your identity before clearing imported SMS data")
+    }
+
+    fun loadSmsPurgePreview() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSmsPurgePreviewLoading = true, smsPurgePreview = null) }
+            val preview = withContext(dispatchers.io) {
+                runCatching { smsDataPurgeStore.previewSmsImportedDataPurge() }.getOrNull()
+            }
+            _uiState.update {
+                it.copy(
+                    isSmsPurgePreviewLoading = false,
+                    smsPurgePreview = preview,
+                    errorMessage = if (preview == null) {
+                        "Could not preview imported SMS data counts."
+                    } else {
+                        it.errorMessage
+                    },
+                )
+            }
+        }
+    }
+
+    fun clearSmsPurgePreview() {
+        _uiState.update { it.copy(smsPurgePreview = null, isSmsPurgePreviewLoading = false) }
     }
 
     fun purgeRedactedSmsSnippets() {
@@ -557,15 +585,42 @@ fun PrivacyAndDataManagementScreen(
     var wipeConfirmation by rememberSaveable { mutableStateOf("") }
     var showSmsPurgeDialog by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(showSmsPurgeDialog) {
+        if (showSmsPurgeDialog) {
+            viewModel.loadSmsPurgePreview()
+        } else {
+            viewModel.clearSmsPurgePreview()
+        }
+    }
+
     if (showSmsPurgeDialog) {
+        val preview = state.smsPurgePreview
         AlertDialog(
             onDismissRequest = { showSmsPurgeDialog = false },
             title = { Text("Clear imported SMS & alert data?") },
             text = {
-                Text(
-                    "This deletes all transactions, balance snapshots, and pending reviews created from SMS or notifications, " +
-                        "and recomputes your account balances. Your manual transactions, accounts, categories, budgets, goals, subscriptions, and custom rules stay untouched.",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This deletes all transactions, balance snapshots, and pending reviews created from SMS or notifications, " +
+                            "and recomputes your account balances. Your manual transactions, accounts, categories, budgets, goals, subscriptions, and custom rules stay untouched.",
+                    )
+                    when {
+                        state.isSmsPurgePreviewLoading -> {
+                            Text("Counting records that will be removed…")
+                        }
+                        preview != null -> {
+                            Text(
+                                "Will remove:\n" +
+                                    "• ${preview.deletedTransactionCount} imported transaction(s)\n" +
+                                    "• ${preview.deletedSmsMessageCount} SMS / alert record(s)\n" +
+                                    "• ${preview.deletedProcessingHistoryCount} processing history record(s)\n" +
+                                    "• ${preview.deletedSmsBalanceSnapshotCount} SMS balance snapshot(s)\n" +
+                                    "• ${preview.deletedClarificationCount} pending clarification(s)\n" +
+                                    "Then recompute balances for ${preview.reconciledAccountCount} account(s).",
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -573,6 +628,7 @@ fun PrivacyAndDataManagementScreen(
                         showSmsPurgeDialog = false
                         viewModel.purgeSmsImportedData()
                     },
+                    enabled = !state.isSmsPurgePreviewLoading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,

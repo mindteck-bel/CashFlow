@@ -461,6 +461,7 @@ internal fun preferredCategoryKindFor(type: TransactionType): CategoryKind = whe
     TransactionType.INTERNAL_TRANSFER,
     TransactionType.CREDIT_CARD_PAYMENT,
     TransactionType.LOAN_DISBURSEMENT,
+    TransactionType.EMPLOYER_BENEFIT,
     -> CategoryKind.TRANSFER
     else -> CategoryKind.EXPENSE
 }

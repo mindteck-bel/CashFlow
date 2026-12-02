@@ -18,6 +18,7 @@ enum class AccountMatchClass {
     CREDIT_CARD,
     LOAN,
     WALLET,
+    MEAL_BENEFIT,
     CASH,
     CUSTOM,
 }
@@ -84,6 +85,7 @@ object AccountIdentityResolver {
         AccountType.CREDIT_CARD -> AccountMatchClass.CREDIT_CARD
         AccountType.LOAN -> AccountMatchClass.LOAN
         AccountType.WALLET -> AccountMatchClass.WALLET
+        AccountType.MEAL_BENEFIT -> AccountMatchClass.MEAL_BENEFIT
         AccountType.CASH -> AccountMatchClass.CASH
         AccountType.CUSTOM -> AccountMatchClass.CUSTOM
     }
@@ -112,6 +114,7 @@ object AccountIdentityResolver {
             AccountType.CREDIT_CARD -> "Credit Card"
             AccountType.LOAN -> "Loan"
             AccountType.WALLET -> "Wallet"
+            AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
             AccountType.CASH -> "Cash"
             AccountType.CUSTOM -> "Account"
         }

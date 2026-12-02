@@ -8,6 +8,8 @@ import androidx.room.PrimaryKey
 import com.cashflow.core.model.BillingCycle
 import com.cashflow.core.model.BudgetPeriodType
 import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialObligationKind
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.money.CurrencyCode
@@ -243,4 +245,57 @@ data class FinancialGoalEntity(
     val createdAtEpochMs: Long,
     @ColumnInfo(name = "updated_at_epoch_ms")
     val updatedAtEpochMs: Long,
+)
+
+@Entity(
+    tableName = "financial_obligations",
+    foreignKeys = [
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["account_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+        ForeignKey(
+            entity = TransactionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["linked_transaction_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [
+        Index(value = ["status", "due_date_local"], name = "index_financial_obligations_status_due"),
+        Index(value = ["kind"], name = "index_financial_obligations_kind"),
+        Index(value = ["account_id"], name = "index_financial_obligations_account_id"),
+        Index(value = ["linked_transaction_id"], name = "index_financial_obligations_linked_txn"),
+    ],
+)
+data class FinancialObligationEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "title")
+    val title: String,
+    @ColumnInfo(name = "kind")
+    val kind: FinancialObligationKind,
+    @ColumnInfo(name = "status")
+    val status: FinancialObligationStatus = FinancialObligationStatus.UPCOMING,
+    @ColumnInfo(name = "amount_minor")
+    val amountMinor: Long,
+    @ColumnInfo(name = "currency_code")
+    val currencyCode: CurrencyCode = CurrencyCode.INR,
+    @ColumnInfo(name = "due_date_local")
+    val dueDateLocal: String,
+    @ColumnInfo(name = "account_id")
+    val accountId: String? = null,
+    @ColumnInfo(name = "linked_transaction_id")
+    val linkedTransactionId: String? = null,
+    @ColumnInfo(name = "notes")
+    val notes: String? = null,
+    @ColumnInfo(name = "created_at_epoch_ms")
+    val createdAtEpochMs: Long,
+    @ColumnInfo(name = "updated_at_epoch_ms")
+    val updatedAtEpochMs: Long,
+    @ColumnInfo(name = "paid_at_epoch_ms")
+    val paidAtEpochMs: Long? = null,
 )

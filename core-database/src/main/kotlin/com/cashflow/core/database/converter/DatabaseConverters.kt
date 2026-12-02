@@ -15,6 +15,8 @@ import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.FinancialGoalStatus
 import com.cashflow.core.model.FinancialMessageCategory
+import com.cashflow.core.model.FinancialObligationKind
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.MerchantAliasMatchType
 import com.cashflow.core.model.MerchantAliasSource
 import com.cashflow.core.model.MerchantRuleMatchField
@@ -264,4 +266,18 @@ class DatabaseConverters {
     @TypeConverter
     fun toSmsSourceChannel(name: String?): SmsSourceChannel? =
         name?.let { enumValueOf<SmsSourceChannel>(it) }
+
+    @TypeConverter
+    fun fromFinancialObligationKind(value: FinancialObligationKind?): String? = value?.name
+
+    @TypeConverter
+    fun toFinancialObligationKind(name: String?): FinancialObligationKind? =
+        name?.let { enumValueOf<FinancialObligationKind>(it) }
+
+    @TypeConverter
+    fun fromFinancialObligationStatus(value: FinancialObligationStatus?): String? = value?.name
+
+    @TypeConverter
+    fun toFinancialObligationStatus(name: String?): FinancialObligationStatus? =
+        name?.let { enumValueOf<FinancialObligationStatus>(it) }
 }

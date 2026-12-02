@@ -483,6 +483,7 @@ object FinancialInsightsEngine {
         if (txn.isExcludedFromTotals) return true
         if (txn.transactionType == TransactionType.INTERNAL_TRANSFER) return true
         if (txn.transactionType == TransactionType.LOAN_DISBURSEMENT) return true
+        if (txn.transactionType == TransactionType.EMPLOYER_BENEFIT) return true
         if (FinancialSummaryCalculator.isCreditCardPaymentExcluded(txn, accountsById)) return true
         if (FinancialSummaryCalculator.isLoanLedgerCreditLeg(txn, accountsById)) return true
         return false

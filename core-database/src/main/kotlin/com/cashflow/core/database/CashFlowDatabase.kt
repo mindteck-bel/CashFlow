@@ -11,6 +11,7 @@ import com.cashflow.core.database.dao.BackupSnapshotDao
 import com.cashflow.core.database.dao.BalanceSnapshotDao
 import com.cashflow.core.database.dao.BudgetDao
 import com.cashflow.core.database.dao.FinancialGoalDao
+import com.cashflow.core.database.dao.FinancialObligationDao
 import com.cashflow.core.database.dao.IgnoredAccountReferenceDao
 import com.cashflow.core.database.dao.MerchantAliasDao
 import com.cashflow.core.database.dao.MerchantDao
@@ -30,6 +31,7 @@ import com.cashflow.core.database.entity.BackupMetadataEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.FinancialObligationEntity
 import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
@@ -63,6 +65,7 @@ import com.cashflow.core.database.entity.VaultMetadataEntity
         RecurringPaymentPatternEntity::class,
         BudgetEntity::class,
         FinancialGoalEntity::class,
+        FinancialObligationEntity::class,
         BalanceSnapshotEntity::class,
         SecurityEventEntity::class,
         BackupMetadataEntity::class,
@@ -89,6 +92,7 @@ abstract class CashFlowDatabase : RoomDatabase() {
     abstract fun recurringPaymentPatternDao(): RecurringPaymentPatternDao
     abstract fun budgetDao(): BudgetDao
     abstract fun financialGoalDao(): FinancialGoalDao
+    abstract fun financialObligationDao(): FinancialObligationDao
     abstract fun balanceSnapshotDao(): BalanceSnapshotDao
     abstract fun securityEventDao(): SecurityEventDao
     abstract fun backupMetadataDao(): BackupMetadataDao
@@ -96,6 +100,6 @@ abstract class CashFlowDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "cashflow_vault.db"
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
     }
 }

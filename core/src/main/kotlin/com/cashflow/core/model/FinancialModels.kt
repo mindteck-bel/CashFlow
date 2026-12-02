@@ -446,6 +446,29 @@ data class BalanceSnapshot(
 }
 
 @Serializable
+data class FinancialObligation(
+    val id: String,
+    val title: String,
+    val kind: FinancialObligationKind,
+    val status: FinancialObligationStatus = FinancialObligationStatus.UPCOMING,
+    val amountMinor: Long,
+    val currency: CurrencyCode = CurrencyCode.INR,
+    val dueDateLocal: String,
+    val accountId: String? = null,
+    val linkedTransactionId: String? = null,
+    val notes: String? = null,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+    val paidAtEpochMs: Long? = null,
+) {
+    init {
+        require(amountMinor >= 0L) { "amountMinor must be non-negative" }
+    }
+
+    val amount: Money get() = Money(amountMinor, currency)
+}
+
+@Serializable
 data class BackupMetadataRecord(
     val id: String,
     val operationType: BackupOperationType,

@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -34,6 +35,9 @@ import java.time.LocalDate
 /**
  * Reusable Material 3 date selector that always displays dates in `dd/MM/yyyy`
  * format while reading and writing canonical ISO `yyyy-MM-dd` values.
+ *
+ * @param allowFutureDates when false, Material 3 [SelectableDates] restricts selection
+ * to today and earlier (UTC midnight millis via [CashFlowDateFormatter]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,6 +49,7 @@ fun CashFlowDatePickerField(
     placeholder: String = "dd/mm/yyyy",
     allowClear: Boolean = false,
     showQuickPresets: Boolean = false,
+    allowFutureDates: Boolean = true,
 ) {
     var showDialog by remember { mutableStateOf(false) }
     val todayIso = remember { LocalDate.now().toString() }
@@ -58,7 +63,21 @@ fun CashFlowDatePickerField(
             CashFlowDateFormatter.toUtcMillis(isoDate)
                 ?: CashFlowDateFormatter.toUtcMillis(todayIso)
         }
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        val selectableDates = remember(allowFutureDates, todayIso) {
+            if (allowFutureDates) {
+                object : SelectableDates {}
+            } else {
+                val maxSelectableUtcMillis = CashFlowDateFormatter.toUtcMillis(todayIso) ?: Long.MAX_VALUE
+                object : SelectableDates {
+                    override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                        utcTimeMillis <= maxSelectableUtcMillis
+                }
+            }
+        }
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialMillis,
+            selectableDates = selectableDates,
+        )
         DatePickerDialog(
             onDismissRequest = { showDialog = false },
             confirmButton = {

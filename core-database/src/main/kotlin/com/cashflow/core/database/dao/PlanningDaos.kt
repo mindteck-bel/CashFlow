@@ -7,9 +7,11 @@ import androidx.room.Query
 import androidx.room.Upsert
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.FinancialObligationEntity
 import com.cashflow.core.database.entity.RecurringPaymentPatternEntity
 import com.cashflow.core.database.entity.SubscriptionEntity
 import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.RecurringApprovalStatus
 import com.cashflow.core.model.SubscriptionStatus
 import kotlinx.coroutines.flow.Flow
@@ -81,4 +83,25 @@ interface FinancialGoalDao {
 
     @Query("DELETE FROM financial_goals WHERE id = :goalId")
     suspend fun deleteById(goalId: String)
+}
+
+@Dao
+interface FinancialObligationDao {
+    @Query("SELECT * FROM financial_obligations ORDER BY due_date_local ASC, title ASC")
+    fun observeAll(): Flow<List<FinancialObligationEntity>>
+
+    @Query("SELECT * FROM financial_obligations WHERE status = :status ORDER BY due_date_local ASC, title ASC")
+    fun observeByStatus(status: FinancialObligationStatus): Flow<List<FinancialObligationEntity>>
+
+    @Query("SELECT * FROM financial_obligations WHERE id = :obligationId LIMIT 1")
+    suspend fun getById(obligationId: String): FinancialObligationEntity?
+
+    @Query("SELECT * FROM financial_obligations ORDER BY due_date_local ASC, title ASC")
+    suspend fun getAll(): List<FinancialObligationEntity>
+
+    @Upsert
+    suspend fun upsert(entity: FinancialObligationEntity)
+
+    @Query("DELETE FROM financial_obligations WHERE id = :obligationId")
+    suspend fun deleteById(obligationId: String)
 }

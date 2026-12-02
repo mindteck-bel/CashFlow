@@ -387,7 +387,7 @@ class EncryptedBackupEngine @Inject constructor(
     companion object {
         const val MAGIC = "CFBK"
         const val FORMAT_VERSION = 1
-        const val MAX_SUPPORTED_SCHEMA_VERSION = 3
+        const val MAX_SUPPORTED_SCHEMA_VERSION = 4
         const val MIN_BACKUP_PASSWORD_LENGTH = 8
         private val MAGIC_BYTES = MAGIC.toByteArray(StandardCharsets.US_ASCII)
 

@@ -341,6 +341,7 @@ fun TransactionListScreen(
                                 },
                                 label = "From",
                                 allowClear = true,
+                                allowFutureDates = false,
                                 modifier = Modifier.weight(1f),
                             )
                             CashFlowDatePickerField(
@@ -351,6 +352,7 @@ fun TransactionListScreen(
                                 },
                                 label = "To",
                                 allowClear = true,
+                                allowFutureDates = false,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -822,6 +824,7 @@ fun AddEditTransactionScreen(
             TransactionType.LOAN_REPAYMENT,
             TransactionType.LOAN_DISBURSEMENT,
             TransactionType.INVESTMENT,
+            TransactionType.EMPLOYER_BENEFIT,
             TransactionType.REFUND,
         )
     }
@@ -855,13 +858,21 @@ fun AddEditTransactionScreen(
         if (matching.isNotEmpty()) matching else state.categories
     }
     val payeeLabel = when (state.transactionType) {
-        TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> "Received from"
+        TransactionType.INCOME,
+        TransactionType.EMPLOYER_BENEFIT,
+        TransactionType.REFUND,
+        TransactionType.REVERSAL,
+        -> "Received from"
         TransactionType.INTERNAL_TRANSFER -> "Transfer note"
         TransactionType.CREDIT_CARD_PAYMENT -> "Card name"
         else -> "Paid to"
     }
     val payeePlaceholder = when (state.transactionType) {
-        TransactionType.INCOME, TransactionType.REFUND, TransactionType.REVERSAL -> "e.g. Salary, Freelance"
+        TransactionType.INCOME,
+        TransactionType.EMPLOYER_BENEFIT,
+        TransactionType.REFUND,
+        TransactionType.REVERSAL,
+        -> "e.g. Salary, Freelance"
         TransactionType.INTERNAL_TRANSFER -> "e.g. Savings account"
         TransactionType.CREDIT_CARD_PAYMENT -> "e.g. HDFC Credit Card"
         else -> "e.g. Swiggy, Groceries, Rent"
@@ -983,6 +994,7 @@ fun AddEditTransactionScreen(
                 onIsoDateSelected = viewModel::updateDate,
                 label = "Date",
                 showQuickPresets = true,
+                allowFutureDates = false,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -1413,6 +1425,7 @@ fun TransactionType.displayLabel(): String = when (this) {
     TransactionType.LOAN_DISBURSEMENT -> "Loan disbursement"
     TransactionType.LOAN_REPAYMENT -> "Loan repayment"
     TransactionType.INVESTMENT -> "Investment"
+    TransactionType.EMPLOYER_BENEFIT -> "Employer benefit"
     TransactionType.REFUND -> "Refund"
     TransactionType.REVERSAL -> "Reversal"
     TransactionType.OTHER -> "Other"

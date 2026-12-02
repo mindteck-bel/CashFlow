@@ -484,6 +484,7 @@ fun SmartClarificationSheetScreen(
                                 AccountType.CREDIT_CARD to "Credit Card",
                                 AccountType.LOAN to "Loan",
                                 AccountType.WALLET to "Wallet",
+                                AccountType.MEAL_BENEFIT to "Meal / Benefit Card",
                             ).forEach { (type, label) ->
                                 FilterChip(
                                     selected = state.newAccountType == type,

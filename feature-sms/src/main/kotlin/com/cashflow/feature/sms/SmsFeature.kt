@@ -490,6 +490,7 @@ fun SmsProcessingHistoryScreen(
                                     },
                                     label = "From",
                                     allowClear = true,
+                                    allowFutureDates = false,
                                     modifier = Modifier.weight(1f),
                                 )
                                 CashFlowDatePickerField(
@@ -499,6 +500,7 @@ fun SmsProcessingHistoryScreen(
                                     },
                                     label = "To",
                                     allowClear = true,
+                                    allowFutureDates = false,
                                     modifier = Modifier.weight(1f),
                                 )
                             }

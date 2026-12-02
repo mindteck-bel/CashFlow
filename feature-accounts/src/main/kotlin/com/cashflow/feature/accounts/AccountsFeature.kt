@@ -295,6 +295,7 @@ fun AccountManagementScreen(
                                 AccountType.CREDIT_CARD,
                                 AccountType.LOAN,
                                 AccountType.WALLET,
+                                AccountType.MEAL_BENEFIT,
                                 AccountType.CASH,
                                 AccountType.UPI_LINKED,
                                 AccountType.CUSTOM,
@@ -548,6 +549,7 @@ private fun PendingAccountConfirmationDialog(
                             AccountType.CREDIT_CARD,
                             AccountType.LOAN,
                             AccountType.WALLET,
+                            AccountType.MEAL_BENEFIT,
                         ).forEach { t ->
                             FilterChip(
                                 selected = newType == t,
@@ -1188,6 +1190,7 @@ fun AccountType.displayLabel(): String = when (this) {
     AccountType.CASH -> "Cash"
     AccountType.UPI_LINKED -> "UPI-Linked"
     AccountType.WALLET -> "Wallet"
+    AccountType.MEAL_BENEFIT -> "Meal / Benefit Card"
     AccountType.CUSTOM -> "Custom"
 }
 

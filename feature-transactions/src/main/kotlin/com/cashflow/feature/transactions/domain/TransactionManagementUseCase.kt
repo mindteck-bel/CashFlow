@@ -583,6 +583,7 @@ class TransactionManagementUseCase @Inject constructor(
             TransactionType.REFUND,
             TransactionType.REVERSAL,
             TransactionType.LOAN_DISBURSEMENT,
+            TransactionType.EMPLOYER_BENEFIT,
             -> TransactionDirection.CREDIT
             else -> TransactionDirection.DEBIT
         }

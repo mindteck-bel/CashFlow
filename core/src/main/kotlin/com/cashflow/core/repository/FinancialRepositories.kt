@@ -9,6 +9,8 @@ import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialObligation
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
@@ -233,5 +235,20 @@ data class SmsDataPurgeResult(
  * recomputing every account's balance afterward.
  */
 interface SmsDataPurgeStore {
+    /**
+     * Counts records that [purgeSmsImportedDataAtomic] would delete (same filters), without mutating data.
+     * [SmsDataPurgeResult.reconciledAccountCount] is the number of accounts that would be reconciled.
+     */
+    suspend fun previewSmsImportedDataPurge(): SmsDataPurgeResult
+
     suspend fun purgeSmsImportedDataAtomic(nowEpochMs: Long): SmsDataPurgeResult
+}
+
+interface FinancialObligationRepository {
+    fun observeAll(): Flow<List<FinancialObligation>>
+    fun observeByStatus(status: FinancialObligationStatus): Flow<List<FinancialObligation>>
+    suspend fun getById(obligationId: String): FinancialObligation?
+    suspend fun getAll(): List<FinancialObligation>
+    suspend fun upsert(obligation: FinancialObligation)
+    suspend fun deleteById(obligationId: String)
 }

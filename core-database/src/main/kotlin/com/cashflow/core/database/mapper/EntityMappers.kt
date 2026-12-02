@@ -5,6 +5,7 @@ import com.cashflow.core.database.entity.BackupMetadataEntity
 import com.cashflow.core.database.entity.BalanceSnapshotEntity
 import com.cashflow.core.database.entity.BudgetEntity
 import com.cashflow.core.database.entity.FinancialGoalEntity
+import com.cashflow.core.database.entity.FinancialObligationEntity
 import com.cashflow.core.database.entity.IgnoredAccountReferenceEntity
 import com.cashflow.core.database.entity.MerchantAliasEntity
 import com.cashflow.core.database.entity.MerchantEntity
@@ -22,6 +23,7 @@ import com.cashflow.core.model.BackupMetadataRecord
 import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.Budget
 import com.cashflow.core.model.FinancialGoal
+import com.cashflow.core.model.FinancialObligation
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
@@ -593,6 +595,38 @@ internal object EntityMappers {
         notes = notes,
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs,
+    )
+
+    fun FinancialObligationEntity.toDomain(): FinancialObligation = FinancialObligation(
+        id = id,
+        title = title,
+        kind = kind,
+        status = status,
+        amountMinor = amountMinor,
+        currency = currencyCode,
+        dueDateLocal = dueDateLocal,
+        accountId = accountId,
+        linkedTransactionId = linkedTransactionId,
+        notes = notes,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+        paidAtEpochMs = paidAtEpochMs,
+    )
+
+    fun FinancialObligation.toEntity(): FinancialObligationEntity = FinancialObligationEntity(
+        id = id,
+        title = title,
+        kind = kind,
+        status = status,
+        amountMinor = amountMinor,
+        currencyCode = currency,
+        dueDateLocal = dueDateLocal,
+        accountId = accountId,
+        linkedTransactionId = linkedTransactionId,
+        notes = notes,
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs,
+        paidAtEpochMs = paidAtEpochMs,
     )
 
     fun BalanceSnapshotEntity.toDomain(): BalanceSnapshot = BalanceSnapshot(

@@ -624,5 +624,48 @@ object DatabaseMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /**
+     * Non-destructive Schema v3 -> v4 migration.
+     * Adds `financial_obligations` for utility/EMI/CC/insurance/subscription due reminders.
+     */
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `financial_obligations` (
+                    `id` TEXT NOT NULL,
+                    `title` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `amount_minor` INTEGER NOT NULL,
+                    `currency_code` TEXT NOT NULL,
+                    `due_date_local` TEXT NOT NULL,
+                    `account_id` TEXT,
+                    `linked_transaction_id` TEXT,
+                    `notes` TEXT,
+                    `created_at_epoch_ms` INTEGER NOT NULL,
+                    `updated_at_epoch_ms` INTEGER NOT NULL,
+                    `paid_at_epoch_ms` INTEGER,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                    FOREIGN KEY(`linked_transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_obligations_status_due` ON `financial_obligations` (`status`, `due_date_local`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_obligations_kind` ON `financial_obligations` (`kind`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_obligations_account_id` ON `financial_obligations` (`account_id`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_financial_obligations_linked_txn` ON `financial_obligations` (`linked_transaction_id`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }

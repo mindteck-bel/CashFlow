@@ -50,6 +50,7 @@ class RoomBackupSnapshotStore(
                     emptyList()
                 },
                 ignoredAccountReferences = dao.getAllIgnoredAccountReferences().map { it.toDomain() },
+                financialObligations = dao.getAllFinancialObligations().map { it.toDomain() },
             )
         }
     }
@@ -130,6 +131,18 @@ class RoomBackupSnapshotStore(
             if (snapshot.ignoredAccountReferences.isNotEmpty()) {
                 dao.insertIgnoredAccountReferences(snapshot.ignoredAccountReferences.map { it.toEntity() })
             }
+            if (snapshot.financialObligations.isNotEmpty()) {
+                val validAccountIds = snapshot.accounts.mapTo(hashSetOf()) { it.id }
+                val validTxnIds = snapshot.transactions.mapTo(hashSetOf()) { it.id }
+                dao.insertFinancialObligations(
+                    snapshot.financialObligations.map { obligation ->
+                        obligation.copy(
+                            accountId = obligation.accountId?.takeIf { it in validAccountIds },
+                            linkedTransactionId = obligation.linkedTransactionId?.takeIf { it in validTxnIds },
+                        ).toEntity()
+                    },
+                )
+            }
         }
     }
 
@@ -141,6 +154,7 @@ class RoomBackupSnapshotStore(
     }
 
     private suspend fun wipeTablesInsideTransaction(dao: com.cashflow.core.database.dao.BackupSnapshotDao) {
+        dao.deleteAllFinancialObligations()
         dao.deleteAllPendingClarifications()
         dao.deleteAllBalanceSnapshots()
         dao.clearTransactionLinks()

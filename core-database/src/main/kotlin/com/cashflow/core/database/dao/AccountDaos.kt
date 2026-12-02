@@ -295,4 +295,29 @@ interface AccountMaintenanceDao {
 
     @Query("DELETE FROM sms_messages")
     suspend fun deleteAllSmsMessages(): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM pending_clarifications
+        WHERE transaction_id IN (
+            SELECT id FROM transactions WHERE source_type IN ('SMS_AUTO', 'SMS_IMPORT')
+        )
+        """,
+    )
+    suspend fun countClarificationsForSmsTransactions(): Int
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE source_type IN ('SMS_AUTO', 'SMS_IMPORT')")
+    suspend fun countSmsImportedTransactions(): Int
+
+    @Query("SELECT COUNT(*) FROM balance_snapshots WHERE source = 'SMS_REPORTED' OR source_sms_id IS NOT NULL")
+    suspend fun countSmsBalanceSnapshots(): Int
+
+    @Query("SELECT COUNT(*) FROM sms_processing_history")
+    suspend fun countAllSmsProcessingHistory(): Int
+
+    @Query("SELECT COUNT(*) FROM sms_messages")
+    suspend fun countAllSmsMessages(): Int
+
+    @Query("SELECT COUNT(*) FROM accounts")
+    suspend fun countAllAccounts(): Int
 }

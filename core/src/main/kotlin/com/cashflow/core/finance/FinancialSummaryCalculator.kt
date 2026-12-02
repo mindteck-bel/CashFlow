@@ -70,6 +70,8 @@ data class BudgetUtilization(
  *   inflating income; `netExpenses` is safely clamped at >= 0 with overflow tracked in
  *   [FinancialSummary.excessRefundCredit].
  * - [TransactionType.INVESTMENT] tracks principal outflows/inflows separately from operating P&L.
+ * - [TransactionType.EMPLOYER_BENEFIT] meal/benefit allowance credits never inflate [FinancialSummary.grossIncome]
+ *   (balance still updates via [AccountBalanceReconciler]).
  * - All monetary sums use exact 64-bit integer minor units (`Long` + `Math.addExact` / `Math.subtractExact`).
  */
 object FinancialSummaryCalculator {
@@ -170,6 +172,13 @@ object FinancialSummaryCalculator {
                 if (isBankCreditLeg || txn.linkedTransactionId == null) {
                     loanDisbursementInflowMinor = Math.addExact(loanDisbursementInflowMinor, txn.amountMinor)
                 }
+                continue
+            }
+
+            if (txn.transactionType == TransactionType.EMPLOYER_BENEFIT) {
+                // Meal/benefit card allowance credits update the meal account balance via reconciler
+                // but must never inflate salary/operating grossIncome or expense totals.
+                excludedCount++
                 continue
             }
 
@@ -279,6 +288,7 @@ object FinancialSummaryCalculator {
 
                 TransactionType.INTERNAL_TRANSFER,
                 TransactionType.LOAN_DISBURSEMENT,
+                TransactionType.EMPLOYER_BENEFIT,
                 -> Unit // Handled above
             }
 

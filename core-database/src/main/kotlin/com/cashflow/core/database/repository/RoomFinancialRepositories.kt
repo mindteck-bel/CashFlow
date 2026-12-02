@@ -18,6 +18,8 @@ import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.FinancialGoal
 import com.cashflow.core.model.FinancialGoalStatus
+import com.cashflow.core.model.FinancialObligation
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.IgnoredAccountReference
 import com.cashflow.core.model.Merchant
@@ -41,6 +43,7 @@ import com.cashflow.core.repository.BalanceSnapshotRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.FinancialObligationRepository
 import com.cashflow.core.repository.IgnoredAccountReferenceRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
@@ -730,11 +733,52 @@ class RoomAccountMaintenanceStore constructor(
 }
 
 @Singleton
+class RoomFinancialObligationRepository constructor(
+    private val dbProvider: () -> CashFlowDatabase,
+) : FinancialObligationRepository {
+    @Inject
+    constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override fun observeAll(): Flow<List<FinancialObligation>> =
+        dbProvider().financialObligationDao().observeAll().map { list -> list.map { it.toDomain() } }
+
+    override fun observeByStatus(status: FinancialObligationStatus): Flow<List<FinancialObligation>> =
+        dbProvider().financialObligationDao().observeByStatus(status).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun getById(obligationId: String): FinancialObligation? =
+        dbProvider().financialObligationDao().getById(obligationId)?.toDomain()
+
+    override suspend fun getAll(): List<FinancialObligation> =
+        dbProvider().financialObligationDao().getAll().map { it.toDomain() }
+
+    override suspend fun upsert(obligation: FinancialObligation) {
+        dbProvider().financialObligationDao().upsert(obligation.toEntity())
+    }
+
+    override suspend fun deleteById(obligationId: String) {
+        dbProvider().financialObligationDao().deleteById(obligationId)
+    }
+}
+
+@Singleton
 class RoomSmsDataPurgeStore constructor(
     private val dbProvider: () -> CashFlowDatabase,
 ) : SmsDataPurgeStore {
     @Inject
     constructor(vaultDatabaseManager: VaultDatabaseManager) : this({ vaultDatabaseManager.getOrOpen() })
+
+    override suspend fun previewSmsImportedDataPurge(): SmsDataPurgeResult {
+        val db = dbProvider()
+        val maintenanceDao = db.accountMaintenanceDao()
+        return SmsDataPurgeResult(
+            deletedTransactionCount = maintenanceDao.countSmsImportedTransactions(),
+            deletedSmsMessageCount = maintenanceDao.countAllSmsMessages(),
+            deletedProcessingHistoryCount = maintenanceDao.countAllSmsProcessingHistory(),
+            deletedSmsBalanceSnapshotCount = maintenanceDao.countSmsBalanceSnapshots(),
+            deletedClarificationCount = maintenanceDao.countClarificationsForSmsTransactions(),
+            reconciledAccountCount = maintenanceDao.countAllAccounts(),
+        )
+    }
 
     override suspend fun purgeSmsImportedDataAtomic(nowEpochMs: Long): SmsDataPurgeResult {
         val db = dbProvider()
