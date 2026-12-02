@@ -1,5 +1,6 @@
 package com.cashflow.core.settings
 
+import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.sms.NotificationCapturePreferences
 import com.cashflow.core.sms.NotificationSourceCategory
 import kotlinx.coroutines.flow.StateFlow
@@ -54,6 +55,8 @@ interface AppPreferencesStore {
     val contactMatchingEnabled: StateFlow<Boolean>
     /** Off by default. When false, FLAG_SECURE blocks screenshots and Recents thumbnails. */
     val allowScreenCapture: StateFlow<Boolean>
+    /** Home dashboard default financial period (salary cycle / calendar month / custom). */
+    val financialPeriod: StateFlow<FinancialPeriodPreferences>
 
     fun setThemeMode(mode: ThemeMode)
     fun setDynamicColorEnabled(enabled: Boolean)
@@ -64,4 +67,6 @@ interface AppPreferencesStore {
     fun resetNotificationCaptureDefaults()
     fun setContactMatchingEnabled(enabled: Boolean)
     fun setAllowScreenCapture(enabled: Boolean)
+    fun setFinancialPeriod(preferences: FinancialPeriodPreferences)
+    fun updateFinancialPeriod(transform: (FinancialPeriodPreferences) -> FinancialPeriodPreferences)
 }

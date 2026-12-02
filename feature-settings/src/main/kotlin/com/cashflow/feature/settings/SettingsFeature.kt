@@ -30,9 +30,13 @@ import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionManager
+import com.cashflow.core.finance.FinancialPeriodKind
+import com.cashflow.core.finance.FinancialPeriodPreferences
+import com.cashflow.core.finance.FinancialPeriodResolver
 import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.settings.AppearancePreferences
 import com.cashflow.core.settings.ThemeMode
+import com.cashflow.core.ui.components.CashFlowSegmentedControl
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -46,6 +50,7 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val appearance: StateFlow<AppearancePreferences> = appPreferencesStore.appearance
+    val financialPeriod: StateFlow<FinancialPeriodPreferences> = appPreferencesStore.financialPeriod
 
     fun setThemeMode(mode: ThemeMode) {
         appPreferencesStore.setThemeMode(mode)
@@ -53,6 +58,16 @@ class SettingsViewModel @Inject constructor(
 
     fun setDynamicColorEnabled(enabled: Boolean) {
         appPreferencesStore.setDynamicColorEnabled(enabled)
+    }
+
+    fun setFinancialPeriodKind(kind: FinancialPeriodKind) {
+        appPreferencesStore.updateFinancialPeriod { it.copy(kind = kind) }
+    }
+
+    fun setSalaryCycleStartDay(day: Int) {
+        appPreferencesStore.updateFinancialPeriod {
+            it.copy(salaryCycleStartDay = day.coerceIn(1, 28))
+        }
     }
 
     fun lockVaultNow() {
@@ -124,6 +139,7 @@ fun SettingsHomeScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
+    val financialPeriod by viewModel.financialPeriod.collectAsStateWithLifecycle()
 
     FeatureShellScreen(
         title = "Settings",
@@ -208,6 +224,46 @@ fun SettingsHomeScreen(
                             checked = appearance.dynamicColorEnabled,
                             onCheckedChange = viewModel::setDynamicColorEnabled,
                         )
+                    }
+                }
+            }
+        }
+
+        item(key = "financial_period_card") {
+            CashFlowCard {
+                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
+                    Text(
+                        text = "Financial period",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Default window for the Home dashboard summary.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CashFlowSegmentedControl(
+                        options = FinancialPeriodKind.entries,
+                        selected = financialPeriod.kind,
+                        onSelected = viewModel::setFinancialPeriodKind,
+                        label = { FinancialPeriodResolver.kindLabel(it) },
+                    )
+                    if (financialPeriod.kind == FinancialPeriodKind.SALARY_CYCLE) {
+                        Text(
+                            text = "Salary cycle starts on day ${financialPeriod.salaryCycleStartDay}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
+                        ) {
+                            listOf(1, 5, 15, 25, 28).forEach { day ->
+                                FilterChip(
+                                    selected = financialPeriod.salaryCycleStartDay == day,
+                                    onClick = { viewModel.setSalaryCycleStartDay(day) },
+                                    label = { Text(day.toString()) },
+                                )
+                            }
+                        }
                     }
                 }
             }

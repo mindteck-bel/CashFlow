@@ -10,6 +10,8 @@ import com.cashflow.core.database.repository.RoomClarificationRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.seed.DatabaseSeeder
+import com.cashflow.core.finance.FinancialPeriodKind
+import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BillingCycle
@@ -25,6 +27,7 @@ import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
+import com.cashflow.core.security.preferences.SharedPrefsAppPreferencesStore
 import com.cashflow.core.time.WallClock
 import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
@@ -49,14 +52,17 @@ import java.time.ZoneOffset
 class DashboardFeatureTest {
 
     private lateinit var db: CashFlowDatabase
+    private lateinit var prefsStore: SharedPrefsAppPreferencesStore
     private val clock = object : WallClock {
-        override fun nowEpochMs(): Long = 1_764_500_000_000L
+        override fun nowEpochMs(): Long = 1_764_500_000_000L // ~2025-12-01-ish UTC
     }
 
     @Before
     fun setup() = runBlocking {
         Dispatchers.setMain(Dispatchers.Default)
         val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("cashflow_app_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+        prefsStore = SharedPrefsAppPreferencesStore(context)
         db = Room.inMemoryDatabaseBuilder(context, CashFlowDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -69,6 +75,22 @@ class DashboardFeatureTest {
         Dispatchers.resetMain()
     }
 
+    private fun createVm(
+        txnRepo: RoomTransactionRepository,
+        accountRepo: RoomAccountRepository,
+        categoryRepo: RoomCategoryRepository,
+        subRepo: RoomSubscriptionRepository,
+        clarRepo: RoomClarificationRepository,
+    ) = DashboardViewModel(
+        transactionRepository = txnRepo,
+        accountRepository = accountRepo,
+        categoryRepository = categoryRepo,
+        subscriptionRepository = subRepo,
+        clarificationRepository = clarRepo,
+        appPreferencesStore = prefsStore,
+        wallClock = clock,
+    )
+
     @Test
     fun dashboardViewModel_aggregatesLiveIncomeExpensesClarificationsAndSubscriptions() = runBlocking {
         val accountRepo = RoomAccountRepository { db }
@@ -77,8 +99,10 @@ class DashboardFeatureTest {
         val subRepo = RoomSubscriptionRepository { db }
         val clarRepo = RoomClarificationRepository { db }
 
-        val today = LocalDate.now()
-        val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val todayLocal = java.time.Instant.ofEpochMilli(clock.nowEpochMs())
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDate()
+        val epoch = todayLocal.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
 
         accountRepo.upsert(
             Account(
@@ -98,7 +122,7 @@ class DashboardFeatureTest {
                 transactionType = TransactionType.INCOME,
                 direction = TransactionDirection.CREDIT,
                 occurredAtEpochMs = epoch,
-                localDate = today.toString(),
+                localDate = todayLocal.toString(),
                 accountId = "acc_1",
                 categoryId = DatabaseSeeder.CAT_SALARY,
                 sourceType = TransactionSourceType.MANUAL,
@@ -118,7 +142,7 @@ class DashboardFeatureTest {
                 transactionType = TransactionType.EXPENSE,
                 direction = TransactionDirection.DEBIT,
                 occurredAtEpochMs = epoch,
-                localDate = today.toString(),
+                localDate = todayLocal.toString(),
                 accountId = "acc_1",
                 categoryId = DatabaseSeeder.CAT_FOOD_DINING,
                 sourceType = TransactionSourceType.SMS_AUTO,
@@ -146,14 +170,19 @@ class DashboardFeatureTest {
                 amountMinor = 64_900L,
                 billingCycle = BillingCycle.MONTHLY,
                 status = SubscriptionStatus.ACTIVE,
-                startDateLocal = today.minusMonths(2).toString(),
-                nextDueDateLocal = today.plusDays(5).toString(),
+                startDateLocal = todayLocal.minusMonths(2).toString(),
+                nextDueDateLocal = todayLocal.plusDays(5).toString(),
                 createdAtEpochMs = epoch,
                 updatedAtEpochMs = epoch,
             ),
         )
 
-        val vm = DashboardViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        // Use calendar month so the seeded "today" transactions fall in-window regardless of salary cycle default.
+        prefsStore.setFinancialPeriod(
+            FinancialPeriodPreferences(kind = FinancialPeriodKind.CALENDAR_MONTH),
+        )
+
+        val vm = createVm(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
         try {
             val state = withTimeout(5_000) { vm.uiState.first { it.activeAccountCount == 1 } }
 
@@ -163,6 +192,8 @@ class DashboardFeatureTest {
             assertThat(state.snapshot.pendingClarificationsCount).isEqualTo(1)
             assertThat(state.snapshot.subscriptionPortfolio.monthlyNormalizedTotal.amountMinor).isEqualTo(64_900L)
             assertThat(state.recentTransactions).hasSize(2)
+            assertThat(state.periodPreferences.kind).isEqualTo(FinancialPeriodKind.CALENDAR_MONTH)
+            assertThat(state.resolvedPeriod.start.dayOfMonth).isEqualTo(1)
         } finally {
             vm.viewModelScope.cancel()
         }
@@ -176,15 +207,17 @@ class DashboardFeatureTest {
         val subRepo = RoomSubscriptionRepository { db }
         val clarRepo = RoomClarificationRepository { db }
 
-        val today = LocalDate.now()
-        val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val todayLocal = java.time.Instant.ofEpochMilli(clock.nowEpochMs())
+            .atZone(java.time.ZoneId.systemDefault())
+            .toLocalDate()
+        val epoch = todayLocal.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
 
         accountRepo.upsert(
             Account(
                 id = "acc_sav",
                 name = "SBI Savings",
                 accountType = AccountType.SAVINGS,
-                openingBalanceMinor = 4_000_000L, // ₹40,000
+                openingBalanceMinor = 4_000_000L,
                 currency = CurrencyCode.INR,
                 createdAtEpochMs = epoch,
                 updatedAtEpochMs = epoch,
@@ -195,8 +228,8 @@ class DashboardFeatureTest {
                 id = "acc_cc",
                 name = "HDFC Millennia",
                 accountType = AccountType.CREDIT_CARD,
-                openingBalanceMinor = 1_000_000L, // ₹10,000 due
-                creditLimitMinor = 5_000_000L, // ₹50,000 limit
+                openingBalanceMinor = 1_000_000L,
+                creditLimitMinor = 5_000_000L,
                 currency = CurrencyCode.INR,
                 createdAtEpochMs = epoch,
                 updatedAtEpochMs = epoch,
@@ -221,7 +254,7 @@ class DashboardFeatureTest {
                 transactionType = TransactionType.EXPENSE,
                 direction = TransactionDirection.DEBIT,
                 occurredAtEpochMs = epoch,
-                localDate = today.toString(),
+                localDate = todayLocal.toString(),
                 accountId = com.cashflow.core.intelligence.AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID,
                 detectedAccountHint = "Kotak ••••7744",
                 sourceType = TransactionSourceType.SMS_AUTO,
@@ -241,7 +274,7 @@ class DashboardFeatureTest {
                 transactionType = TransactionType.EXPENSE,
                 direction = TransactionDirection.DEBIT,
                 occurredAtEpochMs = epoch,
-                localDate = today.toString(),
+                localDate = todayLocal.toString(),
                 accountId = "acc_sav",
                 sourceType = TransactionSourceType.SMS_AUTO,
                 confidenceLevel = ConfidenceLevel.LOW,
@@ -254,16 +287,50 @@ class DashboardFeatureTest {
             ),
         )
 
-        val vm = DashboardViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        prefsStore.setFinancialPeriod(
+            FinancialPeriodPreferences(kind = FinancialPeriodKind.CALENDAR_MONTH),
+        )
+
+        val vm = createVm(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
         try {
             val state = withTimeout(5_000) { vm.uiState.first { it.activeAccountCount == 2 } }
-            assertThat(state.activeAccountCount).isEqualTo(2) // Excludes UNASSIGNED_SYSTEM
+            assertThat(state.activeAccountCount).isEqualTo(2)
             assertThat(state.snapshot.portfolio.totalAssets.amountMinor).isEqualTo(4_000_000L)
             assertThat(state.snapshot.portfolio.totalLiabilities.amountMinor).isEqualTo(1_000_000L)
             assertThat(state.snapshot.portfolio.netWorth.amountMinor).isEqualTo(3_000_000L)
             assertThat(state.snapshot.portfolio.totalAvailableCreditLimit.amountMinor).isEqualTo(4_000_000L)
             assertThat(state.snapshot.pendingAccountConfirmationsCount).isEqualTo(1)
             assertThat(state.recentTransactions.map { it.id }).containsExactly("t_staged")
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun dashboardViewModel_respectsSalaryCyclePeriodAndOffset() = runBlocking {
+        val accountRepo = RoomAccountRepository { db }
+        val categoryRepo = RoomCategoryRepository { db }
+        val txnRepo = RoomTransactionRepository { db }
+        val subRepo = RoomSubscriptionRepository { db }
+        val clarRepo = RoomClarificationRepository { db }
+
+        prefsStore.setFinancialPeriod(
+            FinancialPeriodPreferences(
+                kind = FinancialPeriodKind.SALARY_CYCLE,
+                salaryCycleStartDay = 25,
+            ),
+        )
+
+        val vm = createVm(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        try {
+            val state = withTimeout(5_000) { vm.uiState.first { !it.isLoading } }
+            assertThat(state.periodPreferences.kind).isEqualTo(FinancialPeriodKind.SALARY_CYCLE)
+            assertThat(state.resolvedPeriod.start.dayOfMonth).isEqualTo(25)
+
+            vm.shiftPeriod(-1)
+            val previous = withTimeout(5_000) { vm.uiState.first { it.periodOffset == -1 } }
+            assertThat(previous.resolvedPeriod.start).isEqualTo(state.resolvedPeriod.previousStart)
+            assertThat(previous.resolvedPeriod.end).isEqualTo(state.resolvedPeriod.previousEnd)
         } finally {
             vm.viewModelScope.cancel()
         }

@@ -211,11 +211,25 @@ object FinancialInsightsEngine {
         period: InsightsPeriod = InsightsPeriod.MONTHLY,
         anchorDate: LocalDate = LocalDate.now(),
         currency: CurrencyCode = CurrencyCode.INR,
+        /**
+         * Optional explicit dashboard/reporting window (salary cycle, calendar month, custom).
+         * When set, overrides [period]/[anchorDate] for current/previous period filters.
+         */
+        resolvedPeriod: ResolvedFinancialPeriod? = null,
     ): FinancialInsightsSnapshot {
         val accountsById = accounts.associateBy { it.id }
         val categoriesById = categories.associateBy { it.id }
 
-        val (periodStart, periodEnd, prevStart, prevEnd) = resolvePeriodWindows(period, anchorDate)
+        val (periodStart, periodEnd, prevStart, prevEnd) = if (resolvedPeriod != null) {
+            PeriodWindows(
+                start = resolvedPeriod.start,
+                end = resolvedPeriod.end,
+                prevStart = resolvedPeriod.previousStart,
+                prevEnd = resolvedPeriod.previousEnd,
+            )
+        } else {
+            resolvePeriodWindows(period, anchorDate)
+        }
 
         val datedTxns = transactions.mapNotNull { txn ->
             parseDate(txn.localDate)?.let { d -> txn to d }
@@ -332,14 +346,33 @@ object FinancialInsightsEngine {
             transactionCount = weekSummaryCalc.includedTransactionCount,
         )
 
-        // Month-over-Month comparison (anchor month vs prior month)
-        val currentMonthPoint = monthlyTrends.last()
-        val prevMonthPoint = monthlyTrends.getOrNull(monthlyTrends.lastIndex - 1) ?: MonthlyTrendPoint(
-            yearMonth = anchorYm.minusMonths(1).toString(),
-            income = Money.zero(currency),
-            expenses = Money.zero(currency),
-            savings = Money.zero(currency),
-        )
+        // Period-over-period comparison: prefer explicit resolved windows when present,
+        // otherwise calendar month trend points (Insights screen).
+        val currentMonthPoint = if (resolvedPeriod != null) {
+            MonthlyTrendPoint(
+                yearMonth = resolvedPeriod.start.toString(),
+                income = currentSummary.grossIncome,
+                expenses = currentSummary.netExpenses,
+                savings = currentSummary.netCashFlow,
+            )
+        } else {
+            monthlyTrends.last()
+        }
+        val prevMonthPoint = if (resolvedPeriod != null) {
+            MonthlyTrendPoint(
+                yearMonth = resolvedPeriod.previousStart.toString(),
+                income = previousSummary.grossIncome,
+                expenses = previousSummary.netExpenses,
+                savings = previousSummary.netCashFlow,
+            )
+        } else {
+            monthlyTrends.getOrNull(monthlyTrends.lastIndex - 1) ?: MonthlyTrendPoint(
+                yearMonth = anchorYm.minusMonths(1).toString(),
+                income = Money.zero(currency),
+                expenses = Money.zero(currency),
+                savings = Money.zero(currency),
+            )
+        }
         val momDeltaMinor = Math.subtractExact(
             currentMonthPoint.expenses.amountMinor,
             prevMonthPoint.expenses.amountMinor,
