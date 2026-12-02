@@ -48,7 +48,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.cashflow.app"
+        applicationId = "app.naveen.cashflow"
         minSdk = 26
         targetSdk = 35
         versionCode = resolvedVersionCode

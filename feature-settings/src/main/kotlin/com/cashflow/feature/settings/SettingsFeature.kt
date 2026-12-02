@@ -71,7 +71,7 @@ private val financialWorkspaceLinks = listOf(
     SettingsLink("Categories", "Income and expense categories", CashFlowRoute.CategoryManagement),
     SettingsLink("Saved payees", "Merchants and auto-categories", CashFlowRoute.MerchantManagement),
     SettingsLink("Budgets & Goals", "Spending limits and savings targets", CashFlowRoute.BudgetsAndGoals),
-    SettingsLink("Alerts & SMS import", "Live alerts and import past SMS", CashFlowRoute.SmsProcessingHistory),
+    SettingsLink("Live alerts & audit", "Notification access, allowed apps, and alert log", CashFlowRoute.SmsProcessingHistory),
     SettingsLink("Needs review", "Transactions waiting for a category", CashFlowRoute.PendingClarifications),
 )
 
@@ -79,7 +79,7 @@ private val securityAndPrivacyLinks = listOf(
     SettingsLink("Notifications", "Allowed apps, alerts, and reminders", CashFlowRoute.NotificationPreferences),
     SettingsLink("App lock & Security", "PIN, fingerprint, auto-lock, and recovery key", CashFlowRoute.SecuritySettings),
     SettingsLink("Backup & Export", "Encrypted backups, CSV, and reports", CashFlowRoute.BackupAndRestore),
-    SettingsLink("Privacy & Data", "Permissions, SMS import, and reset", CashFlowRoute.PrivacyAndData),
+    SettingsLink("Privacy & Data", "Permissions, alert data, and reset", CashFlowRoute.PrivacyAndData),
 )
 
 fun formatAppVersionLabel(versionName: String, versionCode: Int): String {
@@ -109,10 +109,7 @@ fun NavGraphBuilder.settingsNavGraph(
         SecuritySettingsScreen(onBack = onBack)
     }
     composable<CashFlowRoute.PrivacyAndData> {
-        PrivacyAndDataManagementScreen(
-            onBack = onBack,
-            onOpenSmsImport = { onNavigate(CashFlowRoute.SmsProcessingHistory) },
-        )
+        PrivacyAndDataManagementScreen(onBack = onBack)
     }
 }
 

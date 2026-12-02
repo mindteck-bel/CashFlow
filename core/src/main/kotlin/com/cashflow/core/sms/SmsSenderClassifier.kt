@@ -81,6 +81,13 @@ object SmsSenderClassifier {
         SenderRule(listOf("MONEYV", "MNYTAP"), "Moneyview", "moneyview", SmsSenderCategory.NBFC_LENDER, AccountType.LOAN),
         SenderRule(listOf("CASHE", "KISSHT", "FIBEIN", "EARLYSL"), "Digital Lender", "digital_lender", SmsSenderCategory.NBFC_LENDER, AccountType.LOAN),
         SenderRule(listOf("LAZYPAY", "SIMPLP"), "BNPL Wallet", "bnpl_wallet", SmsSenderCategory.WALLET, AccountType.CREDIT_CARD),
+        // Meal, Food & Prepaid Benefit Card Providers
+        SenderRule(listOf("PLUXEE"), "Pluxee", "pluxee", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
+        SenderRule(listOf("SODEXO", "SDXOIN"), "Sodexo", "sodexo", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
+        SenderRule(listOf("ZETAPY", "ZETA"), "Zeta", "zeta", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
+        SenderRule(listOf("EDENRD"), "Edenred", "edenred", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
+        SenderRule(listOf("HAPPAY"), "Happay", "happay", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
+        SenderRule(listOf("QWIKCL"), "Qwikcilver", "qwikcilver", SmsSenderCategory.WALLET, AccountType.MEAL_BENEFIT),
     )
 
     private val BODY_BANK_HINTS = listOf(
@@ -107,6 +114,11 @@ object SmsSenderClassifier {
         "PHONEPE" to ("PhonePe" to "phonepe"),
         "BAJAJ FINSERV" to ("Bajaj Finserv" to "bajaj_finserv"),
         "TATA CAPITAL" to ("Tata Capital" to "tata_capital"),
+        "PLUXEE" to ("Pluxee" to "pluxee"),
+        "SODEXO" to ("Sodexo" to "sodexo"),
+        "ZETA" to ("Zeta" to "zeta"),
+        "EDENRED" to ("Edenred" to "edenred"),
+        "HAPPAY" to ("Happay" to "happay"),
     )
 
     fun extractDltCategory(rawSender: String): DltCategory {
@@ -165,6 +177,12 @@ object SmsSenderClassifier {
         listOf("fi money", "fimony", "fibank") to "fi_money",
         listOf("jupiter", "jupitr") to "jupiter",
         listOf("slice", "slicei") to "slice",
+        listOf("pluxee") to "pluxee",
+        listOf("sodexo", "sdxoin") to "sodexo",
+        listOf("zeta", "zetapy") to "zeta",
+        listOf("edenred", "edenrd") to "edenred",
+        listOf("happay") to "happay",
+        listOf("qwikcilver", "qwikcl") to "qwikcilver",
         listOf("bajaj finserv", "bajaj finance", "bajajf", "bajfin", "bflfin", "bajaj") to "bajaj_finserv",
         listOf("tata capital", "tatacp", "tatacap") to "tata_capital",
         listOf("hdb financial services", "hdb financial", "hdbfin", "hdbfs") to "hdb_financial",

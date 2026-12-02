@@ -199,4 +199,30 @@ class AccountIdentityResolverTest {
         assertThat(parsed.maskedNumber).isEqualTo("3344")
         assertThat(parsed.accountType).isEqualTo(AccountType.CREDIT_CARD)
     }
+
+    @Test
+    fun `resolves generic bank card alert to confirmed MEAL_BENEFIT account with matching institution and mask`() {
+        val mealCard = account(
+            id = "acc_meal_1",
+            name = "HDFC FoodPlus",
+            type = AccountType.MEAL_BENEFIT,
+            institution = "HDFC Bank",
+            mask = "9012",
+        )
+
+        val res = AccountIdentityResolver.resolve(
+            institutionName = "HDFC Bank",
+            canonicalInstitutionKey = null,
+            maskedSuffix = "9012",
+            accountTypeHint = AccountType.CREDIT_CARD, // generic "Card ending 9012" phrasing
+            accounts = listOf(mealCard),
+            ignoredReferences = emptyList(),
+        )
+        assertThat(res).isInstanceOf(AccountResolutionResult.MatchedConfirmed::class.java)
+        assertThat((res as AccountResolutionResult.MatchedConfirmed).account.id).isEqualTo("acc_meal_1")
+
+        val mealHint = AccountIdentityResolver.buildDetectedAccountHint("ICICI Bank", "4411", AccountType.MEAL_BENEFIT)
+        val parsedMeal = AccountIdentityResolver.parseDetectedAccountHint(mealHint)
+        assertThat(parsedMeal?.accountType).isEqualTo(AccountType.MEAL_BENEFIT)
+    }
 }

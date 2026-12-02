@@ -1,5 +1,10 @@
 package com.cashflow.app.navigation
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +38,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -41,6 +48,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashflow.app.BuildConfig
+import com.cashflow.core.designsystem.theme.CashFlowMotion
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.security.VaultSessionState
 import com.cashflow.core.security.hardening.ValidatedAppIntent
@@ -109,8 +117,9 @@ fun CashFlowRootApp(
 }
 
 /**
- * Opaque background privacy curtain displayed when the Activity pauses or loses window focus,
- * complementing `FLAG_SECURE` and `setRecentsScreenshotEnabled(false)`.
+ * Opaque background privacy curtain displayed when the Activity pauses or is no longer the top
+ * resumed Activity, complementing `FLAG_SECURE` and `setRecentsScreenshotEnabled(false)` without
+ * covering in-app modals and dialogs.
  */
 @Composable
 fun PrivacyCurtainOverlay(
@@ -179,10 +188,15 @@ private fun AuthenticatedAppShell(
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     TopLevelTab.entries.forEach { tab ->
                         val selected = currentDestination?.hasRoute(tab.route::class) == true
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.12f else 1f,
+                            animationSpec = CashFlowMotion.fastSpatialSpec(),
+                            label = "nav_icon_scale_${tab.name}",
+                        )
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
@@ -198,6 +212,10 @@ private fun AuthenticatedAppShell(
                                 Icon(
                                     imageVector = tab.icon(),
                                     contentDescription = tab.label,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
                                 )
                             },
                             label = {
@@ -222,6 +240,30 @@ private fun AuthenticatedAppShell(
             NavHost(
                 navController = navController,
                 startDestination = CashFlowRoute.HomeDashboard,
+                enterTransition = {
+                    slideInHorizontally(
+                        animationSpec = CashFlowMotion.expressiveSpatialSpec<IntOffset>(),
+                        initialOffsetX = { fullWidth -> fullWidth / 6 },
+                    ) + fadeIn(animationSpec = CashFlowMotion.expressiveEffectsSpec<Float>())
+                },
+                exitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = CashFlowMotion.expressiveSpatialSpec<IntOffset>(),
+                        targetOffsetX = { fullWidth -> -fullWidth / 10 },
+                    ) + fadeOut(animationSpec = CashFlowMotion.expressiveEffectsSpec<Float>())
+                },
+                popEnterTransition = {
+                    slideInHorizontally(
+                        animationSpec = CashFlowMotion.expressiveSpatialSpec<IntOffset>(),
+                        initialOffsetX = { fullWidth -> -fullWidth / 10 },
+                    ) + fadeIn(animationSpec = CashFlowMotion.expressiveEffectsSpec<Float>())
+                },
+                popExitTransition = {
+                    slideOutHorizontally(
+                        animationSpec = CashFlowMotion.expressiveSpatialSpec<IntOffset>(),
+                        targetOffsetX = { fullWidth -> fullWidth / 6 },
+                    ) + fadeOut(animationSpec = CashFlowMotion.expressiveEffectsSpec<Float>())
+                },
             ) {
                 val navigate: (CashFlowRoute) -> Unit = { route ->
                     val isTopLevel = TopLevelTab.entries.any { it.route::class == route::class }

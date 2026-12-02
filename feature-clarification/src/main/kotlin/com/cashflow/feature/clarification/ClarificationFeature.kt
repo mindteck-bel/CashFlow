@@ -46,8 +46,8 @@ import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.ui.components.CashFlowEmptyView
-import com.cashflow.core.ui.components.CashFlowLoadingView
 import com.cashflow.core.ui.components.FeatureShellScreen
+import com.cashflow.core.ui.components.clarificationDetailSkeleton
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.clarification.policy.ClarificationInteractionMode
 
@@ -81,6 +81,8 @@ fun PendingClarificationsScreen(
 
     FeatureShellScreen(
         title = "Needs Review",
+        isLoading = state.isLoading,
+        loadingMessage = "Checking review queue...",
         onBack = onBack,
     ) {
         item {
@@ -359,6 +361,9 @@ fun SmartClarificationSheetScreen(
 
     FeatureShellScreen(
         title = if (isOwnershipFlow) "Confirm Account" else "Review Transaction",
+        isLoading = !state.notFound && state.isLoading,
+        loadingMessage = "Loading details...",
+        loadingContent = { clarificationDetailSkeleton() },
         onBack = {
             viewModel.dismissKeepingInQueue()
             onBack()
@@ -376,11 +381,7 @@ fun SmartClarificationSheetScreen(
             return@FeatureShellScreen
         }
 
-        if (state.isLoading) {
-            item(key = "clarification_loading") {
-                CashFlowLoadingView(message = "Loading details...")
-            }
-        } else if (isOwnershipFlow) {
+        if (isOwnershipFlow) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

@@ -33,7 +33,6 @@ import javax.inject.Inject
 
 data class OnboardingUiState(
     val environmentReport: EnvironmentIntegrityReport = EnvironmentIntegrityReport(false, emptyList(), null),
-    val usePassphraseMode: Boolean = false,
     val pinStep: PinCreationStep = PinCreationStep.ENTER_NEW,
     val pinValidationError: String? = null,
     val pinConfigured: Boolean = false,
@@ -78,17 +77,6 @@ class OnboardingViewModel @Inject constructor(
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
 
     private var stagedPin: CharArray? = null
-
-    fun setPassphraseMode(enabled: Boolean) {
-        clearStagedPin()
-        _uiState.update {
-            it.copy(
-                usePassphraseMode = enabled,
-                pinStep = PinCreationStep.ENTER_NEW,
-                pinValidationError = null,
-            )
-        }
-    }
 
     fun submitFirstPin(pinChars: CharArray): Boolean {
         val validation = PinPolicy.validate(pinChars)
@@ -190,8 +178,8 @@ class OnboardingViewModel @Inject constructor(
                 biometricAuthHelper.authenticateStrongBiometric(
                     activity = activity,
                     cipher = prep.cipher,
-                    title = "Enable Strong Biometric Unlock",
-                    subtitle = "Hardware-bound key unlock for CashFlow Vault",
+                    title = "Enable Biometric Unlock",
+                    subtitle = "Quick unlock for CashFlow",
                     negativeButtonText = "Cancel",
                 ) { outcome ->
                     when (outcome) {
@@ -204,7 +192,7 @@ class OnboardingViewModel @Inject constructor(
                                     is AppResult.Success -> _uiState.update {
                                         it.copy(
                                             biometricEnrolled = true,
-                                            biometricStatusMessage = "Strong biometric unlock enabled.",
+                                            biometricStatusMessage = "Fingerprint or face unlock enabled.",
                                             errorMessage = null,
                                         )
                                     }
@@ -227,7 +215,7 @@ class OnboardingViewModel @Inject constructor(
             is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
             BiometricCipherPrepResult.KeyInvalidated,
             BiometricCipherPrepResult.NotEnrolled,
-            -> _uiState.update { it.copy(errorMessage = "Unable to initialize biometric key") }
+            -> _uiState.update { it.copy(errorMessage = "Unable to set up biometric unlock right now.") }
         }
     }
 
@@ -461,7 +449,7 @@ class VaultLockViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isBusy = false,
-                            keystoreCorruptedBanner = "Android Keystore key is unavailable. Use your 256-bit Recovery Key below to regain access safely.",
+                            keystoreCorruptedBanner = "Device security key needs a quick reset. Use your Recovery Key below to restore access safely.",
                             showRecoveryReset = true,
                         )
                     }
@@ -482,9 +470,9 @@ class VaultLockViewModel @Inject constructor(
                     biometricAuthHelper.authenticateStrongBiometric(
                         activity = activity,
                         cipher = prep.cipher,
-                        title = "Unlock CashFlow Vault",
-                        subtitle = "Authenticate with strong biometrics",
-                        negativeButtonText = "Use CashFlow PIN",
+                        title = "Unlock CashFlow",
+                        subtitle = "Verify with fingerprint or face unlock",
+                        negativeButtonText = "Use 6-digit mPIN",
                     ) { outcome ->
                         when (outcome) {
                             is BiometricPromptResult.Authenticated -> {
@@ -496,7 +484,7 @@ class VaultLockViewModel @Inject constructor(
                                         _uiState.update {
                                             it.copy(
                                                 biometricEnabled = false,
-                                                keyInvalidatedBanner = "Biometrics changed on this device. Unlock with your CashFlow PIN to re-enable biometrics.",
+                                                keyInvalidatedBanner = "Fingerprints or face data changed on this phone. Enter your 6-digit mPIN to turn biometric unlock back on.",
                                             )
                                         }
                                     } else if (res is VaultAuthResult.Error) {
@@ -506,7 +494,7 @@ class VaultLockViewModel @Inject constructor(
                             }
                             BiometricPromptResult.Cancelled -> Unit
                             BiometricPromptResult.Lockout -> _uiState.update {
-                                it.copy(errorMessage = "Biometrics locked by Android. Use your CashFlow PIN.")
+                                it.copy(errorMessage = "Biometrics temporarily paused by Android. Use your 6-digit mPIN.")
                             }
                             is BiometricPromptResult.Error -> _uiState.update {
                                 it.copy(errorMessage = outcome.message)
@@ -518,7 +506,7 @@ class VaultLockViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             biometricEnabled = false,
-                            keyInvalidatedBanner = "Device biometrics were updated, invalidating the hardware key. Unlock with your CashFlow PIN to re-enroll.",
+                            keyInvalidatedBanner = "Fingerprints or face data changed on this phone. Enter your 6-digit mPIN to turn biometric unlock back on.",
                         )
                     }
                 }
@@ -666,9 +654,9 @@ class ReauthViewModel @Inject constructor(
 }
 
 private fun PinValidationFailure.toUserMessage(): String = when (this) {
-    PinValidationFailure.TOO_SHORT -> "Must be at least ${PinPolicy.MIN_LENGTH} characters."
+    PinValidationFailure.TOO_SHORT -> "Enter all ${PinPolicy.MPIN_LENGTH} digits."
     PinValidationFailure.TOO_LONG -> "Must be at most ${PinPolicy.MAX_LENGTH} characters."
     PinValidationFailure.BLANK_OR_WHITESPACE_ONLY -> "Cannot be blank."
-    PinValidationFailure.ALL_CHARACTERS_IDENTICAL -> "Avoid repeating the same character."
-    PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE -> "Avoid simple sequences like 12345678."
+    PinValidationFailure.ALL_CHARACTERS_IDENTICAL -> "Avoid repeating the same digit."
+    PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE -> "Avoid simple sequences like 123456."
 }

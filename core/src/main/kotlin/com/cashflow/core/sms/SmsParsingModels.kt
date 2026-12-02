@@ -60,6 +60,7 @@ enum class SmsSignalFlag {
     LOAN_REPAYMENT_HINT,
     SELF_TRANSFER_HINT,
     PERSONAL_P2P_HINT,
+    MEAL_BENEFIT_HINT,
 }
 
 data class ParsedTransactionCandidate(

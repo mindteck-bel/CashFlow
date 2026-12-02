@@ -30,9 +30,12 @@ class Argon2idPasswordKdfTest {
     }
 
     @Test
-    fun `deriveKey rejects PINs shorter than 8 characters and short salts`() {
+    fun `deriveKey accepts 6-digit mPIN and rejects PINs shorter than 6 characters and short salts`() {
         val validSalt = ByteArray(32) { 7 }
-        val shortPin = kdf.deriveKey("1234567".toCharArray(), validSalt, fastTestParams)
+        val validMpin = kdf.deriveKey("482910".toCharArray(), validSalt, fastTestParams)
+        assertThat(validMpin.isSuccess).isTrue()
+
+        val shortPin = kdf.deriveKey("12345".toCharArray(), validSalt, fastTestParams)
         assertThat(shortPin.isFailure).isTrue()
         assertThat(shortPin.errorOrNull()?.code).isEqualTo("PIN_TOO_SHORT")
 

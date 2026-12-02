@@ -138,6 +138,8 @@ object AccountIdentityResolver {
         val maskRaw = match.groupValues[2].trim().takeIf { it.isNotEmpty() }
         val typeRaw = match.groupValues[3].trim().lowercase()
         val accountType = when {
+            typeRaw.contains("meal") || typeRaw.contains("food") || typeRaw.contains("benefit") || typeRaw.contains("prepaid") ->
+                AccountType.MEAL_BENEFIT
             typeRaw.contains("credit") || typeRaw.contains("card") -> AccountType.CREDIT_CARD
             typeRaw.contains("loan") -> AccountType.LOAN
             typeRaw.contains("wallet") -> AccountType.WALLET
@@ -234,6 +236,25 @@ object AccountIdentityResolver {
                 return AccountResolutionResult.MatchedConfirmed(
                     instMatches.first(),
                     AccountMatchTier.UNIQUE_INSTITUTION_IN_CLASS,
+                )
+            }
+        }
+
+        // Tier 3b: Generic Meal / Benefit / Prepaid Card fallback when an institution+mask alert
+        // used a generic card/bank wording (e.g. "HDFC Card XX1234" without saying "meal") and the
+        // user already confirmed a MEAL_BENEFIT account with that exact institution + 4-digit mask.
+        if (cleanMask != null && targetClass != AccountMatchClass.MEAL_BENEFIT) {
+            val mealMatches = accounts.filter { acc ->
+                !acc.isArchived &&
+                    acc.ownershipStatus == AccountOwnershipStatus.CONFIRMED &&
+                    acc.accountType == AccountType.MEAL_BENEFIT &&
+                    normalizeMask(acc.maskedNumber) == cleanMask &&
+                    (canonicalKey == null || canonicalKeyForAccount(acc) == null || canonicalKeyForAccount(acc) == canonicalKey)
+            }
+            if (mealMatches.size == 1) {
+                return AccountResolutionResult.MatchedConfirmed(
+                    mealMatches.first(),
+                    AccountMatchTier.EXACT_INSTITUTION_AND_MASK,
                 )
             }
         }

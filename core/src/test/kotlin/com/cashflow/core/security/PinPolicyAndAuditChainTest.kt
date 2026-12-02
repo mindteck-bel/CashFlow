@@ -6,22 +6,22 @@ import org.junit.Test
 class PinPolicyAndAuditChainTest {
 
     @Test
-    fun `PinPolicy enforces min 8 chars and rejects trivial repeating or sequential PINs`() {
-        assertThat(PinPolicy.validate("1234567".toCharArray()))
+    fun `PinPolicy enforces min 6 chars and rejects trivial repeating or sequential PINs`() {
+        assertThat(PinPolicy.validate("12345".toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.TOO_SHORT))
-        assertThat(PinPolicy.validate("00000000".toCharArray()))
+        assertThat(PinPolicy.validate("000000".toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.ALL_CHARACTERS_IDENTICAL))
-        assertThat(PinPolicy.validate("12345678".toCharArray()))
+        assertThat(PinPolicy.validate("123456".toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE))
-        assertThat(PinPolicy.validate("87654321".toCharArray()))
+        assertThat(PinPolicy.validate("654321".toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE))
-        assertThat(PinPolicy.validate("        ".toCharArray()))
+        assertThat(PinPolicy.validate("      ".toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.BLANK_OR_WHITESPACE_ONLY))
         assertThat(PinPolicy.validate("a".repeat(65).toCharArray()))
             .isEqualTo(PinValidationResult.Invalid(PinValidationFailure.TOO_LONG))
 
+        assertThat(PinPolicy.validate("482910".toCharArray())).isEqualTo(PinValidationResult.Valid)
         assertThat(PinPolicy.validate("48291057".toCharArray())).isEqualTo(PinValidationResult.Valid)
-        assertThat(PinPolicy.validate("Correct-Horse-42!".toCharArray())).isEqualTo(PinValidationResult.Valid)
     }
 
     @Test

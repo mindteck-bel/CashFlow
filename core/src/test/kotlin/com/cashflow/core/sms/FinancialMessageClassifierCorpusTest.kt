@@ -575,4 +575,47 @@ class FinancialMessageClassifierCorpusTest {
         ) as NotificationFilterDecision.Accepted
         assertThat(hdfcPush.rawInput.sourceChannel).isEqualTo(SmsSourceChannel.NOTIFICATION_BANK)
     }
+
+    @Test
+    fun `parses generic food meal and prepaid card loads as EMPLOYER_BENEFIT and spends as EXPENSE`() {
+        val hdfcPrepaidLoad = engine.parse(
+            RawSmsInput(
+                senderAddress = "VM-HDFCBK-T",
+                body = "Rs. 2,200.00 loaded to your HDFC Bank Prepaid Card ending 9012 on 01-Dec-26. Avl bal Rs. 3,450.00",
+                receivedAtEpochMs = now,
+                sourceChannel = SmsSourceChannel.NOTIFICATION_SMS,
+            ),
+        ) as SmsParseOutcome.ParsedTransactions
+        val loadCandidate = hdfcPrepaidLoad.candidates.single()
+        assertThat(loadCandidate.accountTypeHint).isEqualTo(AccountType.MEAL_BENEFIT)
+        assertThat(loadCandidate.transactionType).isEqualTo(TransactionType.EMPLOYER_BENEFIT)
+        assertThat(loadCandidate.direction).isEqualTo(TransactionDirection.CREDIT)
+        assertThat(loadCandidate.maskedAccountSuffix).isEqualTo("9012")
+        assertThat(loadCandidate.availableBalanceMinor).isEqualTo(345_000L)
+
+        val iciciMealSpend = engine.parse(
+            RawSmsInput(
+                senderAddress = "VM-ICICIB-T",
+                body = "Rs. 320.00 spent on your ICICI Bank Meal Card XX4411 at Zomato on 02-Dec-26. Avl bal Rs. 1,880.00",
+                receivedAtEpochMs = now,
+                sourceChannel = SmsSourceChannel.NOTIFICATION_SMS,
+            ),
+        ) as SmsParseOutcome.ParsedTransactions
+        val spendCandidate = iciciMealSpend.candidates.single()
+        assertThat(spendCandidate.accountTypeHint).isEqualTo(AccountType.MEAL_BENEFIT)
+        assertThat(spendCandidate.transactionType).isEqualTo(TransactionType.EXPENSE)
+        assertThat(spendCandidate.direction).isEqualTo(TransactionDirection.DEBIT)
+        assertThat(spendCandidate.maskedAccountSuffix).isEqualTo("4411")
+
+        val zetaLoad = engine.parse(
+            RawSmsInput(
+                senderAddress = "AX-ZETAPY-T",
+                body = "INR 3,000.00 credited to your Zeta Meal Wallet XX7788 on 01-Dec-26.",
+                receivedAtEpochMs = now,
+                sourceChannel = SmsSourceChannel.NOTIFICATION_SMS,
+            ),
+        ) as SmsParseOutcome.ParsedTransactions
+        assertThat(zetaLoad.candidates.single().accountTypeHint).isEqualTo(AccountType.MEAL_BENEFIT)
+        assertThat(zetaLoad.candidates.single().transactionType).isEqualTo(TransactionType.EMPLOYER_BENEFIT)
+    }
 }

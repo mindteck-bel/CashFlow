@@ -91,11 +91,11 @@ object SmsAmountAndDateExtractor {
 
     // Verb proximity check to select the settled transaction amount when multiple amounts exist
     private val PRIMARY_TXN_VERB_NEAR_REGEX = Regex(
-        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|payment\s+of|debit\s+of|credit\s+of|transfer\s+of)\b""",
+        """(?i)\b(?:debited|credited|loaded|reloaded|topped\s+up|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|payment\s+of|debit\s+of|credit\s+of|transfer\s+of)\b""",
     )
 
     private val ACCOUNT_MASK_CANDIDATE_REGEX = Regex(
-        """(?i)(?:(?:a/c|acct|account|ac)\s*(?:no\.?|number|#)?\s*(?:ending(?:\s+(?:with|in))?\s*)?(?:[xX*•]{1,12})?(\d{3,4})\b|(?:credit\s+card|debit\s+card|card)\s*(?:no\.?|#)?\s*(?:ending(?:\s+(?:with|in))?\s*)?(?:[xX*•]{1,12})?(\d{4})\b|\b(?:xx+|x{2,}|\*{2,}|•{2,})(\d{3,4})\b)""",
+        """(?i)(?:(?:a/c|acct|account|ac)\s*(?:no\.?|number|#)?\s*(?:ending(?:\s+(?:with|in))?\s*)?(?:[xX*•]{1,12})?(\d{3,4})\b|(?:credit\s+card|debit\s+card|prepaid\s+card|meal\s+card|food\s+card|benefit\s+card|card)\s*(?:no\.?|#)?\s*(?:ending(?:\s+(?:with|in))?\s*)?(?:[xX*•]{1,12})?(\d{4})\b|\b(?:xx+|x{2,}|\*{2,}|•{2,})(\d{3,4})\b)""",
     )
 
     private val BENEFICIARY_MASK_PREFIX_REGEX = Regex(
@@ -111,7 +111,7 @@ object SmsAmountAndDateExtractor {
     )
 
     private val OWNER_MASK_PREFIX_REGEX = Regex(
-        """(?i)\b(?:your|my|spent\s+on|used\s+on|charged\s+on|on\s+(?:your\s+)?(?:[a-z]+\s+){0,2}(?:credit|debit)?\s*card|credited\s+to\s+your|deposited\s+(?:in|to)\s+your|refunded\s+to\s+(?:your\s+)?|reversed\s+to\s+(?:your\s+)?)\s*(?:[a-z]+\s+){0,3}$""",
+        """(?i)\b(?:your|my|spent\s+on|used\s+on|charged\s+on|loaded\s+(?:to|into|on)\s+(?:your\s+)?|on\s+(?:your\s+)?(?:[a-z]+\s+){0,2}(?:credit|debit|prepaid|meal|food|benefit)?\s*card|credited\s+to\s+(?:your\s+)?|deposited\s+(?:in|to)\s+your|refunded\s+to\s+(?:your\s+)?|reversed\s+to\s+(?:your\s+)?)\s*(?:[a-z]+\s+){0,3}$""",
     )
 
     private val UPI_VPA_REGEX = Regex(

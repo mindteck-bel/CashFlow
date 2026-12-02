@@ -303,4 +303,76 @@ class FinancialInsightsEngineTest {
         assertThat(kinds).doesNotContain(InsightKind.SAVINGS_OPPORTUNITY)
         assertThat(kinds).doesNotContain(InsightKind.MERCHANT_TOP)
     }
+
+    @Test
+    fun computesPaceProjectionAccountSpendCreditUtilizationFixedSplitAndLargestExpenses() {
+        val savings = Account(
+            id = "acc_sav",
+            name = "HDFC Savings",
+            accountType = AccountType.SAVINGS,
+            openingBalanceMinor = 10_000_000L,
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val card = Account(
+            id = "acc_cc",
+            name = "ICICI Coral",
+            accountType = AccountType.CREDIT_CARD,
+            openingBalanceMinor = 0L,
+            creditLimitMinor = 10_000_000L, // ₹1,00,000 limit
+            trackCardPurchasesIndividually = true,
+            currency = CurrencyCode.INR,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val categories = listOf(
+            cat("cat_food_dining", "Food & Dining"),
+            cat("cat_bills_utilities", "Bills & Utilities"),
+        )
+        // Dec 5 (Sat) & Dec 6 (Sun) 2026 are weekend!
+        val txns = listOf(
+            txn("w1", "2026-12-05", 2_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = "acc_cc", categoryId = "cat_food_dining")
+                .copy(rawMerchantText = "Weekend Bistro"),
+            txn("w2", "2026-12-06", 1_000_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = "acc_sav", categoryId = "cat_food_dining")
+                .copy(rawMerchantText = "Sunday Brunch"),
+            txn("wk", "2026-12-07", 500_000L, TransactionType.EXPENSE, TransactionDirection.DEBIT, accountId = "acc_sav", categoryId = "cat_bills_utilities")
+                .copy(rawMerchantText = "Airtel Fiber"),
+            // Transfer must be excluded from account spending and largest expenses
+            txn("tr", "2026-12-07", 9_000_000L, TransactionType.INTERNAL_TRANSFER, TransactionDirection.DEBIT, accountId = "acc_sav", excluded = true),
+        )
+
+        val snapshot = FinancialInsightsEngine.compute(
+            transactions = txns,
+            accounts = listOf(savings, card),
+            categories = categories,
+            period = InsightsPeriod.MONTHLY,
+            anchorDate = LocalDate.of(2026, 12, 10), // 10 elapsed days out of 31
+        )
+
+        val pace = snapshot.cashflowPace!!
+        assertThat(pace.elapsedDays).isEqualTo(10)
+        assertThat(pace.totalDays).isEqualTo(31)
+        assertThat(pace.averageDailySpend.amountMinor).isEqualTo(350_000L) // 3,500,000 / 10
+        assertThat(pace.projectedPeriodSpend?.amountMinor).isEqualTo(10_850_000L) // 3,500,000 * 31 / 10
+        assertThat(pace.peakSpendDay?.localDate).isEqualTo("2026-12-05")
+        assertThat(pace.weekendSpend.amountMinor).isEqualTo(3_000_000L)
+        assertThat(pace.weekdaySpend.amountMinor).isEqualTo(500_000L)
+
+        val split = snapshot.fixedVsDiscretionary!!
+        assertThat(split.discretionary.amountMinor).isEqualTo(3_000_000L)
+        assertThat(split.essentialsAndFixed.amountMinor).isEqualTo(500_000L)
+
+        assertThat(snapshot.accountSpending).hasSize(2)
+        val ccSpend = snapshot.accountSpending.first { it.accountId == "acc_cc" }
+        assertThat(ccSpend.spent.amountMinor).isEqualTo(2_000_000L)
+        assertThat(ccSpend.creditUtilizationPercent).isEqualTo(BigDecimal("20.00"))
+
+        assertThat(snapshot.largestExpenses.first().transactionId).isEqualTo("w1")
+        assertThat(snapshot.largestExpenses.map { it.transactionId }).doesNotContain("tr")
+        assertThat(snapshot.insights.map { it.kind }).containsAtLeast(
+            InsightKind.FIXED_VS_DISCRETIONARY,
+            InsightKind.WEEKEND_SPEND_SPIKE,
+        )
+    }
 }

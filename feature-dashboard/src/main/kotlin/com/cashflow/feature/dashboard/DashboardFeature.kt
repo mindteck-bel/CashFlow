@@ -57,6 +57,7 @@ import com.cashflow.core.ui.charts.CategorySpendingDonutChart
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.components.MoneySentiment
 import com.cashflow.core.ui.components.MoneyText
+import com.cashflow.core.ui.components.dashboardSkeleton
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,7 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 data class DashboardSummaryUiState(
+    val isLoading: Boolean = true,
     val snapshot: FinancialInsightsSnapshot = FinancialInsightsEngine.compute(emptyList()),
     val recentTransactions: List<FinancialTransaction> = emptyList(),
     val categoryNamesById: Map<String, String> = emptyMap(),
@@ -101,6 +103,7 @@ class DashboardViewModel @Inject constructor(
             anchorDate = LocalDate.now(),
         )
         DashboardSummaryUiState(
+            isLoading = false,
             snapshot = snapshot,
             recentTransactions = txns
                 .filter { it.verificationStatus != VerificationStatus.IGNORED }
@@ -138,6 +141,9 @@ private fun DashboardScreen(
 
     FeatureShellScreen(
         title = "CashFlow",
+        isLoading = state.isLoading,
+        loadingMessage = "Loading your CashFlow ledger...",
+        loadingContent = { dashboardSkeleton() },
         onLockVault = onLockVault,
         floatingActionButton = {
             FloatingActionButton(

@@ -27,6 +27,7 @@ import com.cashflow.core.database.repository.RoomAccountRepository
 import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomFinancialObligationRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.seed.DatabaseSeeder
@@ -75,6 +76,7 @@ class NotificationAndBackgroundWorkerTest {
     private lateinit var categoryRepo: RoomCategoryRepository
     private lateinit var txnRepo: RoomTransactionRepository
     private lateinit var subRepo: RoomSubscriptionRepository
+    private lateinit var obligationRepo: RoomFinancialObligationRepository
     private lateinit var budgetRepo: RoomBudgetGoalRepository
     private lateinit var clarificationRepo: RoomClarificationRepository
 
@@ -113,6 +115,7 @@ class NotificationAndBackgroundWorkerTest {
         categoryRepo = RoomCategoryRepository { db }
         txnRepo = RoomTransactionRepository { db }
         subRepo = RoomSubscriptionRepository { db }
+        obligationRepo = RoomFinancialObligationRepository { db }
         budgetRepo = RoomBudgetGoalRepository { db }
         clarificationRepo = RoomClarificationRepository { db }
 
@@ -264,6 +267,7 @@ class NotificationAndBackgroundWorkerTest {
             vaultSessionManager = sessionManager,
             subscriptionRepository = subRepo,
             transactionRepository = txnRepo,
+            financialObligationRepository = obligationRepo,
             deduplicationStore = dedupStore,
             notificationCenter = notificationCenter,
             wallClock = wallClock,

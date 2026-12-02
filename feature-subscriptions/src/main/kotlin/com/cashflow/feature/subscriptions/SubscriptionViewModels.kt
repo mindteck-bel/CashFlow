@@ -39,6 +39,7 @@ import java.util.UUID
 import javax.inject.Inject
 
 data class SubscriptionDashboardUiState(
+    val isLoading: Boolean = true,
     val portfolioSummary: SubscriptionPortfolioSummary = SubscriptionDetectionEngine.summarizePortfolio(emptyList()),
     val pendingCandidates: List<RecurringPaymentPattern> = emptyList(),
     val activeSubscriptions: List<Subscription> = emptyList(),
@@ -65,6 +66,7 @@ class SubscriptionDashboardViewModel @Inject constructor(
         val paused = allSubs.filter { it.status == SubscriptionStatus.PAUSED }.sortedBy { it.name }
         val cancelled = allSubs.filter { it.status == SubscriptionStatus.CANCELLED }.sortedBy { it.name }
         SubscriptionDashboardUiState(
+            isLoading = false,
             portfolioSummary = SubscriptionDetectionEngine.summarizePortfolio(allSubs),
             pendingCandidates = pendingPatterns,
             activeSubscriptions = active,
@@ -218,6 +220,7 @@ class SubscriptionDetailViewModel @Inject constructor(
 }
 
 data class ObligationsUiState(
+    val isLoading: Boolean = true,
     val upcoming: List<FinancialObligation> = emptyList(),
     val statusMessage: String? = null,
 )
@@ -240,7 +243,7 @@ class ObligationsViewModel @Inject constructor(
                     it.status == FinancialObligationStatus.OVERDUE
             }
             .sortedWith(compareBy({ it.dueDateLocal }, { it.title }))
-        ObligationsUiState(upcoming = upcoming, statusMessage = msg)
+        ObligationsUiState(isLoading = false, upcoming = upcoming, statusMessage = msg)
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

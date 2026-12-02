@@ -21,15 +21,15 @@ enum class SmartAssistantMode(
 ) {
     SMART_NOTIFICATION(
         title = "Smart Notification",
-        description = "Actionable heads-up alerts with quick category buttons when unlocked.",
+        description = "Quick alerts with one-tap category buttons while CashFlow is unlocked.",
     ),
     NOTIFICATION_ONLY(
         title = "Notification Only",
-        description = "Standard alert that opens the in-app clarification sheet when tapped.",
+        description = "Standard alert that opens the transaction review screen when tapped.",
     ),
     SILENT_REVIEW(
         title = "Silent Review",
-        description = "No alerts. Review uncategorized transactions quietly in Pending Clarifications.",
+        description = "No alerts. Review uncategorized transactions quietly inside the app.",
     ),
 }
 

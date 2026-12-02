@@ -41,6 +41,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.model.BillingCycle
+import com.cashflow.core.model.FinancialObligationKind
 import com.cashflow.core.model.RecurringPaymentPattern
 import com.cashflow.core.model.Subscription
 import com.cashflow.core.model.SubscriptionStatus
@@ -94,17 +95,38 @@ fun SubscriptionDashboardScreen(
     var obligationTitle by remember { mutableStateOf("") }
     var obligationAmount by remember { mutableStateOf("") }
     var obligationDue by remember { mutableStateOf(LocalDate.now().plusDays(7).toString()) }
+    var obligationKind by remember { mutableStateOf(FinancialObligationKind.LOAN_EMI) }
 
     if (showAddObligation) {
+        val selectableKinds = listOf(
+            FinancialObligationKind.LOAN_EMI,
+            FinancialObligationKind.CREDIT_CARD_PAYMENT,
+            FinancialObligationKind.UTILITY_BILL,
+            FinancialObligationKind.INSURANCE_PREMIUM,
+            FinancialObligationKind.OTHER,
+        )
         AlertDialog(
             onDismissRequest = { showAddObligation = false },
-            title = { Text("Add financial obligation") },
+            title = { Text("Add bill or EMI reminder") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Type", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        selectableKinds.forEach { kind ->
+                            FilterChip(
+                                selected = obligationKind == kind,
+                                onClick = { obligationKind = kind },
+                                label = { Text(kind.displayLabel()) },
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = obligationTitle,
                         onValueChange = { obligationTitle = it },
-                        label = { Text("Title (e.g. Electricity bill)") },
+                        label = { Text("Title (e.g. HDFC Card, Home Loan EMI)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -133,10 +155,12 @@ fun SubscriptionDashboardScreen(
                             title = obligationTitle,
                             amountInput = obligationAmount,
                             dueDateLocal = obligationDue,
+                            kind = obligationKind,
                         )
                         obligationTitle = ""
                         obligationAmount = ""
                         obligationDue = LocalDate.now().plusDays(7).toString()
+                        obligationKind = FinancialObligationKind.LOAN_EMI
                         showAddObligation = false
                     },
                     enabled = obligationTitle.trim().length >= 2 && obligationAmount.isNotBlank(),
@@ -154,6 +178,8 @@ fun SubscriptionDashboardScreen(
 
     FeatureShellScreen(
         title = "Subscriptions",
+        isLoading = state.isLoading || obligationsState.isLoading,
+        loadingMessage = "Loading subscriptions & dues...",
         onLockVault = onLockVault,
     ) {
         item {
@@ -272,7 +298,7 @@ fun SubscriptionDashboardScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(obligation.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
-                                text = "Due ${CashFlowDateFormatter.formatDisplay(obligation.dueDateLocal)} • ${obligation.status.name.lowercase().replaceFirstChar { it.uppercaseChar() }}",
+                                text = "${obligation.kind.displayLabel()} • Due ${CashFlowDateFormatter.formatDisplay(obligation.dueDateLocal)} • ${obligation.status.name.lowercase().replaceFirstChar { it.uppercaseChar() }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -772,4 +798,13 @@ private fun SubscriptionStatus.displayLabel(): String = when (this) {
     SubscriptionStatus.ACTIVE -> "Active"
     SubscriptionStatus.PAUSED -> "Paused"
     SubscriptionStatus.CANCELLED -> "Cancelled"
+}
+
+private fun FinancialObligationKind.displayLabel(): String = when (this) {
+    FinancialObligationKind.LOAN_EMI -> "Loan EMI"
+    FinancialObligationKind.CREDIT_CARD_PAYMENT -> "Credit Card Bill"
+    FinancialObligationKind.UTILITY_BILL -> "Utility Bill"
+    FinancialObligationKind.INSURANCE_PREMIUM -> "Insurance"
+    FinancialObligationKind.SUBSCRIPTION_RENEWAL -> "Subscription"
+    FinancialObligationKind.OTHER -> "Other"
 }

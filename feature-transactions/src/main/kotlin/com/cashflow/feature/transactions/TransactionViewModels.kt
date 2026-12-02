@@ -52,6 +52,7 @@ import java.time.LocalDate
 import javax.inject.Inject
 
 data class TransactionListUiState(
+    val isLoading: Boolean = true,
     val filter: TransactionQueryFilter = TransactionQueryFilter(),
     val groupedTransactions: List<DateGroupedTransactions> = emptyList(),
     val possibleDuplicateIds: Set<String> = emptySet(),
@@ -114,6 +115,7 @@ class TransactionListViewModel @Inject constructor(
         val categoriesById = categories.associateBy { it.id }
 
         TransactionListUiState(
+            isLoading = false,
             filter = filter,
             groupedTransactions = TransactionManagementUseCase.groupByDate(txns),
             possibleDuplicateIds = TransactionManagementUseCase.detectPossibleDuplicateIds(txns),
@@ -136,6 +138,30 @@ class TransactionListViewModel @Inject constructor(
 
     fun setSearchQuery(query: String) {
         filterFlow.update { it.copy(searchQuery = query.takeIf { q -> q.isNotBlank() }) }
+    }
+
+    fun applyInitialFilter(
+        searchQuery: String? = null,
+        categoryId: String? = null,
+        accountId: String? = null,
+        fromLocalDate: String? = null,
+        toLocalDate: String? = null,
+    ) {
+        if (searchQuery.isNullOrBlank() &&
+            categoryId.isNullOrBlank() &&
+            accountId.isNullOrBlank() &&
+            fromLocalDate.isNullOrBlank() &&
+            toLocalDate.isNullOrBlank()
+        ) {
+            return
+        }
+        filterFlow.value = TransactionQueryFilter(
+            searchQuery = searchQuery?.takeIf { it.isNotBlank() },
+            categoryId = categoryId?.takeIf { it.isNotBlank() },
+            accountId = accountId?.takeIf { it.isNotBlank() },
+            fromLocalDate = fromLocalDate?.takeIf { it.isNotBlank() }?.let(CashFlowDateFormatter::parseToIso),
+            toLocalDate = toLocalDate?.takeIf { it.isNotBlank() }?.let(CashFlowDateFormatter::parseToIso),
+        )
     }
 
     fun toggleFiltersExpanded() {

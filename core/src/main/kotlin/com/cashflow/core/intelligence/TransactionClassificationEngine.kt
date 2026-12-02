@@ -147,7 +147,7 @@ object TransactionClassificationEngine {
             }
             TransferSettlementMatch.None -> Unit
         }
-        if (resolvedType == TransactionType.LOAN_DISBURSEMENT) {
+        if (resolvedType == TransactionType.LOAN_DISBURSEMENT || resolvedType == TransactionType.EMPLOYER_BENEFIT) {
             isExcluded = true
         }
 
@@ -214,6 +214,7 @@ object TransactionClassificationEngine {
                 resolvedType == TransactionType.INVESTMENT -> CAT_INVESTMENTS
                 resolvedType == TransactionType.REFUND || resolvedType == TransactionType.REVERSAL -> CAT_REFUND_CASHBACK
                 resolvedType == TransactionType.LOAN_DISBURSEMENT -> CAT_LOAN_DISBURSEMENT
+                resolvedType == TransactionType.EMPLOYER_BENEFIT -> CAT_INTERNAL_TRANSFER
                 resolvedType == TransactionType.INCOME && SmsSignalFlag.SALARY_HINT in candidate.signalFlags -> CAT_SALARY
                 resolvedType == TransactionType.INCOME -> CAT_OTHER_INCOME
                 else -> null
@@ -240,6 +241,7 @@ object TransactionClassificationEngine {
                 transferMatch is TransferSettlementMatch.LoanSettlement ||
                 transferMatch is TransferSettlementMatch.RefundOrReversalLinked -> 20
             SmsSignalFlag.SALARY_HINT in candidate.signalFlags ||
+                resolvedType == TransactionType.EMPLOYER_BENEFIT ||
                 resolvedType == TransactionType.EMI ||
                 resolvedType == TransactionType.LOAN_REPAYMENT ||
                 resolvedType == TransactionType.LOAN_DISBURSEMENT -> 15

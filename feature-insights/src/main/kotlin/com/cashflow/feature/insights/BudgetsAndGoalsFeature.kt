@@ -266,6 +266,7 @@ class BudgetsAndGoalsUseCase @Inject constructor(
 }
 
 data class BudgetsAndGoalsUiState(
+    val isLoading: Boolean = true,
     val summary: BudgetsAndGoalsSummary = BudgetAndGoalCalculator.evaluate(
         budgets = emptyList(),
         goals = emptyList(),
@@ -307,6 +308,7 @@ class BudgetsAndGoalsViewModel @Inject constructor(
         val message = values[5] as String?
 
         BudgetsAndGoalsUiState(
+            isLoading = false,
             summary = BudgetAndGoalCalculator.evaluate(
                 budgets = budgets,
                 goals = goals,
@@ -420,6 +422,8 @@ fun BudgetsAndGoalsScreen(
 
     FeatureShellScreen(
         title = "Budgets & Goals",
+        isLoading = state.isLoading,
+        loadingMessage = "Calculating budgets & goals...",
         onBack = onBack,
     ) {
         state.statusMessage?.let { msg ->

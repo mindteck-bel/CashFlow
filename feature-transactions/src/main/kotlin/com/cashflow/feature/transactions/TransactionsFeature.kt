@@ -3,6 +3,7 @@ package com.cashflow.feature.transactions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,11 +23,16 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -71,6 +77,7 @@ import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.CashFlowHorizontalFilterRow
 import com.cashflow.core.ui.components.FeatureShellScreen
+import com.cashflow.core.ui.components.transactionsSkeleton
 import com.cashflow.core.ui.navigation.CashFlowRoute
 
 fun NavGraphBuilder.transactionsNavGraph(
@@ -82,6 +89,10 @@ fun NavGraphBuilder.transactionsNavGraph(
         val args = backStack.toRoute<CashFlowRoute.TransactionList>()
         TransactionListScreen(
             initialSearchQuery = args.filterQuery,
+            initialCategoryId = args.categoryId,
+            initialAccountId = args.accountId,
+            initialFromLocalDate = args.fromLocalDate,
+            initialToLocalDate = args.toLocalDate,
             onLockVault = onLockVault,
             onNavigate = onNavigate,
         )
@@ -123,25 +134,42 @@ fun NavGraphBuilder.transactionsNavGraph(
 @Composable
 fun TransactionListScreen(
     initialSearchQuery: String?,
+    initialCategoryId: String? = null,
+    initialAccountId: String? = null,
+    initialFromLocalDate: String? = null,
+    initialToLocalDate: String? = null,
     onLockVault: () -> Unit,
     onNavigate: (CashFlowRoute) -> Unit,
     viewModel: TransactionListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var searchText by remember { mutableStateOf(initialSearchQuery.orEmpty()) }
-    var fromDateText by remember { mutableStateOf("") }
-    var toDateText by remember { mutableStateOf("") }
+    var fromDateText by remember { mutableStateOf(initialFromLocalDate.orEmpty()) }
+    var toDateText by remember { mutableStateOf(initialToLocalDate.orEmpty()) }
     var minAmountText by remember { mutableStateOf("") }
     var maxAmountText by remember { mutableStateOf("") }
 
-    LaunchedEffect(initialSearchQuery) {
-        if (!initialSearchQuery.isNullOrBlank()) {
-            viewModel.setSearchQuery(initialSearchQuery)
-        }
+    LaunchedEffect(
+        initialSearchQuery,
+        initialCategoryId,
+        initialAccountId,
+        initialFromLocalDate,
+        initialToLocalDate,
+    ) {
+        viewModel.applyInitialFilter(
+            searchQuery = initialSearchQuery,
+            categoryId = initialCategoryId,
+            accountId = initialAccountId,
+            fromLocalDate = initialFromLocalDate,
+            toLocalDate = initialToLocalDate,
+        )
     }
 
     FeatureShellScreen(
         title = "Transactions",
+        isLoading = state.isLoading,
+        loadingMessage = "Loading transactions...",
+        loadingContent = { transactionsSkeleton() },
         onLockVault = onLockVault,
         floatingActionButton = {
             FloatingActionButton(
@@ -208,45 +236,29 @@ fun TransactionListScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
+                OutlinedButton(
+                    onClick = viewModel::toggleFiltersExpanded,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("+ Add", maxLines = 1)
+                    Text(
+                        text = if (state.activeFilterCount > 0) {
+                            "Filters (${state.activeFilterCount})"
+                        } else {
+                            "Filters"
+                        },
+                        maxLines = 1,
+                    )
                 }
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        if (state.activeFilterCount > 0 || searchText.isNotBlank()) {
+            item {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
-                        onClick = viewModel::toggleFiltersExpanded,
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text(
-                            if (state.activeFilterCount > 0) {
-                                "Filters (${state.activeFilterCount})"
-                            } else {
-                                "Filters"
-                            },
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { onNavigate(CashFlowRoute.SmsProcessingHistory) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Import SMS")
-                    }
-                }
-                if (state.activeFilterCount > 0 || searchText.isNotBlank()) {
                     TextButton(
                         onClick = {
                             searchText = ""
@@ -379,24 +391,12 @@ fun TransactionListScreen(
 
         if (state.groupedTransactions.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CashFlowEmptyView(
-                        title = "No transactions yet",
-                        subtitle = "Add an entry or import past bank SMS from this phone.",
-                        actionLabel = "Add transaction",
-                        onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
-                    )
-                    OutlinedButton(
-                        onClick = { onNavigate(CashFlowRoute.SmsProcessingHistory) },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Text("Import past SMS")
-                    }
-                }
+                CashFlowEmptyView(
+                    title = "No transactions yet",
+                    subtitle = "Add an entry or turn on notification access to track new alerts.",
+                    actionLabel = "Add transaction",
+                    onAction = { onNavigate(CashFlowRoute.AddTransaction()) },
+                )
             }
         } else {
             state.groupedTransactions.forEach { group ->
@@ -817,7 +817,8 @@ fun AddEditTransactionScreen(
             TransactionType.REFUND,
         )
     }
-    var showMoreTypes by rememberSaveable { mutableStateOf(false) }
+    var showMoreTypesMenu by rememberSaveable { mutableStateOf(false) }
+    var categoryMenuExpanded by rememberSaveable { mutableStateOf(false) }
     var showMoreOptions by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(editingTransactionId, prefillAccountId) {
@@ -825,11 +826,6 @@ fun AddEditTransactionScreen(
             viewModel.initForEdit(editingTransactionId)
         } else {
             viewModel.initForAdd(prefillAccountId)
-        }
-    }
-    LaunchedEffect(state.transactionType) {
-        if (state.transactionType in extraTypes) {
-            showMoreTypes = true
         }
     }
     LaunchedEffect(state.referenceNumber) {
@@ -908,20 +904,42 @@ fun AddEditTransactionScreen(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = { showMoreTypes = !showMoreTypes }) {
-                        Text(if (showMoreTypes) "Fewer types" else "More types (EMI, Card bill, Refund)")
+                    if (state.transactionType in extraTypes) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { showMoreTypesMenu = true },
+                            label = { Text("Type: ${state.transactionType.displayLabel()}") },
+                            trailingIcon = { Icon(Icons.Rounded.ExpandMore, contentDescription = null) },
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                }
-                if (showMoreTypes) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        extraTypes.forEach { type ->
-                            FilterChip(
-                                selected = state.transactionType == type,
-                                onClick = { viewModel.selectType(type) },
-                                label = { Text(type.displayLabel()) },
+                    Box {
+                        TextButton(onClick = { showMoreTypesMenu = true }) {
+                            Text(
+                                if (state.transactionType in extraTypes) {
+                                    "Change type"
+                                } else {
+                                    "More types (EMI, Card bill, Refund)"
+                                },
                             )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreTypesMenu,
+                            onDismissRequest = { showMoreTypesMenu = false },
+                        ) {
+                            extraTypes.forEach { type ->
+                                DropdownMenuItem(
+                                    text = { Text(type.displayLabel()) },
+                                    onClick = {
+                                        viewModel.selectType(type)
+                                        showMoreTypesMenu = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -960,17 +978,37 @@ fun AddEditTransactionScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Category", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            val selectedCategoryName = visibleCategories
+                .firstOrNull { it.id == state.selectedCategoryId }
+                ?.name
+                ?: state.categories.firstOrNull { it.id == state.selectedCategoryId }?.name
+                ?: "Select category"
+            ExposedDropdownMenuBox(
+                expanded = categoryMenuExpanded,
+                onExpandedChange = { categoryMenuExpanded = !categoryMenuExpanded },
+            ) {
+                OutlinedTextField(
+                    value = selectedCategoryName,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Category") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = categoryMenuExpanded) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
+                )
+                ExposedDropdownMenu(
+                    expanded = categoryMenuExpanded,
+                    onDismissRequest = { categoryMenuExpanded = false },
                 ) {
                     visibleCategories.forEach { cat ->
-                        FilterChip(
-                            selected = state.selectedCategoryId == cat.id,
-                            onClick = { viewModel.selectCategory(cat.id) },
-                            label = { Text(cat.name) },
+                        DropdownMenuItem(
+                            text = { Text(cat.name) },
+                            onClick = {
+                                viewModel.selectCategory(cat.id)
+                                categoryMenuExpanded = false
+                            },
                         )
                     }
                 }

@@ -90,7 +90,7 @@ object FinancialMessageClassifier {
 
     // 7. Strict Settled Transaction Verbs (NO bare "emi of" without settled execution verb!)
     private val SETTLED_TXN_VERB_REGEX = Regex(
-        """(?i)\b(?:debited|credited|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|money\s+received|payment\s+(?:successful|completed|complete)|transfer\s+(?:successful|completed)|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|(?:payment|debit|credit)\s+of\s+(?:rs\.?|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of)\b""",
+        """(?i)\b(?:debited|credited|loaded|reloaded|topped\s+up|spent|paid|withdrawn|deducted|received|deposited|transferred|charged|purchased|sent|refunded|reversed|auto[- ]?debited|auto[- ]?paid|disbursed|money\s+received|payment\s+(?:successful|completed|complete)|transfer\s+(?:successful|completed)|upi/dr|upi/cr|(?:upi|imps|neft|rtgs)\s+(?:debit|credit)|(?:payment|debit|credit)\s+of\s+(?:rs\.?|inr|₹|\$|€)|payment\s+received|bill\s+payment\s+of)\b""",
     )
 
     private val BALANCE_ONLY_HEADER_REGEX = Regex(
@@ -118,6 +118,10 @@ object FinancialMessageClassifier {
         """(?i)(?:\bcredit\s+card\s+(?:bill\s+)?payment\b|\bcard\s+bill\s+payment\b|\bcc\s+bill(?:\s+payment)?\b|\btowards\s+[^.\n]{0,35}credit\s+card\b|\bpayment\s+(?:of\s+(?:rs\.?|inr|₹|\$|€)\s*[\d,.]+\s+)?(?:is\s+|has\s+been\s+)?received\s+(?:on|towards|for)\s+(?:your\s+)?(?:[^.\n]{0,30})?(?:credit\s+)?card\b|\bthank\s+you\s+for\s+(?:your\s+)?(?:credit\s+)?card\s+payment\b|\bcred\s+club\b)""",
     )
 
+    private val MEAL_BENEFIT_INDICATOR_REGEX = Regex(
+        """(?i)\b(?:meal\s+card|food\s+card|foodplus|food\s+plus|meal\s+wallet|meal\s+voucher|meal\s+pass|benefit\s+card|prepaid\s+(?:meal\s+|food\s+)?card|sodexo|pluxee|zeta|edenred|happay|qwikcilver|pine\s+perks)\b""",
+    )
+
     private val CREDIT_CARD_INDICATOR_REGEX = Regex(
         """(?i)\b(?:credit\s+card|cc\s+xx|card\s+ending|amex|sbi\s+card|hdfc\s+bank\s+card|icici\s+bank\s+card|axis\s+bank\s+card|onecard)\b""",
     )
@@ -131,7 +135,7 @@ object FinancialMessageClassifier {
     )
 
     private val FINANCIAL_KEYWORD_HINT_REGEX = Regex(
-        """(?i)(?:rs\.?|inr|₹|usd|\$|eur|€|upi|debited|credited|spent|paid|withdrawn|refund|reversal|emi|nach|balance|a/c|acct|card|utr|rrn|loan|disbursed)""",
+        """(?i)(?:rs\.?|inr|₹|usd|\$|eur|€|upi|debited|credited|loaded|reloaded|spent|paid|withdrawn|refund|reversal|emi|nach|balance|a/c|acct|card|prepaid|meal|foodplus|sodexo|pluxee|zeta|utr|rrn|loan|disbursed)""",
     )
 
     /**
@@ -379,14 +383,17 @@ object FinancialMessageClassifier {
         if (OWN_ACCOUNT_TRANSFER_REGEX.containsMatchIn(normalizedBody)) {
             return FinancialMessageCategory.OWN_ACCOUNT_TRANSFER
         }
-        val isCreditCardPurchase = (
-            CREDIT_CARD_INDICATOR_REGEX.containsMatchIn(normalizedBody) &&
-                !DEBIT_CARD_INDICATOR_REGEX.containsMatchIn(normalizedBody) &&
-                !normalizedBody.contains("a/c", ignoreCase = true)
-            ) || (
-            senderInfo.category == SmsSenderCategory.CREDIT_CARD &&
-                senderInfo.canonicalInstitutionKey != "cred" &&
-                !normalizedBody.contains("a/c", ignoreCase = true)
+        val isMealBenefit = MEAL_BENEFIT_INDICATOR_REGEX.containsMatchIn(normalizedBody)
+        val isCreditCardPurchase = !isMealBenefit && (
+            (
+                CREDIT_CARD_INDICATOR_REGEX.containsMatchIn(normalizedBody) &&
+                    !DEBIT_CARD_INDICATOR_REGEX.containsMatchIn(normalizedBody) &&
+                    !normalizedBody.contains("a/c", ignoreCase = true)
+                ) || (
+                senderInfo.category == SmsSenderCategory.CREDIT_CARD &&
+                    senderInfo.canonicalInstitutionKey != "cred" &&
+                    !normalizedBody.contains("a/c", ignoreCase = true)
+                )
             )
         if (isCreditCardPurchase) {
             return FinancialMessageCategory.CREDIT_CARD_PURCHASE

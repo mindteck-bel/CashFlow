@@ -1368,11 +1368,11 @@ class VaultManager(
         "cashflow-intake-privkey-v1|kv=$keyVersion".toByteArray(StandardCharsets.UTF_8)
 
     private fun pinFailureMessage(reason: PinValidationFailure): String = when (reason) {
-        PinValidationFailure.TOO_SHORT -> "PIN or passphrase must be at least ${PinPolicy.MIN_LENGTH} characters"
-        PinValidationFailure.TOO_LONG -> "Passphrase cannot exceed ${PinPolicy.MAX_LENGTH} characters"
-        PinValidationFailure.BLANK_OR_WHITESPACE_ONLY -> "PIN or passphrase cannot be blank"
-        PinValidationFailure.ALL_CHARACTERS_IDENTICAL -> "Choose a stronger PIN without all identical characters"
-        PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE -> "Choose a stronger PIN without sequential digits like 12345678"
+        PinValidationFailure.TOO_SHORT -> "mPIN must be at least ${PinPolicy.MIN_LENGTH} digits"
+        PinValidationFailure.TOO_LONG -> "PIN cannot exceed ${PinPolicy.MAX_LENGTH} characters"
+        PinValidationFailure.BLANK_OR_WHITESPACE_ONLY -> "mPIN cannot be blank"
+        PinValidationFailure.ALL_CHARACTERS_IDENTICAL -> "Choose a stronger mPIN without all identical digits"
+        PinValidationFailure.SIMPLE_NUMERIC_SEQUENCE -> "Choose a stronger mPIN without sequential digits like 123456"
     }
 
     companion object {

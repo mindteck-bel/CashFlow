@@ -72,7 +72,7 @@ class Argon2idPasswordKdf @Inject constructor() : PasswordKdf {
     fun constantTimeEquals(a: ByteArray, b: ByteArray): Boolean = MessageDigest.isEqual(a, b)
 
     companion object {
-        const val MIN_PIN_LENGTH = 8
+        const val MIN_PIN_LENGTH = PinPolicy.MIN_LENGTH
         const val MIN_SALT_BYTES = 16
     }
 }

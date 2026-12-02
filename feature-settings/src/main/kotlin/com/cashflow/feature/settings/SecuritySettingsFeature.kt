@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -17,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,13 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.cashflow.core.designsystem.components.CashFlowOtpPinField
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
@@ -41,9 +40,11 @@ import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.error.AppResult
 import com.cashflow.core.security.ChainedSecurityEvent
 import com.cashflow.core.security.DatabaseRekeyHook
+import com.cashflow.core.security.PinPolicy
 import com.cashflow.core.security.SecurityAuditHashChain
 import com.cashflow.core.security.SecurityAuditReader
 import com.cashflow.core.security.SecurityEventSeverity
+import com.cashflow.core.security.SecurityEventType
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.security.biometric.BiometricAuthHelper
 import com.cashflow.core.security.biometric.BiometricPromptResult
@@ -228,8 +229,8 @@ class SecuritySettingsViewModel @Inject constructor(
                 biometricAuthHelper.authenticateStrongBiometric(
                     activity = activity,
                     cipher = prep.cipher,
-                    title = "Enable Strong Biometric Unlock",
-                    subtitle = "Hardware-bound key unlock for CashFlow Vault",
+                    title = "Enable Biometric Unlock",
+                    subtitle = "Quick unlock for CashFlow",
                     negativeButtonText = "Cancel",
                 ) { outcome ->
                     when (outcome) {
@@ -242,7 +243,7 @@ class SecuritySettingsViewModel @Inject constructor(
                                     is AppResult.Success -> {
                                         _uiState.update {
                                             it.copy(
-                                                statusMessage = "Strong biometric unlock enabled.",
+                                                statusMessage = "Fingerprint or face unlock enabled.",
                                                 errorMessage = null,
                                             )
                                         }
@@ -267,7 +268,7 @@ class SecuritySettingsViewModel @Inject constructor(
             is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
             BiometricCipherPrepResult.KeyInvalidated,
             BiometricCipherPrepResult.NotEnrolled,
-            -> _uiState.update { it.copy(errorMessage = "Strong biometrics are not available on this device.") }
+            -> _uiState.update { it.copy(errorMessage = "Biometric unlock isn't available on this device.") }
         }
     }
 
@@ -346,7 +347,7 @@ class SecuritySettingsViewModel @Inject constructor(
 
     fun rotateDatabaseKey(currentPin: String, formattedRecoveryKey: String) {
         if (!vaultSessionManager.isReauthFresh()) {
-            _uiState.update { it.copy(errorMessage = "Verify your identity first before rotating DB_DEK.") }
+            _uiState.update { it.copy(errorMessage = "Verify your mPIN first before refreshing your security key.") }
             return
         }
         viewModelScope.launch {
@@ -368,7 +369,7 @@ class SecuritySettingsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            statusMessage = "Database encryption key rotated to key version v${res.value}. Re-enroll biometrics if desired.",
+                            statusMessage = "Security key refreshed (key v${res.value}). Turn biometric unlock back on if desired.",
                             errorMessage = null,
                         )
                     }
@@ -383,7 +384,7 @@ class SecuritySettingsViewModel @Inject constructor(
 
     fun regenerateRecoveryKey() {
         if (!vaultSessionManager.isReauthFresh()) {
-            _uiState.update { it.copy(errorMessage = "Verify your identity first before regenerating the Recovery Key.") }
+            _uiState.update { it.copy(errorMessage = "Verify your mPIN first before creating a new Recovery Key.") }
             return
         }
         viewModelScope.launch {
@@ -399,7 +400,7 @@ class SecuritySettingsViewModel @Inject constructor(
                             it.copy(
                                 isLoading = false,
                                 newlyGeneratedRecoveryKey = generated.formattedCode,
-                                statusMessage = "New 256-bit Recovery Key generated. Record it offline now — your previous Recovery Key is invalidated.",
+                                statusMessage = "New Recovery Key generated. Save it offline now — your previous Recovery Key will no longer work.",
                                 errorMessage = null,
                             )
                         }
@@ -443,6 +444,7 @@ fun SecuritySettingsScreen(
     var rekeyPin by rememberSaveable { mutableStateOf("") }
     var rekeyRecoveryKey by rememberSaveable { mutableStateOf("") }
     var confirmRecoveryRegen by rememberSaveable { mutableStateOf(false) }
+    var showAdvancedSecurity by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
@@ -503,7 +505,7 @@ fun SecuritySettingsScreen(
                         )
                     }
                     Text(
-                        text = "PIN changes, DB_DEK rotation, and Recovery Key regeneration require a fresh identity check within 5 minutes.",
+                        text = "Changing your mPIN, refreshing your security key, or creating a new Recovery Key requires a quick check within the last 5 minutes.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -512,7 +514,7 @@ fun SecuritySettingsScreen(
                             onClick = viewModel::requestReauth,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Verify Identity Now")
+                            Text("Verify mPIN Now")
                         }
                     }
                 }
@@ -534,11 +536,11 @@ fun SecuritySettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Strong biometrics",
+                                text = "Fingerprint & face unlock",
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "Hardware-backed unlock. Revoked if device biometrics change.",
+                                text = "Automatically resets if phone fingerprints or face data change.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -555,11 +557,11 @@ fun SecuritySettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Device Credential Fallback (Opt-In)",
+                                text = "Phone Screen Lock Fallback",
                                 style = MaterialTheme.typography.bodyLarge,
                             )
                             Text(
-                                text = "Trade-off: OFF by default. Enabling allows your Android screen lock to unlock CashFlow even if it is weaker than your Vault PIN.",
+                                text = "Off by default. Turning this on lets your phone's screen PIN or pattern unlock CashFlow.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -602,40 +604,32 @@ fun SecuritySettingsScreen(
             }
         }
 
-        // Change PIN
+        // Change mPIN
         item(key = "change_pin_card") {
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Change Vault PIN",
+                        text = "Change mPIN",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    OutlinedTextField(
+                    CashFlowOtpPinField(
                         value = currentPin,
                         onValueChange = { currentPin = it },
-                        label = { Text("Current PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
+                        length = PinPolicy.MPIN_LENGTH,
+                        label = "Current 6-digit mPIN",
                     )
-                    OutlinedTextField(
+                    CashFlowOtpPinField(
                         value = newPin,
                         onValueChange = { newPin = it },
-                        label = { Text("New PIN (8+ digits, non-sequential)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
+                        length = PinPolicy.MPIN_LENGTH,
+                        label = "New 6-digit mPIN",
+                        helperText = "Avoid repeating digits or simple sequences like 123456.",
                     )
-                    OutlinedTextField(
+                    CashFlowOtpPinField(
                         value = confirmPin,
                         onValueChange = { confirmPin = it },
-                        label = { Text("Confirm New PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
+                        length = PinPolicy.MPIN_LENGTH,
+                        label = "Confirm new mPIN",
                     )
                     Button(
                         onClick = {
@@ -645,16 +639,18 @@ fun SecuritySettingsScreen(
                             confirmPin = ""
                         },
                         enabled = state.isReauthFresh && !state.isLoading &&
-                            currentPin.isNotBlank() && newPin.isNotBlank() && confirmPin.isNotBlank(),
+                            currentPin.length == PinPolicy.MPIN_LENGTH &&
+                            newPin.length == PinPolicy.MPIN_LENGTH &&
+                            confirmPin.length == PinPolicy.MPIN_LENGTH,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Update Vault PIN")
+                        Text("Update mPIN")
                     }
                 }
             }
         }
 
-        // Rotate Database Encryption Key (DB_DEK)
+        // Refresh Security Key
         item(key = "rotate_dek_card") {
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
@@ -664,7 +660,7 @@ fun SecuritySettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Rotate Database Key (DB_DEK)",
+                            text = "Refresh Security Key",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         CashFlowStatusBadge(
@@ -674,18 +670,15 @@ fun SecuritySettingsScreen(
                         )
                     }
                     Text(
-                        text = "Re-encrypts the local SQLCipher database with a fresh 256-bit DB_DEK and updates PIN & Recovery Key slots atomically.",
+                        text = "Re-locks all local data with a fresh security key while keeping your transactions and accounts intact.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    CashFlowOtpPinField(
                         value = rekeyPin,
                         onValueChange = { rekeyPin = it },
-                        label = { Text("Current PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
+                        length = PinPolicy.MPIN_LENGTH,
+                        label = "Current 6-digit mPIN",
                     )
                     OutlinedTextField(
                         value = rekeyRecoveryKey,
@@ -701,10 +694,10 @@ fun SecuritySettingsScreen(
                             rekeyRecoveryKey = ""
                         },
                         enabled = state.isReauthFresh && !state.isLoading &&
-                            rekeyPin.isNotBlank() && rekeyRecoveryKey.isNotBlank(),
+                            rekeyPin.length == PinPolicy.MPIN_LENGTH && rekeyRecoveryKey.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Rotate Database Encryption Key")
+                        Text("Refresh Security Key")
                     }
                 }
             }
@@ -715,11 +708,11 @@ fun SecuritySettingsScreen(
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
-                        text = "Regenerate Recovery Key",
+                        text = "New Recovery Key",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Generates a new 256-bit Recovery Key and immediately invalidates the old one. Store the new key safely offline.",
+                        text = "Creates a brand-new Recovery Key and immediately disables the old one. Save the new key somewhere safe.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -764,112 +757,151 @@ fun SecuritySettingsScreen(
             }
         }
 
-        // Environment Integrity Card
-        item(key = "environment_integrity_card") {
-            CashFlowCard {
-                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Environment Integrity",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        CashFlowStatusBadge(
-                            label = if (state.integrityReport.isCompromised) "Advisory Warning" else "Standard",
-                            containerColor = if (state.integrityReport.isCompromised) {
-                                MaterialTheme.colorScheme.errorContainer
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            },
-                            contentColor = if (state.integrityReport.isCompromised) {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            },
-                        )
-                    }
-                    Text(
-                        text = state.integrityReport.advisoryMessage
-                            ?: "No root binaries, writable system partitions, or unexpected runtime tampering indicators detected.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    state.integrityReport.indicators.forEach { indicator ->
-                        Text(
-                            text = "• ${indicator.description}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Tamper-Evident Security Event Audit Log
-        item(key = "audit_log_header") {
-            CashFlowSectionHeader(title = "Tamper-Evident Security Audit Log")
-        }
-
-        item(key = "audit_chain_status") {
-            val verification = state.auditVerification
-            val isIntact = verification is SecurityAuditHashChain.VerificationResult.Valid
-            val statusText = when (verification) {
-                is SecurityAuditHashChain.VerificationResult.Valid ->
-                    "SHA-256 hash chain verified across ${verification.checkedCount} event(s)."
-                is SecurityAuditHashChain.VerificationResult.Tampered ->
-                    "Hash chain mismatch at sequence #${verification.brokenSeqId}: ${verification.reason}"
-            }
-            CashFlowCard {
-                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Chain Verification",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        CashFlowStatusBadge(
-                            label = if (isIntact) "INTACT" else "TAMPERED",
-                            containerColor = if (isIntact) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
-                            contentColor = if (isIntact) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
-                        )
-                    }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        if (state.recentAuditEvents.isEmpty()) {
-            item(key = "audit_empty") {
+        // Surface device security warning prominently only if an issue is detected
+        if (state.integrityReport.isCompromised) {
+            item(key = "environment_integrity_warning") {
                 CashFlowCard {
-                    Text(
-                        text = "No security audit events recorded yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Device Security Notice",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            CashFlowStatusBadge(
+                                label = "Attention",
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                        Text(
+                            text = state.integrityReport.advisoryMessage
+                                ?: "This device may have modified system settings. Keep your mPIN and backups safe.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-        } else {
-            items(state.recentAuditEvents.size, key = { "audit_${state.recentAuditEvents[it].seqId}" }, contentType = { "security_audit_row" }) { idx ->
-                val event = state.recentAuditEvents[idx]
-                AuditEventRowCard(event = event)
+        }
+
+        // Advanced Security (Device Check & Recent Activity) — collapsed by default
+        item(key = "advanced_security_toggle") {
+            CashFlowCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Advanced Security & Activity",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = "Device check and recent unlock history",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { showAdvancedSecurity = !showAdvancedSecurity }) {
+                        Text(if (showAdvancedSecurity) "Hide" else "View")
+                    }
+                }
+            }
+        }
+
+        if (showAdvancedSecurity) {
+            if (!state.integrityReport.isCompromised) {
+                item(key = "environment_integrity_card") {
+                    CashFlowCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Device Security Check",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                CashFlowStatusBadge(
+                                    label = "Normal",
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            Text(
+                                text = "This phone looks normal with no signs of tampering.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "audit_chain_status") {
+                val verification = state.auditVerification
+                val isIntact = verification is SecurityAuditHashChain.VerificationResult.Valid
+                val statusText = when (verification) {
+                    is SecurityAuditHashChain.VerificationResult.Valid ->
+                        "All ${verification.checkedCount} recent security events are intact."
+                    is SecurityAuditHashChain.VerificationResult.Tampered ->
+                        "Security history check flagged an issue at entry #${verification.brokenSeqId}."
+                }
+                CashFlowCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Security History",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            CashFlowStatusBadge(
+                                label = if (isIntact) "Verified" else "Check",
+                                containerColor = if (isIntact) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.errorContainer
+                                },
+                                contentColor = if (isIntact) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                            )
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            if (state.recentAuditEvents.isEmpty()) {
+                item(key = "audit_empty") {
+                    CashFlowCard {
+                        Text(
+                            text = "No recent security events yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                items(state.recentAuditEvents.size, key = { "audit_${state.recentAuditEvents[it].seqId}" }, contentType = { "security_audit_row" }) { idx ->
+                    val event = state.recentAuditEvents[idx]
+                    AuditEventRowCard(event = event)
+                }
             }
         }
     }
@@ -885,34 +917,68 @@ private fun AuditEventRowCard(event: ChainedSecurityEvent) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "#${event.seqId} • ${event.eventType.name}",
+                    text = event.eventType.toFriendlyLabel(),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                CashFlowStatusBadge(
-                    label = event.severity.name,
-                    containerColor = when (event.severity) {
-                        SecurityEventSeverity.CRITICAL -> MaterialTheme.colorScheme.errorContainer
-                        SecurityEventSeverity.WARNING -> MaterialTheme.colorScheme.tertiaryContainer
-                        SecurityEventSeverity.INFO -> MaterialTheme.colorScheme.secondaryContainer
-                    },
-                    contentColor = when (event.severity) {
-                        SecurityEventSeverity.CRITICAL -> MaterialTheme.colorScheme.onErrorContainer
-                        SecurityEventSeverity.WARNING -> MaterialTheme.colorScheme.onTertiaryContainer
-                        SecurityEventSeverity.INFO -> MaterialTheme.colorScheme.onSecondaryContainer
-                    },
-                )
+                if (event.severity != SecurityEventSeverity.INFO) {
+                    CashFlowStatusBadge(
+                        label = when (event.severity) {
+                            SecurityEventSeverity.CRITICAL -> "Alert"
+                            SecurityEventSeverity.WARNING -> "Notice"
+                            SecurityEventSeverity.INFO -> "Info"
+                        },
+                        containerColor = when (event.severity) {
+                            SecurityEventSeverity.CRITICAL -> MaterialTheme.colorScheme.errorContainer
+                            SecurityEventSeverity.WARNING -> MaterialTheme.colorScheme.tertiaryContainer
+                            SecurityEventSeverity.INFO -> MaterialTheme.colorScheme.secondaryContainer
+                        },
+                        contentColor = when (event.severity) {
+                            SecurityEventSeverity.CRITICAL -> MaterialTheme.colorScheme.onErrorContainer
+                            SecurityEventSeverity.WARNING -> MaterialTheme.colorScheme.onTertiaryContainer
+                            SecurityEventSeverity.INFO -> MaterialTheme.colorScheme.onSecondaryContainer
+                        },
+                    )
+                }
             }
             val timestamp = AUDIT_TIME_FORMATTER.format(
                 Instant.ofEpochMilli(event.occurredAtEpochMs).atZone(ZoneId.systemDefault()),
             )
-            val detail = event.detailCode?.let { " • $it" }.orEmpty()
             Text(
-                text = "$timestamp • ${event.actorContext}$detail",
+                text = timestamp,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
+}
+
+private fun SecurityEventType.toFriendlyLabel(): String = when (this) {
+    SecurityEventType.AUTH_SUCCESS_PIN -> "Unlocked with mPIN"
+    SecurityEventType.AUTH_SUCCESS_BIOMETRIC -> "Unlocked with biometrics"
+    SecurityEventType.AUTH_SUCCESS_DEVICE_CREDENTIAL -> "Unlocked with phone screen lock"
+    SecurityEventType.AUTH_FAILURE_PIN -> "Incorrect mPIN attempt"
+    SecurityEventType.AUTH_LOCKOUT -> "Temporary lock after failed attempts"
+    SecurityEventType.REAUTH_SUCCESS -> "Identity verified"
+    SecurityEventType.REAUTH_FAILURE -> "Identity verification failed"
+    SecurityEventType.MANUAL_LOCK -> "Vault locked"
+    SecurityEventType.TIMEOUT_LOCK -> "Auto-locked after inactivity"
+    SecurityEventType.PIN_CHANGED -> "mPIN changed"
+    SecurityEventType.BIOMETRIC_TOGGLED -> "Biometric unlock setting updated"
+    SecurityEventType.DEVICE_CREDENTIAL_TOGGLED -> "Phone lock fallback updated"
+    SecurityEventType.RECOVERY_KEY_CREATED -> "Recovery Key created"
+    SecurityEventType.RECOVERY_KEY_USED -> "Unlocked using Recovery Key"
+    SecurityEventType.KEY_ROTATED -> "Security key refreshed"
+    SecurityEventType.KEY_INVALIDATED -> "Biometric key reset by system"
+    SecurityEventType.LOCKOUT_TAMPER_DETECTED -> "Lockout check warning"
+    SecurityEventType.BACKUP_EXPORTED -> "Encrypted backup created"
+    SecurityEventType.BACKUP_RESTORED -> "Backup restored"
+    SecurityEventType.CSV_EXPORTED -> "CSV exported"
+    SecurityEventType.PDF_EXPORTED -> "PDF exported"
+    SecurityEventType.XLSX_EXPORTED -> "Excel file exported"
+    SecurityEventType.ROOT_WARNING -> "Device security notice"
+    SecurityEventType.SIGNATURE_WARNING -> "App integrity notice"
+    SecurityEventType.DATA_WIPED -> "Vault data erased"
+    SecurityEventType.SMS_IMPORTED_DATA_DELETED -> "Imported alert data cleared"
 }
 
 private val INACTIVITY_OPTIONS_SECONDS = listOf(60L, 120L, 300L, 600L, 900L)

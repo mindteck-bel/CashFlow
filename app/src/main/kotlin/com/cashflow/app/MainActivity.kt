@@ -108,9 +108,9 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        showPrivacyCurtain = !hasFocus
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        showPrivacyCurtain = !isTopResumedActivity
     }
 
     override fun onUserInteraction() {

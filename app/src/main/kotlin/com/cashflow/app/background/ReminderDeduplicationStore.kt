@@ -54,6 +54,9 @@ class ReminderDeduplicationStore @Inject constructor(
         fun emiKey(identifier: String, dueDateLocal: String): String =
             "emi:$identifier:$dueDateLocal"
 
+        fun obligationKey(obligationId: String, dueDateLocal: String): String =
+            "obl:$obligationId:$dueDateLocal"
+
         fun budgetThresholdKey(
             budgetId: String,
             periodKey: String,

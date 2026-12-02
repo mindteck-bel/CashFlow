@@ -21,7 +21,13 @@ sealed interface CashFlowRoute {
     @Serializable data object HomeDashboard : CashFlowRoute
 
     // Tab 2: Transactions (Screens 7-10)
-    @Serializable data class TransactionList(val filterQuery: String? = null) : CashFlowRoute
+    @Serializable data class TransactionList(
+        val filterQuery: String? = null,
+        val categoryId: String? = null,
+        val accountId: String? = null,
+        val fromLocalDate: String? = null,
+        val toLocalDate: String? = null,
+    ) : CashFlowRoute
     @Serializable data class TransactionDetail(val transactionId: String) : CashFlowRoute
     @Serializable data class AddTransaction(val prefillAccountId: String? = null) : CashFlowRoute
     @Serializable data class EditTransaction(val transactionId: String) : CashFlowRoute

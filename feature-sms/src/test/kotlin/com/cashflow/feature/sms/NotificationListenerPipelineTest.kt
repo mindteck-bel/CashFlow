@@ -278,7 +278,6 @@ class NotificationListenerPipelineTest {
                 appContext = context,
                 smsAuditRepository = smsRepo,
                 appPreferencesStore = prefsStore,
-                wallClock = testWallClock,
             )
             try {
                 // Simulate returning from Notification Access settings still disabled on API 35

@@ -23,12 +23,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,15 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cashflow.core.designsystem.components.CashFlowBrandLogo
 import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowHeroCard
 import com.cashflow.core.designsystem.components.CashFlowLoadingIndicator
+import com.cashflow.core.designsystem.components.CashFlowOtpPinField
 import com.cashflow.core.designsystem.components.CashFlowPrimaryButton
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.components.CashFlowTonalButton
@@ -133,6 +129,13 @@ fun WelcomeOnboardingScreen(
                 EnvironmentWarningBanner(report = state.environmentReport)
             }
             item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CashFlowBrandLogo(size = 84.dp)
+                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
+                }
                 CashFlowHeroCard {
                     Text(
                         text = "CashFlow",
@@ -153,7 +156,7 @@ fun WelcomeOnboardingScreen(
                     )
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
-                        text = "Track expenses, budgets, and goals privately in an encrypted offline vault.",
+                        text = "Track expenses, budgets, and goals privately in an offline personal vault.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = CashFlowTheme.semanticColors.heroContentMuted,
                     )
@@ -161,20 +164,20 @@ fun WelcomeOnboardingScreen(
             }
             item {
                 SecurityPillarCard(
-                    title = "Zero-Network Guarantee",
-                    body = "No internet permission, no cloud sync, no analytics, and no remote servers.",
+                    title = "100% Offline Guarantee",
+                    body = "No internet permission, no cloud sync, no ads, and no tracking.",
                 )
             }
             item {
                 SecurityPillarCard(
-                    title = "Encrypted SQLCipher Vault",
-                    body = "Every transaction, account, and audit log is encrypted at rest using AES-256.",
+                    title = "Private Local Vault",
+                    body = "All your transactions, accounts, and balances stay locked securely on your phone.",
                 )
             }
             item {
                 SecurityPillarCard(
-                    title = "User-Controlled Keys",
-                    body = "Protected by your independent CashFlow PIN, optional Strong Biometrics, and a 256-bit Recovery Key.",
+                    title = "You Hold the Keys",
+                    body = "Protected by your 6-digit mPIN, optional fingerprint/face unlock, and a backup Recovery Key.",
                 )
             }
             item {
@@ -221,33 +224,41 @@ fun SecuritySetupScreen(
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
             item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    CashFlowBrandLogo(size = 64.dp)
+                }
+            }
+            item {
                 Text(
-                    text = "Three layers protect your financial vault:",
+                    text = "Three layers protect your money:",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             item {
                 SecurityPillarCard(
-                    title = "1. Independent CashFlow PIN or Passphrase",
-                    body = "Minimum ${PinPolicy.MIN_LENGTH} digits or passphrase. Hardened with Argon2id and Android Keystore hardware wrapping.",
+                    title = "1. Your 6-Digit mPIN",
+                    body = "A private 6-digit PIN separate from your phone lock, secured by your device's built-in security hardware.",
                 )
             }
             item {
                 SecurityPillarCard(
-                    title = "2. Optional Strong Biometrics",
-                    body = "Hardware-backed BIOMETRIC_STRONG unlock bound to a cryptographic cipher. Device lock fallback stays OFF by default.",
+                    title = "2. Optional Fingerprint or Face Unlock",
+                    body = "Quick biometric unlock. Using your phone's general screen lock stays off unless you turn it on.",
                 )
             }
             item {
                 SecurityPillarCard(
-                    title = "3. Mandatory 256-bit Recovery Key",
-                    body = "Works even if you forget your PIN or reset device biometrics. There is no cloud backup or developer backdoor.",
+                    title = "3. Personal Recovery Key",
+                    body = "Lets you regain access if you ever forget your mPIN. There is no cloud account or backdoor.",
                 )
             }
             item {
                 Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                 CashFlowPrimaryButton(
-                    text = "Create Vault PIN",
+                    text = "Set 6-Digit mPIN",
                     onClick = onContinue,
                     icon = Icons.Rounded.Key,
                     modifier = Modifier.fillMaxWidth(),
@@ -265,8 +276,7 @@ fun PinCreationScreen(
     onVaultCreated: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var inputText by remember(state.pinStep, state.usePassphraseMode) { mutableStateOf("") }
-    var revealSecret by remember { mutableStateOf(false) }
+    var inputText by remember(state.pinStep) { mutableStateOf("") }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -274,7 +284,7 @@ fun PinCreationScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (state.pinStep == PinCreationStep.ENTER_NEW) "Create Vault PIN" else "Confirm Vault PIN",
+                        if (state.pinStep == PinCreationStep.ENTER_NEW) "Set 6-Digit mPIN" else "Confirm 6-Digit mPIN",
                     )
                 },
                 navigationIcon = {
@@ -305,73 +315,48 @@ fun PinCreationScreen(
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
-                    FilterChip(
-                        selected = !state.usePassphraseMode,
-                        onClick = { viewModel.setPassphraseMode(false) },
-                        label = { Text("Numeric PIN (8+ digits)") },
-                    )
-                    FilterChip(
-                        selected = state.usePassphraseMode,
-                        onClick = { viewModel.setPassphraseMode(true) },
-                        label = { Text("Passphrase") },
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    CashFlowBrandLogo(size = 72.dp, animated = state.isCreatingVault)
                 }
             }
             item {
                 Text(
                     text = if (state.pinStep == PinCreationStep.ENTER_NEW) {
-                        "Choose an independent CashFlow ${if (state.usePassphraseMode) "passphrase" else "PIN"} (minimum ${PinPolicy.MIN_LENGTH} characters). It is never stored in plaintext."
+                        "Choose a 6-digit mPIN to lock CashFlow. Avoid simple sequences like 123456."
                     } else {
-                        "Re-enter your ${if (state.usePassphraseMode) "passphrase" else "PIN"} to confirm and initialize your encrypted vault."
+                        "Re-enter your 6-digit mPIN to confirm and create your private vault."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             item {
-                OutlinedTextField(
+                CashFlowOtpPinField(
                     value = inputText,
-                    onValueChange = { next ->
-                        inputText = if (state.usePassphraseMode) {
-                            next.take(PinPolicy.MAX_LENGTH)
-                        } else {
-                            next.filter { it.isDigit() }.take(PinPolicy.MAX_LENGTH)
-                        }
+                    onValueChange = { inputText = it },
+                    length = PinPolicy.MPIN_LENGTH,
+                    label = if (state.pinStep == PinCreationStep.ENTER_NEW) {
+                        "Enter 6-digit mPIN"
+                    } else {
+                        "Confirm 6-digit mPIN"
                     },
-                    label = {
-                        Text(
+                    helperText = "${inputText.length} / ${PinPolicy.MPIN_LENGTH} digits",
+                    errorMessage = state.pinValidationError ?: state.errorMessage,
+                    enabled = !state.isCreatingVault,
+                    onDone = {
+                        if (inputText.length == PinPolicy.MPIN_LENGTH) {
+                            val chars = inputText.toCharArray()
+                            inputText = ""
                             if (state.pinStep == PinCreationStep.ENTER_NEW) {
-                                if (state.usePassphraseMode) "Vault Passphrase" else "Vault PIN (min 8 digits)"
+                                viewModel.submitFirstPin(chars)
                             } else {
-                                "Confirm ${if (state.usePassphraseMode) "Passphrase" else "PIN"}"
-                            },
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = if (revealSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (state.usePassphraseMode) KeyboardType.Password else KeyboardType.NumberPassword,
-                        autoCorrectEnabled = false,
-                    ),
-                    trailingIcon = {
-                        IconButton(onClick = { revealSecret = !revealSecret }) {
-                            Icon(
-                                imageVector = if (revealSecret) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (revealSecret) "Hide PIN" else "Show PIN",
-                            )
+                                viewModel.confirmPinAndCreateVault(chars, onSuccess = onVaultCreated)
+                            }
                         }
                     },
-                    isError = state.pinValidationError != null || state.errorMessage != null,
-                    supportingText = {
-                        val msg = state.pinValidationError ?: state.errorMessage
-                        if (msg != null) {
-                            Text(text = msg, color = MaterialTheme.colorScheme.error)
-                        } else {
-                            Text("${inputText.length} / ${PinPolicy.MIN_LENGTH}+ characters")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             item {
@@ -383,12 +368,12 @@ fun PinCreationScreen(
                     ) {
                         CashFlowLoadingIndicator(modifier = Modifier.size(28.dp))
                         Spacer(modifier = Modifier.width(CashFlowTheme.spacing.md))
-                        Text("Deriving Argon2id vault keys...", style = MaterialTheme.typography.bodyMedium)
+                        Text("Securing your private vault...", style = MaterialTheme.typography.bodyMedium)
                     }
                 } else {
                     CashFlowPrimaryButton(
-                        text = if (state.pinStep == PinCreationStep.ENTER_NEW) "Continue" else "Create Encrypted Vault",
-                        enabled = inputText.length >= PinPolicy.MIN_LENGTH,
+                        text = if (state.pinStep == PinCreationStep.ENTER_NEW) "Continue" else "Create Vault",
+                        enabled = inputText.length == PinPolicy.MPIN_LENGTH,
                         onClick = {
                             val chars = inputText.toCharArray()
                             inputText = ""
@@ -444,17 +429,17 @@ fun BiometricConfigScreen(
                             modifier = Modifier.size(28.dp),
                         )
                         Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
-                        Text("Strong Biometrics (Recommended)", style = MaterialTheme.typography.titleMedium)
+                        Text("Fingerprint or Face Unlock (Recommended)", style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
                         text = when (state.biometricAvailability) {
                             BiometricAvailability.AVAILABLE ->
-                                "Bind a StrongBox/TEE cryptographic key to your device's Class 3 biometric sensor. Adding a new fingerprint automatically invalidates this key for safety."
+                                "Use your device's built-in fingerprint or face unlock for fast access. Adding new fingerprints on your phone turns this off until you confirm your mPIN."
                             BiometricAvailability.NONE_ENROLLED ->
-                                "No strong biometrics enrolled in Android Settings. You can enroll later and enable this inside CashFlow Settings."
+                                "No fingerprint or face unlock is set up in Android Settings yet. You can set it up later and enable it inside CashFlow Settings."
                             BiometricAvailability.UNAVAILABLE ->
-                                "Strong biometric hardware is unavailable on this device. Your CashFlow PIN protects your vault."
+                                "Biometric unlock isn't available on this device. Your 6-digit mPIN protects your vault."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -462,7 +447,7 @@ fun BiometricConfigScreen(
                     if (state.biometricEnrolled) {
                         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                         CashFlowStatusBadge(
-                            label = "Strong Biometrics Enabled",
+                            label = "Biometric Unlock Enabled",
                             containerColor = CashFlowTheme.semanticColors.securityVerifiedContainer,
                             contentColor = CashFlowTheme.semanticColors.securityVerified,
                             icon = Icons.Rounded.CheckCircle,
@@ -470,7 +455,7 @@ fun BiometricConfigScreen(
                     } else if (state.biometricAvailability == BiometricAvailability.AVAILABLE && activity != null) {
                         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
                         CashFlowTonalButton(
-                            text = "Enable Strong Biometrics",
+                            text = "Enable Fingerprint / Face Unlock",
                             icon = Icons.Rounded.Fingerprint,
                             onClick = { viewModel.enrollStrongBiometric(activity) },
                             modifier = Modifier.fillMaxWidth(),
@@ -566,13 +551,13 @@ fun RecoveryKeySetupScreen(
             item {
                 CashFlowCard(containerColor = CashFlowTheme.semanticColors.warningContainer) {
                     Text(
-                        text = "Write this 256-bit Recovery Key down offline",
+                        text = "Write down your Recovery Key offline",
                         style = MaterialTheme.typography.titleSmall,
                         color = CashFlowTheme.semanticColors.warning,
                     )
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
                     Text(
-                        text = "CashFlow has zero cloud servers and zero developer backdoors. If you forget your PIN and lose this Recovery Key, your encrypted financial data cannot be recovered.",
+                        text = "CashFlow works completely offline with no cloud account. If you forget your mPIN and lose this Recovery Key, your saved financial data cannot be recovered.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -735,12 +720,6 @@ fun NotificationAccessSetupScreen(
                     Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
                     Text(
                         text = "Turn on Notification Access to log new bank, card, UPI, and SMS alerts offline. Chat apps, OTPs, and promos are ignored.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
-                    Text(
-                        text = "You can also import past bank SMS anytime from Transactions or Settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

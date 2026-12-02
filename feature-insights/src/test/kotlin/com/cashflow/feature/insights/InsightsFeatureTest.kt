@@ -5,15 +5,22 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
+import com.cashflow.core.database.repository.RoomFinancialObligationRepository
 import com.cashflow.core.database.repository.RoomSubscriptionRepository
 import com.cashflow.core.database.repository.RoomTransactionRepository
 import com.cashflow.core.database.seed.DatabaseSeeder
 import com.cashflow.core.finance.InsightsPeriod
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.Budget
+import com.cashflow.core.model.BudgetPeriodType
 import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.FinancialObligation
+import com.cashflow.core.model.FinancialObligationKind
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
@@ -71,6 +78,8 @@ class InsightsFeatureTest {
         val txnRepo = RoomTransactionRepository { db }
         val subRepo = RoomSubscriptionRepository { db }
         val clarRepo = RoomClarificationRepository { db }
+        val budgetGoalRepo = RoomBudgetGoalRepository { db }
+        val obligationRepo = RoomFinancialObligationRepository { db }
 
         val today = LocalDate.now()
         val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -120,7 +129,7 @@ class InsightsFeatureTest {
             ),
         )
 
-        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo)
         try {
             val monthly = withTimeout(5_000) {
                 vm.uiState.first { it.snapshot.summary.netExpenses.amountMinor == 300_000L }
@@ -134,6 +143,19 @@ class InsightsFeatureTest {
             }
             assertThat(yearly.snapshot.monthlyTrends).hasSize(12)
             assertThat(yearly.snapshot.summary.netExpenses.amountMinor).isEqualTo(300_000L)
+
+            // Stepping backward shifts the period offset and disables future step above 0
+            vm.selectPeriod(InsightsPeriod.MONTHLY)
+            vm.stepPeriod(-1)
+            val prevMonth = withTimeout(5_000) {
+                vm.uiState.first { it.selectedPeriod == InsightsPeriod.MONTHLY && it.periodOffset == -1 }
+            }
+            assertThat(prevMonth.canStepForward).isTrue()
+            vm.stepPeriod(2)
+            val resetMonth = withTimeout(5_000) {
+                vm.uiState.first { it.periodOffset == 0 }
+            }
+            assertThat(resetMonth.canStepForward).isFalse()
         } finally {
             vm.viewModelScope.cancel()
         }
@@ -146,6 +168,8 @@ class InsightsFeatureTest {
         val txnRepo = RoomTransactionRepository { db }
         val subRepo = RoomSubscriptionRepository { db }
         val clarRepo = RoomClarificationRepository { db }
+        val budgetGoalRepo = RoomBudgetGoalRepository { db }
+        val obligationRepo = RoomFinancialObligationRepository { db }
 
         val today = LocalDate.now()
         val epoch = today.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -245,10 +269,37 @@ class InsightsFeatureTest {
             ),
         )
 
-        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo)
+        budgetGoalRepo.upsertBudget(
+            Budget(
+                id = "b_shop",
+                categoryId = DatabaseSeeder.CAT_SHOPPING,
+                limitMinor = 1_000_000L, // ₹10,000
+                periodType = BudgetPeriodType.MONTHLY,
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+        obligationRepo.upsert(
+            FinancialObligation(
+                id = "obl_1",
+                title = "Card Bill",
+                kind = FinancialObligationKind.CREDIT_CARD_BILL,
+                status = FinancialObligationStatus.UPCOMING,
+                amountMinor = 250_000L,
+                dueDateLocal = today.plusDays(3).toString(),
+                createdAtEpochMs = epoch,
+                updatedAtEpochMs = epoch,
+            ),
+        )
+
+        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo)
         try {
             val state = withTimeout(5_000) {
-                vm.uiState.first { it.snapshot.portfolio.ownedAccountCount == 2 }
+                vm.uiState.first {
+                    it.snapshot.portfolio.ownedAccountCount == 2 &&
+                        it.budgetsAndGoals.allBudgets.isNotEmpty() &&
+                        it.upcomingObligationsCount == 1
+                }
             }
             // Expenses: ₹5,000 + ₹2,000 interest - ₹1,000 refund = ₹6,000
             assertThat(state.snapshot.summary.netExpenses.amountMinor).isEqualTo(600_000L)
@@ -260,6 +311,8 @@ class InsightsFeatureTest {
             assertThat(state.snapshot.portfolio.totalAssets.amountMinor).isEqualTo(3_600_000L)
             assertThat(state.snapshot.portfolio.totalLiabilities.amountMinor).isEqualTo(2_200_000L)
             assertThat(state.snapshot.portfolio.netWorth.amountMinor).isEqualTo(1_400_000L)
+            assertThat(state.budgetsAndGoals.allBudgets.first().actualSpent.amountMinor).isEqualTo(400_000L)
+            assertThat(state.upcomingObligationsTotal.amountMinor).isEqualTo(250_000L)
         } finally {
             vm.viewModelScope.cancel()
         }

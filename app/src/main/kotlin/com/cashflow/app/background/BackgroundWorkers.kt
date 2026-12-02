@@ -18,12 +18,15 @@ import com.cashflow.core.finance.BudgetAndGoalCalculator
 import com.cashflow.core.finance.BudgetHealthStatus
 import com.cashflow.core.finance.FinancialInsightsEngine
 import com.cashflow.core.finance.InsightsPeriod
+import com.cashflow.core.model.FinancialObligationKind
+import com.cashflow.core.model.FinancialObligationStatus
 import com.cashflow.core.model.SubscriptionStatus
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BudgetGoalRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.FinancialObligationRepository
 import com.cashflow.core.repository.SubscriptionRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.security.VaultSessionManager
@@ -51,6 +54,7 @@ class UpcomingBillsAndEmiEvaluator @Inject constructor(
     private val vaultSessionManager: VaultSessionManager,
     private val subscriptionRepository: SubscriptionRepository,
     private val transactionRepository: TransactionRepository,
+    private val financialObligationRepository: FinancialObligationRepository,
     private val deduplicationStore: ReminderDeduplicationStore,
     private val notificationCenter: CashFlowNotificationCenter,
     private val wallClock: WallClock,
@@ -122,6 +126,53 @@ class UpcomingBillsAndEmiEvaluator @Inject constructor(
                         unlockedTitle = "Upcoming EMI Reminder",
                         unlockedBody = "$label (${latestEmi.amount.formatDisplay()}) is $duePhrase.",
                         redactedPublicText = "You have an upcoming EMI payment reminder.",
+                    )
+                    if (result is NotificationDispatchResult.Posted) {
+                        deduplicationStore.markNotified(dedupKey, nowMs)
+                        postedCount++
+                    }
+                }
+            }
+        }
+
+        // 3. Explicit Loan EMIs, Credit Card Bills, and Utility/Insurance obligations due within 3 days
+        val upcomingObligations = financialObligationRepository
+            .getAll()
+            .filter {
+                it.status == FinancialObligationStatus.UPCOMING ||
+                    it.status == FinancialObligationStatus.OVERDUE
+            }
+
+        for (obligation in upcomingObligations) {
+            val dueDate = runCatching { LocalDate.parse(obligation.dueDateLocal) }.getOrNull() ?: continue
+            val daysUntilDue = ChronoUnit.DAYS.between(today, dueDate)
+            if (daysUntilDue in 0L..EMI_REMINDER_LEAD_DAYS) {
+                val dedupKey = ReminderDeduplicationStore.obligationKey(obligation.id, obligation.dueDateLocal)
+                if (!deduplicationStore.hasNotified(dedupKey)) {
+                    val duePhrase = when (daysUntilDue) {
+                        0L -> "due today"
+                        1L -> "due tomorrow"
+                        else -> "due in $daysUntilDue days (${CashFlowDateFormatter.formatDisplay(obligation.dueDateLocal)})"
+                    }
+                    val category = if (obligation.kind == FinancialObligationKind.SUBSCRIPTION_RENEWAL) {
+                        CashFlowNotificationCategory.UPCOMING_SUBSCRIPTIONS
+                    } else {
+                        CashFlowNotificationCategory.EMI_REMINDERS
+                    }
+                    val titlePrefix = when (obligation.kind) {
+                        FinancialObligationKind.LOAN_EMI -> "Upcoming Loan EMI"
+                        FinancialObligationKind.CREDIT_CARD_PAYMENT -> "Upcoming Card Bill"
+                        FinancialObligationKind.UTILITY_BILL -> "Upcoming Bill Reminder"
+                        FinancialObligationKind.INSURANCE_PREMIUM -> "Upcoming Insurance Due"
+                        FinancialObligationKind.SUBSCRIPTION_RENEWAL -> "Upcoming Subscription"
+                        FinancialObligationKind.OTHER -> "Upcoming Payment Due"
+                    }
+                    val result = notificationCenter.postNotification(
+                        category = category,
+                        notificationId = dedupKey.hashCode(),
+                        unlockedTitle = "$titlePrefix: ${obligation.title}",
+                        unlockedBody = "${obligation.amount.formatDisplay()} is $duePhrase.",
+                        redactedPublicText = "You have an upcoming bill or EMI reminder.",
                     )
                     if (result is NotificationDispatchResult.Posted) {
                         deduplicationStore.markNotified(dedupKey, nowMs)
@@ -208,6 +259,7 @@ class BudgetThresholdAlertEvaluator @Inject constructor(
                 postedCount++
             }
         }
+
         return postedCount
     }
 }

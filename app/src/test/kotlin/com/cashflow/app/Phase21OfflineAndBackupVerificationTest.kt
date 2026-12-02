@@ -177,6 +177,7 @@ class Phase21OfflineAndBackupVerificationTest {
         "android.permission.WAKE_LOCK",
         "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
         "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS",
     )
 
     @Before
@@ -338,14 +339,8 @@ class Phase21OfflineAndBackupVerificationTest {
             if (match != null) {
                 codeViolations += "${file.relativeTo(repoRoot).path}: ${match.value}"
             }
-            // Telephony.Sms access is strictly isolated to HistoricalSmsImportWorker (read-only query)
-            if (content.contains("Telephony.Sms") && file.name != "HistoricalSmsImportWorker.kt") {
+            if (content.contains("Telephony.Sms")) {
                 codeViolations += "${file.relativeTo(repoRoot).path}: unexpected Telephony.Sms access"
-            }
-            if (file.name == "HistoricalSmsImportWorker.kt") {
-                assertThat(content).doesNotContain("contentResolver.insert(")
-                assertThat(content).doesNotContain("contentResolver.update(")
-                assertThat(content).doesNotContain("contentResolver.delete(")
             }
         }
         assertThat(codeViolations).isEmpty()

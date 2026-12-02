@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -35,9 +34,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -66,43 +63,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.sms.FinancialNotificationSourceCatalog
-import com.cashflow.core.sms.HistoricalImportRange
-import com.cashflow.core.sms.HistoricalImportRangeResolution
-import com.cashflow.core.sms.HistoricalImportRangeResolver
 import com.cashflow.core.sms.NotificationAccessStateReducer
 import com.cashflow.core.sms.NotificationAccessUiState
 import com.cashflow.core.sms.NotificationCapturePreferences
 import com.cashflow.core.sms.NotificationSourceCategory
-import com.cashflow.core.time.WallClock
-import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.core.ui.permissions.NotificationAccessAndroidHelper
 import com.cashflow.core.ui.permissions.NotificationAccessRestrictedSettingsCard
 import com.cashflow.core.ui.permissions.NotificationAccessStatusRow
-import com.cashflow.core.ui.permissions.ReadSmsRestrictedSettingsCard
-import com.cashflow.core.ui.permissions.rememberReadSmsPermissionController
-import com.cashflow.feature.sms.worker.HistoricalImportProgress
-import com.cashflow.feature.sms.worker.HistoricalSmsImportWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -116,21 +97,9 @@ data class SmsHistoryUiState(
     val accessStatus: NotificationAccessStatus = NotificationAccessStatus(false),
     val accessUiState: NotificationAccessUiState = NotificationAccessStateReducer.initial(false),
     val capturePreferences: NotificationCapturePreferences = NotificationCapturePreferences(),
-    val selectedImportRange: HistoricalImportRange = HistoricalImportRange.LAST_90_DAYS,
-    val customFromIso: String = "",
-    val customToIso: String = "",
-    val rangeErrorMessage: String? = null,
-    val importProgress: HistoricalImportProgress = HistoricalImportProgress(),
     val recentMessages: List<SmsMessageRecord> = emptyList(),
     val processingHistory: List<SmsProcessingHistoryRecord> = emptyList(),
     val purgedNotice: String? = null,
-)
-
-private data class ImportSelectionState(
-    val range: HistoricalImportRange = HistoricalImportRange.LAST_90_DAYS,
-    val customFromIso: String = "",
-    val customToIso: String = "",
-    val rangeErrorMessage: String? = null,
 )
 
 @HiltViewModel
@@ -138,7 +107,6 @@ class SmsHistoryViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val smsAuditRepository: SmsAuditRepository,
     private val appPreferencesStore: AppPreferencesStore,
-    private val wallClock: WallClock,
 ) : ViewModel() {
 
     private val _accessUiState = MutableStateFlow(
@@ -146,19 +114,7 @@ class SmsHistoryViewModel @Inject constructor(
             NotificationAccessAndroidHelper.isNotificationAccessEnabled(appContext),
         ),
     )
-    private val _importSelection = MutableStateFlow(ImportSelectionState())
     private val _purgedNotice = MutableStateFlow<String?>(null)
-
-    private val workProgressFlow: Flow<HistoricalImportProgress> = runCatching {
-        WorkManager.getInstance(appContext)
-            .getWorkInfosForUniqueWorkFlow(HistoricalSmsImportWorker.UNIQUE_WORK_NAME)
-            .map { infos -> mapWorkInfoToProgress(infos.firstOrNull()) }
-    }.getOrElse { flowOf(HistoricalImportProgress()) }
-
-    private val importCombinedFlow = combine(
-        _importSelection,
-        workProgressFlow,
-    ) { selection, progress -> selection to progress }
 
     private val auditCombinedFlow = combine(
         smsAuditRepository.observeRecentMessages(limit = 100),
@@ -169,18 +125,12 @@ class SmsHistoryViewModel @Inject constructor(
     val uiState: StateFlow<SmsHistoryUiState> = combine(
         _accessUiState,
         appPreferencesStore.notificationCapture,
-        importCombinedFlow,
         auditCombinedFlow,
-    ) { accessState, capturePrefs, (selection, progress), (messages, history, notice) ->
+    ) { accessState, capturePrefs, (messages, history, notice) ->
         SmsHistoryUiState(
             accessStatus = NotificationAccessStatus(accessState.isEnabled),
             accessUiState = accessState,
             capturePreferences = capturePrefs,
-            selectedImportRange = selection.range,
-            customFromIso = selection.customFromIso,
-            customToIso = selection.customToIso,
-            rangeErrorMessage = selection.rangeErrorMessage,
-            importProgress = progress,
             recentMessages = messages,
             processingHistory = history,
             purgedNotice = notice,
@@ -227,73 +177,6 @@ class SmsHistoryViewModel @Inject constructor(
         refreshAccessStatus(sdkInt)
     }
 
-    fun selectImportRange(range: HistoricalImportRange) {
-        _importSelection.update { it.copy(range = range, rangeErrorMessage = null) }
-    }
-
-    fun setCustomDateRange(fromIso: String, toIso: String) {
-        _importSelection.update {
-            it.copy(
-                range = HistoricalImportRange.CUSTOM,
-                customFromIso = fromIso,
-                customToIso = toIso,
-                rangeErrorMessage = null,
-            )
-        }
-    }
-
-    fun validateImportRange(): Boolean {
-        val current = _importSelection.value
-        val resolved = HistoricalImportRangeResolver.resolveBounds(
-            range = current.range,
-            nowEpochMs = wallClock.nowEpochMs(),
-            customFromIso = current.customFromIso,
-            customToIso = current.customToIso,
-        )
-        return when (resolved) {
-            is HistoricalImportRangeResolution.Valid -> {
-                _importSelection.update { it.copy(rangeErrorMessage = null) }
-                true
-            }
-            is HistoricalImportRangeResolution.Invalid -> {
-                _importSelection.update { it.copy(rangeErrorMessage = resolved.message) }
-                false
-            }
-        }
-    }
-
-    fun startHistoricalImport() {
-        if (!validateImportRange()) return
-        val current = _importSelection.value
-        val request = OneTimeWorkRequestBuilder<HistoricalSmsImportWorker>()
-            .setInputData(
-                HistoricalSmsImportWorker.inputData(
-                    range = current.range,
-                    customFromIso = current.customFromIso,
-                    customToIso = current.customToIso,
-                ),
-            )
-            .build()
-        runCatching {
-            WorkManager.getInstance(appContext).enqueueUniqueWork(
-                HistoricalSmsImportWorker.UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                request,
-            )
-        }.onFailure {
-            _importSelection.update { state ->
-                state.copy(rangeErrorMessage = "Could not start SMS import.")
-            }
-        }
-    }
-
-    fun cancelHistoricalImport() {
-        runCatching {
-            WorkManager.getInstance(appContext)
-                .cancelUniqueWork(HistoricalSmsImportWorker.UNIQUE_WORK_NAME)
-        }
-    }
-
     fun setCategoryEnabled(category: NotificationSourceCategory, enabled: Boolean) {
         appPreferencesStore.setNotificationCategoryEnabled(category, enabled)
     }
@@ -312,39 +195,6 @@ class SmsHistoryViewModel @Inject constructor(
             _purgedNotice.value = "Cleared $count message preview(s)."
         }
     }
-
-    private fun mapWorkInfoToProgress(workInfo: WorkInfo?): HistoricalImportProgress {
-        if (workInfo == null) return HistoricalImportProgress()
-        return when (workInfo.state) {
-            WorkInfo.State.ENQUEUED,
-            WorkInfo.State.RUNNING,
-            WorkInfo.State.BLOCKED,
-            -> HistoricalSmsImportWorker.parseProgress(
-                data = workInfo.progress,
-                isRunning = true,
-                completed = false,
-            )
-
-            WorkInfo.State.SUCCEEDED -> HistoricalSmsImportWorker.parseProgress(
-                data = workInfo.outputData,
-                isRunning = false,
-                completed = true,
-            )
-
-            WorkInfo.State.FAILED -> HistoricalSmsImportWorker.parseProgress(
-                data = workInfo.outputData,
-                isRunning = false,
-                completed = false,
-            )
-
-            WorkInfo.State.CANCELLED -> HistoricalSmsImportWorker.parseProgress(
-                data = workInfo.progress,
-                isRunning = false,
-                completed = false,
-                cancelled = true,
-            )
-        }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -358,20 +208,6 @@ fun SmsProcessingHistoryScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var expandedCategory by remember { mutableStateOf<NotificationSourceCategory?>(null) }
 
-    val readSmsController = rememberReadSmsPermissionController(
-        onGrantedAfterRequest = viewModel::startHistoricalImport,
-    )
-
-    val triggerImport: () -> Unit = {
-        if (viewModel.validateImportRange()) {
-            if (readSmsController.state.isGranted) {
-                viewModel.startHistoricalImport()
-            } else {
-                readSmsController.requestPermission()
-            }
-        }
-    }
-
     val openNotificationSettings: () -> Unit = {
         viewModel.onOpenedNotificationSettings()
         NotificationAccessAndroidHelper.openNotificationListenerSettings(context)
@@ -384,7 +220,6 @@ fun SmsProcessingHistoryScreen(
 
     LaunchedEffect(context) {
         viewModel.refreshAccessStatus()
-        readSmsController.refresh()
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -408,7 +243,7 @@ fun SmsProcessingHistoryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Alerts & SMS Import",
+                        text = "Live Alerts & Audit",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -436,177 +271,6 @@ fun SmsProcessingHistoryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
         ) {
-            item(key = "import_past_sms_card", contentType = "import_past_sms_card") {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(CashFlowTheme.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Rounded.Sms, contentDescription = null)
-                            Text(
-                                text = "Import past SMS",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Text(
-                            text = "Scan your SMS inbox on this phone to add older bank and UPI transactions. Read-only and offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            HistoricalImportRange.entries.forEach { range ->
-                                FilterChip(
-                                    selected = state.selectedImportRange == range,
-                                    enabled = !state.importProgress.isRunning,
-                                    onClick = { viewModel.selectImportRange(range) },
-                                    label = { Text(range.label) },
-                                )
-                            }
-                        }
-
-                        if (state.selectedImportRange == HistoricalImportRange.CUSTOM) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                CashFlowDatePickerField(
-                                    isoDate = state.customFromIso,
-                                    onIsoDateSelected = { from ->
-                                        viewModel.setCustomDateRange(from, state.customToIso)
-                                    },
-                                    label = "From",
-                                    allowClear = true,
-                                    allowFutureDates = false,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                CashFlowDatePickerField(
-                                    isoDate = state.customToIso,
-                                    onIsoDateSelected = { to ->
-                                        viewModel.setCustomDateRange(state.customFromIso, to)
-                                    },
-                                    label = "To",
-                                    allowClear = true,
-                                    allowFutureDates = false,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-
-                        state.rangeErrorMessage?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-
-                        val progress = state.importProgress
-                        if (progress.isRunning) {
-                            if (progress.totalEstimate > 0) {
-                                val fraction = (progress.checked.toFloat() / progress.totalEstimate.toFloat())
-                                    .coerceIn(0f, 1f)
-                                LinearProgressIndicator(
-                                    progress = { fraction },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Text(
-                                    text = "Checked ${progress.checked} of ${progress.totalEstimate} messages",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                Text(
-                                    text = "Scanning SMS inbox...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = viewModel::cancelHistoricalImport,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Cancel")
-                            }
-                        } else {
-                            Button(
-                                onClick = triggerImport,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Import messages")
-                            }
-                        }
-
-                        progress.errorMessage?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-
-                        if (progress.cancelled) {
-                            Text(
-                                text = "Import cancelled. Checked ${progress.checked} messages, imported ${progress.imported}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else if (progress.completed) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(CashFlowTheme.spacing.sm),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        text = "Import complete",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Text(
-                                        text = "Checked: ${progress.checked} • Imported: ${progress.imported} • Needs review: ${progress.needsReview}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                    Text(
-                                        text = "Duplicates skipped: ${progress.duplicatesSkipped} • Ignored: ${progress.ignoredNonFinancial}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (readSmsController.state.showRestrictedSettingsCard) {
-                item(key = "read_sms_restricted_settings_card", contentType = "read_sms_restricted_settings_card") {
-                    ReadSmsRestrictedSettingsCard(
-                        state = readSmsController.state,
-                        onOpenAppInfo = readSmsController.openAppInfoSettings,
-                        onRetryImport = triggerImport,
-                    )
-                }
-            }
-
             item(key = "notification_access_banner", contentType = "notification_access_banner") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -804,8 +468,8 @@ fun SmsProcessingHistoryScreen(
             if (state.recentMessages.isEmpty()) {
                 item {
                     CashFlowEmptyView(
-                        title = "No messages scanned yet",
-                        subtitle = "Import past SMS above or turn on notification access to track new alerts.",
+                        title = "No alerts captured yet",
+                        subtitle = "Turn on notification access above to track new bank, card, and UPI alerts.",
                     )
                 }
             } else {

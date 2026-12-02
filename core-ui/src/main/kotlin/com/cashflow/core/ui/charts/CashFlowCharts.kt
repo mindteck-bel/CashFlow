@@ -34,8 +34,10 @@ import androidx.compose.ui.unit.dp
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.finance.CategorySpendBreakdown
+import com.cashflow.core.finance.DailySpendPoint
 import com.cashflow.core.finance.MonthlyTrendPoint
 import com.cashflow.core.finance.SubscriptionBreakdownItem
+import com.cashflow.core.time.CashFlowDateFormatter
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -51,6 +53,11 @@ private val SHORT_MONTH_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM
 fun formatShortMonthLabel(yearMonth: String): String =
     runCatching { YearMonth.parse(yearMonth).format(SHORT_MONTH_FMT) }
         .getOrElse { yearMonth.takeLast(2) }
+
+private fun axisMonthLabel(yearMonth: String, compact: Boolean): String {
+    val short = formatShortMonthLabel(yearMonth)
+    return if (compact) short.take(1) else short
+}
 
 @Composable
 private fun themeChartPalette(): List<Color> {
@@ -97,6 +104,7 @@ private fun ChartSelectionCaption(label: String, amount: String) {
 fun IncomeVsExpenseBarChart(
     points: List<MonthlyTrendPoint>,
     modifier: Modifier = Modifier,
+    maxVisiblePoints: Int = 6,
     selectedIndex: Int? = null,
     onSelect: ((Int?) -> Unit)? = null,
 ) {
@@ -110,7 +118,8 @@ fun IncomeVsExpenseBarChart(
         return
     }
 
-    val visiblePoints = points.takeLast(6)
+    val visiblePoints = points.takeLast(maxVisiblePoints.coerceAtLeast(1))
+    val compactLabels = visiblePoints.size > 6
     val maxMinor = visiblePoints.maxOfOrNull { maxOf(it.income.amountMinor, it.expenses.amountMinor) }?.coerceAtLeast(1L) ?: 1L
     val desc = "Income vs Expense bar chart across ${visiblePoints.size} months"
     val resolvedSelected = selectedIndex?.takeIf { it in visiblePoints.indices }
@@ -184,7 +193,7 @@ fun IncomeVsExpenseBarChart(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             visiblePoints.forEachIndexed { idx, pt ->
                 Text(
-                    text = formatShortMonthLabel(pt.yearMonth),
+                    text = axisMonthLabel(pt.yearMonth, compactLabels),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (resolvedSelected == idx) FontWeight.Bold else FontWeight.Normal,
                     color = if (resolvedSelected == idx) {
@@ -342,13 +351,15 @@ fun CategorySpendingDonutChart(
 fun MonthlySpendingTrendChart(
     points: List<MonthlyTrendPoint>,
     modifier: Modifier = Modifier,
+    maxVisiblePoints: Int = 6,
     selectedIndex: Int? = null,
     onSelect: ((Int?) -> Unit)? = null,
 ) {
     val lineColor = CashFlowTheme.semanticColors.expense
     val fillColor = lineColor.copy(alpha = 0.14f)
     val baselineColor = MaterialTheme.colorScheme.outlineVariant
-    val visiblePoints = points.takeLast(6)
+    val visiblePoints = points.takeLast(maxVisiblePoints.coerceAtLeast(1))
+    val compactLabels = visiblePoints.size > 6
     if (visiblePoints.isEmpty() || visiblePoints.all { it.expenses.amountMinor == 0L }) {
         ChartEmptyMessage("No monthly spending trend data yet.")
         return
@@ -436,7 +447,7 @@ fun MonthlySpendingTrendChart(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             visiblePoints.forEachIndexed { idx, pt ->
                 Text(
-                    text = formatShortMonthLabel(pt.yearMonth),
+                    text = axisMonthLabel(pt.yearMonth, compactLabels),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (resolvedSelected == idx) FontWeight.Bold else FontWeight.Normal,
                     color = if (resolvedSelected == idx) {
@@ -467,13 +478,15 @@ fun MonthlySpendingTrendChart(
 fun SavingsTrendChart(
     points: List<MonthlyTrendPoint>,
     modifier: Modifier = Modifier,
+    maxVisiblePoints: Int = 6,
     selectedIndex: Int? = null,
     onSelect: ((Int?) -> Unit)? = null,
 ) {
     val positiveColor = CashFlowTheme.semanticColors.income
     val negativeColor = CashFlowTheme.semanticColors.expense
     val baselineColor = MaterialTheme.colorScheme.outlineVariant
-    val visiblePoints = points.takeLast(6)
+    val visiblePoints = points.takeLast(maxVisiblePoints.coerceAtLeast(1))
+    val compactLabels = visiblePoints.size > 6
     if (visiblePoints.isEmpty() || visiblePoints.all { it.savings.amountMinor == 0L }) {
         ChartEmptyMessage("No net savings trend data yet.")
         return
@@ -534,7 +547,7 @@ fun SavingsTrendChart(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             visiblePoints.forEachIndexed { idx, pt ->
                 Text(
-                    text = formatShortMonthLabel(pt.yearMonth),
+                    text = axisMonthLabel(pt.yearMonth, compactLabels),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (resolvedSelected == idx) FontWeight.Bold else FontWeight.Normal,
                     color = if (resolvedSelected == idx) {
@@ -653,6 +666,106 @@ fun SubscriptionBreakdownChart(
             ChartSelectionCaption(
                 label = item.name,
                 amount = "${item.monthlyNormalized.formatDisplay()}/mo",
+            )
+        }
+    }
+}
+
+@Composable
+fun DailySpendingBarChart(
+    days: List<DailySpendPoint>,
+    modifier: Modifier = Modifier,
+    selectedIndex: Int? = null,
+    onSelect: ((Int?) -> Unit)? = null,
+) {
+    val nonZeroOrAll = days.takeLast(31)
+    if (nonZeroOrAll.isEmpty() || nonZeroOrAll.all { it.spent.amountMinor <= 0L }) {
+        ChartEmptyMessage("No daily spending activity in this period yet.")
+        return
+    }
+    val barColor = CashFlowTheme.semanticColors.expense
+    val peakColor = MaterialTheme.colorScheme.primary
+    val baselineColor = MaterialTheme.colorScheme.outlineVariant
+    val maxMinor = nonZeroOrAll.maxOfOrNull { it.spent.amountMinor }?.coerceAtLeast(1L) ?: 1L
+    val peakIdx = nonZeroOrAll.indices.maxByOrNull { nonZeroOrAll[it].spent.amountMinor }
+    val resolvedSelected = selectedIndex?.takeIf { it in nonZeroOrAll.indices }
+
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ChartLegendDot(label = "Daily spend", color = barColor)
+            ChartLegendDot(label = "Peak day", color = peakColor)
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .semantics { contentDescription = "Daily spending bar chart across ${nonZeroOrAll.size} days" }
+                .then(
+                    if (onSelect != null) {
+                        Modifier.pointerInput(nonZeroOrAll.size) {
+                            detectTapGestures { offset ->
+                                val slotWidth = size.width / nonZeroOrAll.size
+                                val idx = (offset.x / slotWidth).toInt().coerceIn(0, nonZeroOrAll.lastIndex)
+                                onSelect(if (resolvedSelected == idx) null else idx)
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            drawLine(
+                color = baselineColor,
+                start = Offset(0f, size.height - 1f),
+                end = Offset(size.width, size.height - 1f),
+                strokeWidth = 1.dp.toPx(),
+            )
+            val usableHeight = (size.height - 6.dp.toPx()).coerceAtLeast(1f)
+            val slotWidth = size.width / nonZeroOrAll.size
+            val barWidth = (slotWidth * 0.62f).coerceIn(3.dp.toPx(), 22.dp.toPx())
+
+            nonZeroOrAll.forEachIndexed { idx, pt ->
+                val ratio = pt.spent.amountMinor.toFloat() / maxMinor.toFloat()
+                val h = (usableHeight * ratio).coerceAtLeast(if (pt.spent.amountMinor > 0L) 4f else 0f)
+                val x = idx * slotWidth + (slotWidth - barWidth) / 2f
+                val isSelected = resolvedSelected == idx
+                val baseColor = if (idx == peakIdx) peakColor else barColor
+                val alpha = if (resolvedSelected == null || isSelected) 1f else 0.35f
+                if (h > 0f) {
+                    drawRoundRect(
+                        color = baseColor.copy(alpha = alpha),
+                        topLeft = Offset(x, size.height - h),
+                        size = Size(barWidth, h),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = CashFlowDateFormatter.formatDisplay(nonZeroOrAll.first().localDate),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "Tap any bar to inspect",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = CashFlowDateFormatter.formatDisplay(nonZeroOrAll.last().localDate),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        resolvedSelected?.let { idx ->
+            val pt = nonZeroOrAll[idx]
+            ChartSelectionCaption(
+                label = CashFlowDateFormatter.formatDisplay(pt.localDate),
+                amount = pt.spent.formatDisplay(),
             )
         }
     }

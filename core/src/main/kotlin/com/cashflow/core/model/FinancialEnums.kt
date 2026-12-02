@@ -121,6 +121,7 @@ enum class SmsClassificationOutcome {
 enum class SmsProcessingTriggerSource {
     REALTIME_BROADCAST,
     INTAKE_DRAIN,
+    // Retained for Room/backup backward compatibility with legacy records.
     HISTORICAL_IMPORT,
     MANUAL_REPARSE,
 }

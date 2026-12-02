@@ -127,6 +127,8 @@ fun AccountManagementScreen(
 
     FeatureShellScreen(
         title = "Accounts",
+        isLoading = state.isLoading,
+        loadingMessage = "Loading accounts & balances...",
         onBack = onBack,
     ) {
         item {
@@ -287,7 +289,15 @@ fun AccountManagementScreen(
                         OutlinedTextField(
                             value = nameInput,
                             onValueChange = { nameInput = it },
-                            label = { Text("Account Name (e.g. HDFC Savings)") },
+                            label = {
+                                Text(
+                                    if (typeInput == AccountType.MEAL_BENEFIT) {
+                                        "Card name (e.g. HDFC FoodPlus, Zeta, Meal Card)"
+                                    } else {
+                                        "Account Name (e.g. HDFC Savings)"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -313,7 +323,15 @@ fun AccountManagementScreen(
                         OutlinedTextField(
                             value = institutionInput,
                             onValueChange = { institutionInput = it },
-                            label = { Text(if (typeInput == AccountType.LOAN) "Lender / bank name (optional)" else "Bank name (optional)") },
+                            label = {
+                                Text(
+                                    when (typeInput) {
+                                        AccountType.LOAN -> "Lender / bank name (optional)"
+                                        AccountType.MEAL_BENEFIT -> "Issuer / bank (e.g. HDFC, ICICI, Zeta, Pluxee)"
+                                        else -> "Bank name (optional)"
+                                    },
+                                )
+                            },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )

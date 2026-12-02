@@ -29,6 +29,7 @@ import com.cashflow.core.model.SmsProcessingHistoryRecord
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
 import com.cashflow.core.model.SmsRetentionState
+import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
@@ -439,8 +440,20 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                     )
 
                     // Stage 8: Deterministic Classification & Confidence Rubric
+                    val effectiveCandidate = if (!isStagedUnconfirmed &&
+                        account.accountType == AccountType.MEAL_BENEFIT &&
+                        candidate.direction == TransactionDirection.CREDIT &&
+                        candidate.transactionType == TransactionType.INCOME
+                    ) {
+                        candidate.copy(
+                            transactionType = TransactionType.EMPLOYER_BENEFIT,
+                            signalFlags = candidate.signalFlags + SmsSignalFlag.MEAL_BENEFIT_HINT,
+                        )
+                    } else {
+                        candidate
+                    }
                     val decision = TransactionClassificationEngine.classify(
-                        candidate = candidate,
+                        candidate = effectiveCandidate,
                         senderCode = senderKey,
                         enabledRulesOrdered = enabledRules,
                         aliasesByNormalizedKey = aliasesByKey,

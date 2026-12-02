@@ -138,7 +138,7 @@ class BackupViewModel @Inject constructor(
                         localState.value = localState.value.copy(
                             isBusy = false,
                             isErrorStatus = false,
-                            statusMessage = "Encrypted .cfbk backup written locally (SHA-256: ${result.value.fileSha256Hex.take(16)}...).",
+                            statusMessage = "Encrypted backup file saved locally on this phone.",
                         )
                     }
                     is AppResult.Failure -> {
@@ -587,9 +587,9 @@ fun BackupAndRestoreScreen(
 
         item(key = "create_backup_card") {
             CashFlowCard {
-                Text("Create Encrypted Backup (.cfbk)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Create Offline Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "AES-256-GCM with domain-separated per-backup key, Argon2id KDF, header AAD, and SHA-256 tamper manifest.",
+                    "Saves a password-protected local backup file with automatic tamper checking.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -627,9 +627,9 @@ fun BackupAndRestoreScreen(
 
         item(key = "verify_restore_card") {
             CashFlowCard {
-                Text("Verify & Restore Encrypted Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Verify & Restore Backup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Validates cryptographic integrity completely in memory before atomically replacing live data.",
+                    "Checks that your backup file is valid and undamaged before replacing current data.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

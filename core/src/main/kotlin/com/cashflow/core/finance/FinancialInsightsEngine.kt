@@ -46,6 +46,8 @@ enum class InsightKind {
     MERCHANT_TOP,
     SAVINGS_OPPORTUNITY,
     INCOMPLETE_DATA,
+    FIXED_VS_DISCRETIONARY,
+    WEEKEND_SPEND_SPIKE,
 }
 
 data class DeterministicInsight(
@@ -113,6 +115,43 @@ data class SubscriptionBreakdownItem(
     val sharePercent: BigDecimal,
 )
 
+data class CashflowPaceSummary(
+    val elapsedDays: Int,
+    val totalDays: Int,
+    val averageDailySpend: Money,
+    val projectedPeriodSpend: Money?,
+    val peakSpendDay: DailySpendPoint?,
+    val weekdaySpend: Money,
+    val weekendSpend: Money,
+)
+
+data class FixedVsDiscretionarySplit(
+    val essentialsAndFixed: Money,
+    val discretionary: Money,
+    val uncategorized: Money,
+    val discretionarySharePercent: BigDecimal,
+)
+
+data class AccountSpendBreakdown(
+    val accountId: String,
+    val accountName: String,
+    val accountType: AccountType,
+    val spent: Money,
+    val sharePercent: BigDecimal,
+    val transactionCount: Int,
+    val creditUtilizationPercent: BigDecimal? = null,
+)
+
+data class LargestTransactionHighlight(
+    val transactionId: String,
+    val title: String,
+    val amount: Money,
+    val localDate: String,
+    val categoryId: String?,
+    val categoryName: String,
+    val accountName: String,
+)
+
 data class FinancialInsightsSnapshot(
     val period: InsightsPeriod,
     val startDate: String,
@@ -135,6 +174,10 @@ data class FinancialInsightsSnapshot(
     val insights: List<DeterministicInsight>,
     val portfolio: PortfolioNetWorthSummary = PortfolioNetWorthSummary(currency = currency),
     val pendingAccountConfirmationsCount: Int = 0,
+    val cashflowPace: CashflowPaceSummary? = null,
+    val fixedVsDiscretionary: FixedVsDiscretionarySplit? = null,
+    val accountSpending: List<AccountSpendBreakdown> = emptyList(),
+    val largestExpenses: List<LargestTransactionHighlight> = emptyList(),
 )
 
 /**
@@ -354,6 +397,32 @@ object FinancialInsightsEngine {
             .distinct()
             .count()
 
+        val cashflowPace = buildCashflowPaceSummary(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            anchorDate = anchorDate,
+            netExpenses = currentSummary.netExpenses,
+            dailyTrend = dailyTrend,
+            currency = currency,
+        )
+        val fixedVsDiscretionary = buildFixedVsDiscretionarySplit(
+            summary = currentSummary,
+            categoryBreakdown = categoryBreakdown,
+            currency = currency,
+        )
+        val accountBreakdown = buildAccountSpendBreakdown(
+            periodTransactions = currentPeriodTxns,
+            allTransactions = transactions,
+            accountsById = accountsById,
+            currency = currency,
+        )
+        val largestExpenses = buildLargestExpenses(
+            periodTransactions = currentPeriodTxns,
+            accountsById = accountsById,
+            categoriesById = categoriesById,
+            currency = currency,
+        )
+
         val deterministicInsights = buildDeterministicInsights(
             summary = currentSummary,
             categoryBreakdown = categoryBreakdown,
@@ -362,6 +431,8 @@ object FinancialInsightsEngine {
             subPortfolio = subPortfolio,
             upcomingRecurring = upcomingRecurring,
             pendingClarificationsCount = pendingClarificationsCount,
+            cashflowPace = cashflowPace,
+            fixedVsDiscretionary = fixedVsDiscretionary,
             anchorDate = anchorDate,
             currency = currency,
         )
@@ -388,6 +459,10 @@ object FinancialInsightsEngine {
             insights = deterministicInsights,
             portfolio = portfolio,
             pendingAccountConfirmationsCount = pendingAccountConfirmationsCount,
+            cashflowPace = cashflowPace,
+            fixedVsDiscretionary = fixedVsDiscretionary,
+            accountSpending = accountBreakdown,
+            largestExpenses = largestExpenses,
         )
     }
 
@@ -399,6 +474,8 @@ object FinancialInsightsEngine {
         subPortfolio: SubscriptionPortfolioSummary,
         upcomingRecurring: List<Subscription>,
         pendingClarificationsCount: Int,
+        cashflowPace: CashflowPaceSummary,
+        fixedVsDiscretionary: FixedVsDiscretionarySplit,
         anchorDate: LocalDate,
         currency: CurrencyCode,
     ): List<DeterministicInsight> {
@@ -483,6 +560,33 @@ object FinancialInsightsEngine {
                             "is the clearest discretionary lever this period.",
                     )
                 }
+
+            // 3d. Discretionary vs essentials share when discretionary dominates (> 55%)
+            if (fixedVsDiscretionary.discretionary.amountMinor > 0L &&
+                fixedVsDiscretionary.discretionarySharePercent >= BigDecimal("55.00")
+            ) {
+                list += DeterministicInsight(
+                    kind = InsightKind.FIXED_VS_DISCRETIONARY,
+                    severity = InsightSeverity.INFO,
+                    title = "${fixedVsDiscretionary.discretionarySharePercent.toPlainString()}% of categorized spend is discretionary",
+                    detail = "Discretionary categories total ${fixedVsDiscretionary.discretionary.formatDisplay()} " +
+                        "vs ${fixedVsDiscretionary.essentialsAndFixed.formatDisplay()} in essentials & fixed bills.",
+                )
+            }
+        }
+
+        // 3e. Weekend vs weekday spend concentration (>= 45% of period expenses on Sat/Sun)
+        if (summary.netExpenses.amountMinor > 0L && cashflowPace.weekendSpend.amountMinor > 0L) {
+            val weekendShare = percentOf(cashflowPace.weekendSpend.amountMinor, summary.netExpenses.amountMinor)
+            if (weekendShare >= BigDecimal("45.00")) {
+                list += DeterministicInsight(
+                    kind = InsightKind.WEEKEND_SPEND_SPIKE,
+                    severity = InsightSeverity.INFO,
+                    title = "${weekendShare.toPlainString()}% of spending happened on weekends",
+                    detail = "Weekend spend is ${cashflowPace.weekendSpend.formatDisplay()} vs " +
+                        "${cashflowPace.weekdaySpend.formatDisplay()} on weekdays.",
+                )
+            }
         }
 
         // 4. Unusually high spend compared to prior 3-month average (>= 25% above baseline)
@@ -595,6 +699,158 @@ object FinancialInsightsEngine {
                     transactionCount = acc.count,
                 )
             }
+    }
+
+    private fun buildCashflowPaceSummary(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        anchorDate: LocalDate,
+        netExpenses: Money,
+        dailyTrend: List<DailySpendPoint>,
+        currency: CurrencyCode,
+    ): CashflowPaceSummary {
+        val totalDays = ChronoUnit.DAYS.between(periodStart, periodEnd).toInt().coerceAtLeast(1) + 1
+        val effectiveEnd = minOf(anchorDate, periodEnd)
+        val elapsedDays = if (effectiveEnd.isBefore(periodStart)) {
+            0
+        } else {
+            ChronoUnit.DAYS.between(periodStart, effectiveEnd).toInt() + 1
+        }
+        val avgMinor = if (elapsedDays > 0 && netExpenses.amountMinor > 0L) {
+            netExpenses.amountMinor / elapsedDays.toLong()
+        } else {
+            0L
+        }
+        val isActiveInProgress = !anchorDate.isBefore(periodStart) && anchorDate.isBefore(periodEnd)
+        val projectedMinor = if (isActiveInProgress && elapsedDays >= 3 && netExpenses.amountMinor > 0L) {
+            (netExpenses.amountMinor * totalDays.toLong()) / elapsedDays.toLong()
+        } else {
+            null
+        }
+        val peakDay = dailyTrend.filter { it.spent.amountMinor > 0L }.maxByOrNull { it.spent.amountMinor }
+
+        var weekdayMinor = 0L
+        var weekendMinor = 0L
+        for (pt in dailyTrend) {
+            if (pt.spent.amountMinor <= 0L) continue
+            val d = parseDate(pt.localDate) ?: continue
+            if (d.dayOfWeek == java.time.DayOfWeek.SATURDAY || d.dayOfWeek == java.time.DayOfWeek.SUNDAY) {
+                weekendMinor = Math.addExact(weekendMinor, pt.spent.amountMinor)
+            } else {
+                weekdayMinor = Math.addExact(weekdayMinor, pt.spent.amountMinor)
+            }
+        }
+        return CashflowPaceSummary(
+            elapsedDays = elapsedDays,
+            totalDays = totalDays,
+            averageDailySpend = Money(avgMinor, currency),
+            projectedPeriodSpend = projectedMinor?.let { Money(it, currency) },
+            peakSpendDay = peakDay,
+            weekdaySpend = Money(weekdayMinor, currency),
+            weekendSpend = Money(weekendMinor, currency),
+        )
+    }
+
+    private fun buildFixedVsDiscretionarySplit(
+        summary: FinancialSummary,
+        categoryBreakdown: List<CategorySpendBreakdown>,
+        currency: CurrencyCode,
+    ): FixedVsDiscretionarySplit {
+        var discretionaryMinor = 0L
+        var essentialsMinor = 0L
+        for (cat in categoryBreakdown) {
+            if (cat.spent.amountMinor <= 0L) continue
+            if (cat.categoryId in DISCRETIONARY_CATEGORY_IDS) {
+                discretionaryMinor = Math.addExact(discretionaryMinor, cat.spent.amountMinor)
+            } else {
+                essentialsMinor = Math.addExact(essentialsMinor, cat.spent.amountMinor)
+            }
+        }
+        val categorizedTotal = Math.addExact(discretionaryMinor, essentialsMinor)
+        return FixedVsDiscretionarySplit(
+            essentialsAndFixed = Money(essentialsMinor, currency),
+            discretionary = Money(discretionaryMinor, currency),
+            uncategorized = summary.uncategorizedExpenseTotal,
+            discretionarySharePercent = percentOf(discretionaryMinor, categorizedTotal),
+        )
+    }
+
+    private fun buildAccountSpendBreakdown(
+        periodTransactions: List<FinancialTransaction>,
+        allTransactions: List<FinancialTransaction>,
+        accountsById: Map<String, Account>,
+        currency: CurrencyCode,
+    ): List<AccountSpendBreakdown> {
+        data class Acc(var minor: Long = 0L, var count: Int = 0)
+        val byAccount = linkedMapOf<String, Acc>()
+        for (txn in periodTransactions) {
+            if (txn.currency != currency) continue
+            if (isExcludedFromInsights(txn, accountsById)) continue
+            if (txn.direction != TransactionDirection.DEBIT) continue
+            if (txn.transactionType != TransactionType.EXPENSE &&
+                txn.transactionType != TransactionType.OTHER
+            ) {
+                continue
+            }
+            val acc = byAccount.getOrPut(txn.accountId) { Acc() }
+            acc.minor = Math.addExact(acc.minor, txn.amountMinor)
+            acc.count += 1
+        }
+        val totalMinor = byAccount.values.fold(0L) { sum, a -> Math.addExact(sum, a.minor) }
+        return byAccount.entries
+            .sortedByDescending { it.value.minor }
+            .map { (accountId, acc) ->
+                val account = accountsById[accountId]
+                val utilization = if (account != null &&
+                    account.accountType == AccountType.CREDIT_CARD &&
+                    (account.creditLimitMinor ?: 0L) > 0L
+                ) {
+                    val rec = AccountBalanceReconciler.reconcile(account, allTransactions)
+                    val owed = rec.outstandingLiability?.amountMinor ?: 0L
+                    percentOf(owed, account.creditLimitMinor!!)
+                } else {
+                    null
+                }
+                AccountSpendBreakdown(
+                    accountId = accountId,
+                    accountName = account?.name ?: "Account",
+                    accountType = account?.accountType ?: AccountType.CUSTOM,
+                    spent = Money(acc.minor, currency),
+                    sharePercent = percentOf(acc.minor, totalMinor),
+                    transactionCount = acc.count,
+                    creditUtilizationPercent = utilization,
+                )
+            }
+    }
+
+    private fun buildLargestExpenses(
+        periodTransactions: List<FinancialTransaction>,
+        accountsById: Map<String, Account>,
+        categoriesById: Map<String, TransactionCategory>,
+        currency: CurrencyCode,
+    ): List<LargestTransactionHighlight> {
+        return periodTransactions
+            .asSequence()
+            .filter { it.currency == currency }
+            .filter { !isExcludedFromInsights(it, accountsById) }
+            .filter { it.direction == TransactionDirection.DEBIT }
+            .filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.OTHER }
+            .sortedByDescending { it.amountMinor }
+            .take(5)
+            .map { txn ->
+                val catName = txn.categoryId?.let { categoriesById[it]?.name } ?: "Uncategorized"
+                val title = resolveMerchantLabel(txn) ?: catName
+                LargestTransactionHighlight(
+                    transactionId = txn.id,
+                    title = title,
+                    amount = Money(txn.amountMinor, currency),
+                    localDate = txn.localDate,
+                    categoryId = txn.categoryId,
+                    categoryName = catName,
+                    accountName = accountsById[txn.accountId]?.name ?: "Account",
+                )
+            }
+            .toList()
     }
 
     private fun resolveMerchantLabel(txn: FinancialTransaction): String? {

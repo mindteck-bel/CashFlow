@@ -136,7 +136,7 @@ class AuthenticationViewModelsTest {
             // Weak / invalid PINs rejected before advancing to confirmation step
             assertThat(vm.submitFirstPin("1234".toCharArray())).isFalse()
             assertThat(vm.uiState.value.pinStep).isEqualTo(PinCreationStep.ENTER_NEW)
-            assertThat(vm.uiState.value.pinValidationError).contains("8")
+            assertThat(vm.uiState.value.pinValidationError).contains("6")
 
             assertThat(vm.submitFirstPin("77777777".toCharArray())).isFalse()
             assertThat(vm.uiState.value.pinValidationError).isNotNull()

@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class AccountManagementUiState(
+    val isLoading: Boolean = true,
     val activeAccounts: List<Account> = emptyList(),
     val archivedAccounts: List<Account> = emptyList(),
     val pendingDetectedAccounts: List<PendingDetectedAccountGroup> = emptyList(),
@@ -76,6 +77,7 @@ class AccountManagementViewModel @Inject constructor(
         )
         val pendingGroups = AccountManagementUseCase.buildPendingDetectedAccountGroups(allTxns)
         AccountManagementUiState(
+            isLoading = false,
             activeAccounts = ownedAccounts.filterNot { it.isArchived },
             archivedAccounts = ownedAccounts.filter { it.isArchived },
             pendingDetectedAccounts = pendingGroups,

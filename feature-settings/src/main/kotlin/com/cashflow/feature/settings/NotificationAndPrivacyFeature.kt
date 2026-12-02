@@ -141,11 +141,11 @@ fun NotificationPreferencesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Android Notification Permission",
+                            text = "App Notifications",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         CashFlowStatusBadge(
-                            label = if (notificationsGranted) "Granted" else "Denied",
+                            label = if (notificationsGranted) "On" else "Off",
                             containerColor = if (notificationsGranted) {
                                 MaterialTheme.colorScheme.secondaryContainer
                             } else {
@@ -160,9 +160,9 @@ fun NotificationPreferencesScreen(
                     }
                     Text(
                         text = if (notificationsGranted) {
-                            "CashFlow can deliver local, battery-friendly notifications on this device."
+                            "CashFlow can send local reminders and transaction alerts on this phone."
                         } else {
-                            "POST_NOTIFICATIONS is currently denied. CashFlow will silently queue updates in-app without crashing."
+                            "Notifications are turned off. New updates will still appear inside CashFlow."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -175,12 +175,11 @@ fun NotificationPreferencesScreen(
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs)) {
                     Text(
-                        text = "Lock-Screen Privacy Redaction",
+                        text = "Lock-Screen Privacy",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Every CashFlow notification uses VISIBILITY_SECRET with a redacted public placeholder. " +
-                            "Amounts, merchants, and account details are never shown while your device or vault is locked.",
+                        text = "Amounts, merchants, and account details stay hidden on your lock screen while your phone or vault is locked.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -189,18 +188,18 @@ fun NotificationPreferencesScreen(
         }
 
         item(key = "capture_access_header") {
-            CashFlowSectionHeader(title = "Financial Notification Capture")
+            CashFlowSectionHeader(title = "Automatic Transaction Alerts")
         }
 
         item(key = "capture_access_card") {
             CashFlowCard {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     NotificationAccessStatusRow(
-                        label = "Financial Notification Access",
+                        label = "Notification Reading",
                         enabled = accessState.isEnabled,
                     )
                     Text(
-                        text = "CashFlow listens only to allowlisted bank, UPI, wallet, and SMS app notifications locally on-device. Personal chat apps are never inspected.",
+                        text = "CashFlow only checks alerts from recognized bank, UPI, wallet, and SMS apps on this phone. Personal chat apps are never read.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -574,14 +573,12 @@ class PrivacyAndDataViewModel @Inject constructor(
 @Composable
 fun PrivacyAndDataManagementScreen(
     onBack: () -> Unit,
-    onOpenSmsImport: () -> Unit = {},
     viewModel: PrivacyAndDataViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val contactMatchingEnabled by viewModel.contactMatchingEnabled.collectAsStateWithLifecycle()
     val allowScreenCapture by viewModel.allowScreenCapture.collectAsStateWithLifecycle()
     val notificationAccessController = rememberNotificationAccessController()
-    val readSmsController = com.cashflow.core.ui.permissions.rememberReadSmsPermissionController()
     val accessState = notificationAccessController.state
     val context = LocalContext.current
     var hasContactsPermission by rememberSaveable {
@@ -694,7 +691,6 @@ fun PrivacyAndDataManagementScreen(
     LaunchedEffect(Unit) {
         viewModel.refresh()
         notificationAccessController.refresh()
-        readSmsController.refresh()
         hasContactsPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_CONTACTS,
@@ -782,32 +778,6 @@ fun PrivacyAndDataManagementScreen(
                                 "Turn on notification access"
                             },
                         )
-                    }
-                }
-            }
-        }
-
-        item(key = "past_sms_import_card") {
-            CashFlowCard {
-                Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
-                    Text(
-                        text = "Import past SMS",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    NotificationAccessStatusRow(
-                        label = "SMS read access (optional)",
-                        enabled = readSmsController.state.isGranted,
-                    )
-                    Text(
-                        text = "Only asked if you choose to scan past bank and UPI messages. Read-only and processed on this phone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedButton(
-                        onClick = onOpenSmsImport,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Import past SMS")
                     }
                 }
             }

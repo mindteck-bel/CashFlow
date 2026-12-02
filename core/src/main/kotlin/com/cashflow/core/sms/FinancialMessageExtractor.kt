@@ -23,7 +23,7 @@ object FinancialMessageExtractor {
     )
 
     private val CREDIT_VERB_REGEX = Regex(
-        """(?i)\b(?:credited|received|deposited|refunded|reversed|reversal|disbursed|cashback\s+credited|payment\s+received|money\s+received|paid\s+you|sent\s+you|upi/cr|(?:upi|imps|neft|rtgs)\s+credit|credit\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
+        """(?i)\b(?:credited|loaded|reloaded|topped\s+up|received|deposited|refunded|reversed|reversal|disbursed|cashback\s+credited|payment\s+received|money\s+received|paid\s+you|sent\s+you|upi/cr|(?:upi|imps|neft|rtgs)\s+credit|credit\s+of\s+(?:rs\.?|inr|₹|\$|€))\b""",
     )
 
     private val DEBIT_VERB_REGEX = Regex(
@@ -48,6 +48,9 @@ object FinancialMessageExtractor {
     private val SELF_TRANSFER_REGEX = Regex("""(?i)\b(?:self\s+transfer|own\s+a/c|own\s+account|linked\s+a/c|linked\s+account|to\s+self|between\s+own\s+accounts)\b""")
     private val ATM_CASH_REGEX = Regex("""(?i)\b(?:atm\s+(?:wdl|withdrawal|cash)|cash\s+withdrawn|withdrawn\s+at\s+atm)\b""")
 
+    private val MEAL_BENEFIT_INDICATOR_REGEX = Regex(
+        """(?i)\b(?:meal\s+card|food\s+card|foodplus|food\s+plus|meal\s+wallet|meal\s+voucher|meal\s+pass|benefit\s+card|prepaid\s+(?:meal\s+|food\s+)?card|sodexo|pluxee|zeta|edenred|happay|qwikcilver|pine\s+perks)\b""",
+    )
     private val CREDIT_CARD_INDICATOR_REGEX = Regex("""(?i)\b(?:credit\s+card|cc\s+xx|card\s+ending|amex|sbi\s+card|hdfc\s+bank\s+card|icici\s+bank\s+card|axis\s+bank\s+card|onecard)\b""")
     private val DEBIT_CARD_INDICATOR_REGEX = Regex("""(?i)\b(?:debit\s+card|dc\s+xx|pos\s+txn)\b""")
     private val UPI_INDICATOR_REGEX = Regex("""(?i)\b(?:upi|vpa|@ok|@ybl|@ibl|@axl|@paytm|@upi|@hdfcbank|@icici|@sbi|phonepe|google\s*pay|gpay)\b""")
@@ -143,6 +146,11 @@ object FinancialMessageExtractor {
         messageCategory: FinancialMessageCategory? = null,
         direction: TransactionDirection? = null,
     ): AccountType {
+        if (MEAL_BENEFIT_INDICATOR_REGEX.containsMatchIn(text) ||
+            senderInfo.defaultAccountType == AccountType.MEAL_BENEFIT
+        ) {
+            return AccountType.MEAL_BENEFIT
+        }
         if (WALLET_INDICATOR_REGEX.containsMatchIn(text)) {
             return AccountType.WALLET
         }
@@ -216,7 +224,12 @@ object FinancialMessageExtractor {
         if (UPI_INDICATOR_REGEX.containsMatchIn(text) || upiVpa != null || senderInfo.category == SmsSenderCategory.UPI_APP) {
             flags += SmsSignalFlag.UPI
         }
-        if (CREDIT_CARD_INDICATOR_REGEX.containsMatchIn(text) || senderInfo.category == SmsSenderCategory.CREDIT_CARD) {
+        val isMealBenefit = MEAL_BENEFIT_INDICATOR_REGEX.containsMatchIn(text) ||
+            senderInfo.defaultAccountType == AccountType.MEAL_BENEFIT
+        if (isMealBenefit) {
+            flags += SmsSignalFlag.MEAL_BENEFIT_HINT
+        }
+        if (!isMealBenefit && (CREDIT_CARD_INDICATOR_REGEX.containsMatchIn(text) || senderInfo.category == SmsSenderCategory.CREDIT_CARD)) {
             flags += SmsSignalFlag.CREDIT_CARD
         }
         if (DEBIT_CARD_INDICATOR_REGEX.containsMatchIn(text)) {
@@ -300,6 +313,8 @@ object FinancialMessageExtractor {
             TransactionType.LOAN_REPAYMENT
         INVESTMENT_REGEX.containsMatchIn(text) && direction == TransactionDirection.DEBIT ->
             TransactionType.INVESTMENT
+        SmsSignalFlag.MEAL_BENEFIT_HINT in flags && direction == TransactionDirection.CREDIT ->
+            TransactionType.EMPLOYER_BENEFIT
         direction == TransactionDirection.CREDIT -> TransactionType.INCOME
         else -> TransactionType.EXPENSE
     }
@@ -383,6 +398,7 @@ object FinancialMessageExtractor {
         bankName?.takeIf { it.isNotBlank() }?.let { parts += it }
         if (accountType == AccountType.CREDIT_CARD) parts += "Credit Card"
         if (accountType == AccountType.LOAN) parts += "Loan"
+        if (accountType == AccountType.MEAL_BENEFIT) parts += "Meal / Benefit Card"
         if (!mask.isNullOrBlank()) parts += "••••$mask"
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }

@@ -1,8 +1,14 @@
 package com.cashflow.core.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -12,13 +18,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,16 +39,21 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cashflow.core.designsystem.components.CashFlowBrandLogo
 import com.cashflow.core.designsystem.components.CashFlowLoadingIndicator
 import com.cashflow.core.designsystem.components.CashFlowTonalButton
+import com.cashflow.core.designsystem.theme.CashFlowMotion
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.money.CurrencyFormatter
@@ -81,8 +95,9 @@ fun MoneyText(
 
 @Composable
 fun CashFlowLoadingView(
-    message: String = "Loading...",
+    message: String = "Preparing your CashFlow ledger...",
     modifier: Modifier = Modifier,
+    subtitle: String? = "Offline · Private & Protected",
 ) {
     Column(
         modifier = modifier
@@ -91,13 +106,42 @@ fun CashFlowLoadingView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        CashFlowBrandLogo(size = 84.dp, animated = true)
+        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
+        Text(
+            text = "CashFlow",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
         CashFlowLoadingIndicator()
         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = CashFlowTheme.semanticColors.securityVerified,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -182,17 +226,20 @@ fun FeatureShellScreen(
     subtitle: String? = null,
     badgeLabel: String? = null,
     modifier: Modifier = Modifier,
+    isLoading: Boolean = false,
+    loadingMessage: String = "Preparing your CashFlow ledger...",
+    loadingContent: (LazyListScope.() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onLockVault: (() -> Unit)? = null,
     topBarActions: @Composable RowScope.() -> Unit = {},
-    floatingActionButton: @Composable () -> Unit = {},
+    floatingActionButton: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.navigationBars,
-        floatingActionButton = floatingActionButton,
+        floatingActionButton = if (isLoading || floatingActionButton == null) ({}) else floatingActionButton,
         topBar = {
             TopAppBar(
                 title = {
@@ -232,17 +279,51 @@ fun FeatureShellScreen(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(
-                horizontal = CashFlowTheme.spacing.screenHorizontal,
-                vertical = CashFlowTheme.spacing.md,
-            ),
-            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
-        ) {
-            content()
+        val bottomPadding = if (!isLoading && floatingActionButton != null) {
+            96.dp
+        } else {
+            CashFlowTheme.spacing.md
+        }
+        val effectsSpec = CashFlowMotion.expressiveEffectsSpec<Float>()
+        val spatialSpec = CashFlowMotion.expressiveSpatialSpec<Float>()
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = {
+                (fadeIn(effectsSpec) + scaleIn(spatialSpec, initialScale = 0.98f))
+                    .togetherWith(fadeOut(effectsSpec))
+            },
+            label = "feature_shell_loading_transition",
+        ) { loading ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .then(
+                        if (loading) {
+                            Modifier.semantics { contentDescription = loadingMessage }
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentPadding = PaddingValues(
+                    start = CashFlowTheme.spacing.screenHorizontal,
+                    top = CashFlowTheme.spacing.md,
+                    end = CashFlowTheme.spacing.screenHorizontal,
+                    bottom = bottomPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
+                userScrollEnabled = !loading,
+            ) {
+                if (loading) {
+                    if (loadingContent != null) {
+                        loadingContent()
+                    } else {
+                        defaultScreenSkeleton()
+                    }
+                } else {
+                    content()
+                }
+            }
         }
     }
 }

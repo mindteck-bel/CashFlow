@@ -17,7 +17,7 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Highlights
 
-- **Strictly Offline & Zero SMS Permissions:** Network permissions and `RECEIVE_SMS` remain stripped. Optional on-demand `READ_SMS` is only for user-triggered past-message import.
+- **Strictly Offline & Zero SMS Permissions:** Network permissions, `RECEIVE_SMS`, and `READ_SMS` remain stripped. Live bank, card, and UPI capture runs on-device via `NotificationListenerService`.
 - **4-Slot Cryptographic Vault:** Argon2id + StrongBox/TEE PIN/passphrase, biometric unlock, recovery key.
 - **On-Device Financial Notification Intelligence:** Allowlisted NotificationListenerService with deterministic Indian banking classification (OTP / promo / bill reminder / loan ad rejection).
 - **Ledger Accuracy:** Transfers, credit-card repayments, loan disbursements/principal, refunds, and meal allowances follow validated accounting rules.

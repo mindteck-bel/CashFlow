@@ -71,6 +71,7 @@ data class PendingClarificationItemUi(
 )
 
 data class PendingClarificationsUiState(
+    val isLoading: Boolean = true,
     val items: List<PendingClarificationItemUi> = emptyList(),
     val interactionMode: ClarificationInteractionMode = ClarificationInteractionMode.SMART_NOTIFICATION,
     val feedbackBanner: String? = null,
@@ -103,6 +104,7 @@ class PendingClarificationsViewModel @Inject constructor(
             toItemUi(clar, txn, account)
         }
         PendingClarificationsUiState(
+            isLoading = false,
             items = mapped,
             interactionMode = settings.interactionMode,
             feedbackBanner = banner,

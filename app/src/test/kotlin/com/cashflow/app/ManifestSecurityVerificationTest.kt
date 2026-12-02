@@ -28,10 +28,11 @@ class ManifestSecurityVerificationTest {
         "android.permission.WAKE_LOCK",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.RECEIVE_SMS",
+        "android.permission.READ_SMS",
     )
 
     @Test
-    fun `merged debug AndroidManifest permits optional READ_SMS while stripping RECEIVE_SMS and network permissions and registering NotificationListenerService safely`() {
+    fun `merged debug AndroidManifest strips all SMS and network permissions and registers NotificationListenerService safely`() {
         val mergedManifest = locateMergedManifest()
         assertThat(mergedManifest.exists()).isTrue()
 
@@ -48,7 +49,6 @@ class ManifestSecurityVerificationTest {
         for (forbidden in forbiddenPermissions) {
             assertThat(permissions).doesNotContain(forbidden)
         }
-        assertThat(permissions).contains("android.permission.READ_SMS")
         assertThat(permissions).contains("android.permission.POST_NOTIFICATIONS")
         assertThat(permissions).contains("android.permission.USE_BIOMETRIC")
         assertThat(permissions).contains("android.permission.RECEIVE_BOOT_COMPLETED")

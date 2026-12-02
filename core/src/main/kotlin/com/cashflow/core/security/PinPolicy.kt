@@ -1,9 +1,8 @@
 package com.cashflow.core.security
 
 /**
- * Validates independent application PINs and passphrases before KDF derivation.
- * Enforces minimum 8-character length while supporting longer numeric PINs or
- * full alphanumeric passphrases up to 64 characters.
+ * Validates independent application mPINs (6-digit standard) and longer legacy PINs
+ * before KDF derivation.
  */
 sealed interface PinValidationResult {
     data object Valid : PinValidationResult
@@ -19,7 +18,8 @@ enum class PinValidationFailure {
 }
 
 object PinPolicy {
-    const val MIN_LENGTH = 8
+    const val MPIN_LENGTH = 6
+    const val MIN_LENGTH = MPIN_LENGTH
     const val MAX_LENGTH = 64
 
     fun validate(candidate: CharArray): PinValidationResult {

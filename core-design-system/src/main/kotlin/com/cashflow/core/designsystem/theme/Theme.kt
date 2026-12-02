@@ -21,9 +21,19 @@ object CashFlowMotion {
         stiffness = Spring.StiffnessMediumLow,
     )
 
+    fun <T> fastSpatialSpec() = spring<T>(
+        dampingRatio = Spring.DampingRatioLowBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
+
     fun <T> expressiveEffectsSpec() = spring<T>(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium,
+    )
+
+    fun <T> fastEffectsSpec() = spring<T>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessHigh,
     )
 }
 
@@ -49,7 +59,8 @@ object CashFlowTheme {
 }
 
 /**
- * Root CashFlow Material 3 Expressive theme built on stable Material 3 1.4.0 APIs.
+ * Root CashFlow Material 3 Expressive theme built on stable Material 3 1.4.0 APIs
+ * paired with [CashFlowMotion] expressive spring physics.
  * Dynamic color defaults to OFF to preserve the graphite + emerald financial palette,
  * and semantic financial colors remain immutable even when dynamic color is opted in.
  */
