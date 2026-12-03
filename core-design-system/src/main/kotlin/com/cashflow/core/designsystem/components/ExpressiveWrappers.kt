@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -48,6 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -65,14 +67,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,23 +290,88 @@ fun CashFlowLoadingIndicator(
 }
 
 /**
- * Branded financial card: M3 [Card] with outline border + `surfaceContainerLow`.
- * Clickable cards get a calm theme-motion press scale; shape stays [MaterialTheme.shapes.large].
+ * Visual density for [CashFlowCard] / [CashFlowListSurface].
+ * Prefer [Dense] or [Borderless] for stacked ledger and settings rows.
+ */
+enum class CashFlowSurfaceVariant {
+    /** Outlined card with standard padding — section containers. */
+    Standard,
+    /** Outlined card with tighter padding — compact grouped content. */
+    Dense,
+    /** Tonal surface, no border — stacked list / settings rows. */
+    Borderless,
+    /** Quieter nested block inside another surface. */
+    Nested,
+}
+
+private data class CashFlowSurfaceSpec(
+    val containerColor: Color,
+    val border: BorderStroke?,
+    val contentPadding: PaddingValues,
+    val shape: androidx.compose.ui.graphics.Shape,
+)
+
+@Composable
+private fun rememberCashFlowSurfaceSpec(
+    variant: CashFlowSurfaceVariant,
+    containerColor: Color?,
+    contentPadding: PaddingValues?,
+): CashFlowSurfaceSpec {
+    val spacing = CashFlowTheme.spacing
+    val scheme = MaterialTheme.colorScheme
+    return when (variant) {
+        CashFlowSurfaceVariant.Standard -> CashFlowSurfaceSpec(
+            containerColor = containerColor ?: scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+            contentPadding = contentPadding
+                ?: PaddingValues(horizontal = spacing.lg, vertical = 14.dp),
+            shape = MaterialTheme.shapes.large,
+        )
+        CashFlowSurfaceVariant.Dense -> CashFlowSurfaceSpec(
+            containerColor = containerColor ?: scheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+            contentPadding = contentPadding
+                ?: PaddingValues(
+                    horizontal = spacing.cardDenseHorizontal,
+                    vertical = spacing.cardDenseVertical,
+                ),
+            shape = MaterialTheme.shapes.medium,
+        )
+        CashFlowSurfaceVariant.Borderless -> CashFlowSurfaceSpec(
+            containerColor = containerColor ?: scheme.surfaceContainerLow,
+            border = null,
+            contentPadding = contentPadding
+                ?: PaddingValues(
+                    horizontal = spacing.cardDenseHorizontal,
+                    vertical = spacing.listRowVertical,
+                ),
+            shape = MaterialTheme.shapes.medium,
+        )
+        CashFlowSurfaceVariant.Nested -> CashFlowSurfaceSpec(
+            containerColor = containerColor ?: scheme.surfaceContainerHighest.copy(alpha = 0.55f),
+            border = null,
+            contentPadding = contentPadding
+                ?: PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
+            shape = MaterialTheme.shapes.small,
+        )
+    }
+}
+
+/**
+ * Branded financial card: M3 [Card] with optional outline + tonal fill.
+ * Clickable cards get a calm theme-motion press scale.
  */
 @Composable
 fun CashFlowCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    contentPadding: PaddingValues = PaddingValues(horizontal = CashFlowTheme.spacing.lg, vertical = 14.dp),
+    variant: CashFlowSurfaceVariant = CashFlowSurfaceVariant.Standard,
+    containerColor: Color? = null,
+    contentPadding: PaddingValues? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val border = BorderStroke(
-        width = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
-    )
-    val colors = CardDefaults.cardColors(containerColor = containerColor)
-    val shape = MaterialTheme.shapes.large
+    val spec = rememberCashFlowSurfaceSpec(variant, containerColor, contentPadding)
+    val colors = CardDefaults.cardColors(containerColor = spec.containerColor)
 
     if (onClick != null) {
         val pressState = rememberPressScaleState(pressedScale = 0.985f)
@@ -319,24 +384,47 @@ fun CashFlowCard(
                     scaleX = pressState.scale.value
                     scaleY = pressState.scale.value
                 },
-            shape = shape,
+            shape = spec.shape,
             colors = colors,
-            border = border,
+            border = spec.border,
             elevation = CardDefaults.cardElevation(defaultElevation = CashFlowTheme.elevation.none),
         ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
+            Column(modifier = Modifier.padding(spec.contentPadding), content = content)
         }
     } else {
         Card(
             modifier = modifier.fillMaxWidth(),
-            shape = shape,
+            shape = spec.shape,
             colors = colors,
-            border = border,
+            border = spec.border,
             elevation = CardDefaults.cardElevation(defaultElevation = CashFlowTheme.elevation.none),
         ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
+            Column(modifier = Modifier.padding(spec.contentPadding), content = content)
         }
     }
+}
+
+/**
+ * Flat list / settings row surface without forcing a full bordered card stack.
+ * Use for transaction, subscription, account, and settings navigation rows.
+ */
+@Composable
+fun CashFlowListSurface(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    variant: CashFlowSurfaceVariant = CashFlowSurfaceVariant.Borderless,
+    containerColor: Color? = null,
+    contentPadding: PaddingValues? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    CashFlowCard(
+        modifier = modifier,
+        onClick = onClick,
+        variant = variant,
+        containerColor = containerColor,
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 /**
@@ -403,15 +491,20 @@ fun CashFlowStatusBadge(
     contentColor: Color,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    compact: Boolean = false,
+    maxWidth: Dp? = if (compact) 140.dp else null,
 ) {
+    val shape = if (compact) MaterialTheme.shapes.extraSmall else CircleShape
+    val horizontalPad = if (compact) 8.dp else 10.dp
+    val verticalPad = if (compact) 2.dp else 4.dp
     Surface(
-        modifier = modifier,
-        shape = CircleShape,
+        modifier = if (maxWidth != null) modifier.widthIn(max = maxWidth) else modifier,
+        shape = shape,
         color = containerColor,
         contentColor = contentColor,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = horizontalPad, vertical = verticalPad),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -419,19 +512,23 @@ fun CashFlowStatusBadge(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(if (compact) 12.dp else 14.dp),
                 )
             }
-            Text(
+            CashFlowSingleLineText(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+                style = if (compact) {
+                    MaterialTheme.typography.labelSmall
+                } else {
+                    MaterialTheme.typography.labelMedium
+                },
+                allowEllipsis = true,
             )
         }
     }
 }
+
+enum class CashFlowSectionActionStyle { Tonal, Text }
 
 @Composable
 fun CashFlowSectionHeader(
@@ -439,30 +536,50 @@ fun CashFlowSectionHeader(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
+    actionStyle: CashFlowSectionActionStyle = CashFlowSectionActionStyle.Tonal,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        CashFlowSingleLineText(
             text = title,
+            modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onBackground,
+            allowEllipsis = true,
         )
         if (actionLabel != null && onActionClick != null) {
-            FilledTonalButton(
-                onClick = onActionClick,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            when (actionStyle) {
+                CashFlowSectionActionStyle.Tonal -> {
+                    FilledTonalButton(
+                        onClick = onActionClick,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        CashFlowSingleLineText(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            allowEllipsis = true,
+                        )
+                    }
+                }
+                CashFlowSectionActionStyle.Text -> {
+                    TextButton(
+                        onClick = onActionClick,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        CashFlowSingleLineText(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            allowEllipsis = true,
+                        )
+                    }
+                }
             }
         }
     }
@@ -502,12 +619,10 @@ fun CashFlowPrimaryButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(
+        CashFlowSingleLineText(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            allowEllipsis = true,
         )
     }
 }
@@ -541,12 +656,10 @@ fun CashFlowTonalButton(
             Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Text(
+        CashFlowSingleLineText(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            allowEllipsis = true,
         )
     }
 }

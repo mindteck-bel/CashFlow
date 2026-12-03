@@ -7,9 +7,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /**
- * Material 3 typography scale with tabular numerals ("tnum") enforced
- * on display/amount styles so currency figures align cleanly without jitter.
- * Emphasized Expressive type roles are not used until the library theme is adopted.
+ * Material 3 typography scale with tabular numerals ("tnum") on display,
+ * title, and label styles so currency figures and short numeric labels
+ * align cleanly without digit-width jitter in ledger rows.
+ *
+ * Body styles stay proportional for reading; use [withTabularNumerals] or
+ * [CashFlowAmountStyles] when a body role carries an amount.
  */
 private const val TABULAR_NUMERALS = "tnum"
 
@@ -64,6 +67,7 @@ val CashFlowTypography = Typography(
         fontSize = 16.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -71,6 +75,7 @@ val CashFlowTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -96,6 +101,7 @@ val CashFlowTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMERALS,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -114,5 +120,20 @@ val CashFlowTypography = Typography(
         fontFeatureSettings = TABULAR_NUMERALS,
     ),
 )
+
+/**
+ * Explicit amount type roles for KPI / list trailing values when the call site
+ * should not rely on a Material title/body role alone.
+ */
+object CashFlowAmountStyles {
+    val large: TextStyle
+        get() = CashFlowTypography.titleLarge
+    val medium: TextStyle
+        get() = CashFlowTypography.titleMedium
+    val small: TextStyle
+        get() = CashFlowTypography.titleSmall
+    val caption: TextStyle
+        get() = CashFlowTypography.labelMedium
+}
 
 fun TextStyle.withTabularNumerals(): TextStyle = copy(fontFeatureSettings = TABULAR_NUMERALS)

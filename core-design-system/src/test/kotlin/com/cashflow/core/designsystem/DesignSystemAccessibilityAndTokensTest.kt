@@ -45,6 +45,9 @@ class DesignSystemAccessibilityAndTokensTest {
             "headlineMedium" to CashFlowTypography.headlineMedium,
             "headlineSmall" to CashFlowTypography.headlineSmall,
             "titleLarge" to CashFlowTypography.titleLarge,
+            "titleMedium" to CashFlowTypography.titleMedium,
+            "titleSmall" to CashFlowTypography.titleSmall,
+            "labelLarge" to CashFlowTypography.labelLarge,
             "labelMedium" to CashFlowTypography.labelMedium,
             "labelSmall" to CashFlowTypography.labelSmall,
         )
@@ -54,6 +57,10 @@ class DesignSystemAccessibilityAndTokensTest {
                 .isEqualTo("tnum")
         }
         assertThat(CashFlowTypography.bodyMedium.withTabularNumerals().fontFeatureSettings).isEqualTo("tnum")
+        assertThat(com.cashflow.core.designsystem.theme.CashFlowAmountStyles.medium.fontFeatureSettings)
+            .isEqualTo("tnum")
+        assertThat(com.cashflow.core.designsystem.theme.CashFlowAmountStyles.small.fontFeatureSettings)
+            .isEqualTo("tnum")
 
         val spacing = CashFlowSpacing()
         val ordered = listOf(
@@ -69,6 +76,10 @@ class DesignSystemAccessibilityAndTokensTest {
         for (i in 0 until ordered.lastIndex) {
             assertThat(ordered[i].value).isLessThan(ordered[i + 1].value)
         }
+        assertThat(spacing.listRowVertical.value).isAtMost(spacing.md.value)
+        assertThat(spacing.chipGap.value).isAtMost(spacing.sm.value)
+        assertThat(spacing.cardDenseHorizontal.value).isAtMost(spacing.lg.value)
+        assertThat(spacing.cardDenseVertical.value).isAtMost(spacing.md.value)
     }
 
     @Test

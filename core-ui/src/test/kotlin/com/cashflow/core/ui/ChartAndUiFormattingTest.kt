@@ -1,13 +1,25 @@
 package com.cashflow.core.ui
 
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
 import com.cashflow.core.error.AppError
 import com.cashflow.core.ui.charts.formatShortMonthLabel
+import com.cashflow.core.ui.components.CashFlowChipLayout
 import com.cashflow.core.ui.navigation.TopLevelTab
 import com.cashflow.core.ui.state.AsyncUiState
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class ChartAndUiFormattingTest {
+
+    @Test
+    fun `shared chip layout and surface variants stay stable for Phase 1 design system`() {
+        assertThat(CashFlowChipLayout.entries.map { it.name })
+            .containsExactly("Scroll", "Flow")
+            .inOrder()
+        assertThat(CashFlowSurfaceVariant.entries.map { it.name })
+            .containsExactly("Standard", "Dense", "Borderless", "Nested")
+            .inOrder()
+    }
 
     @Test
     fun `short month label formats valid ISO months cleanly and falls back safely on malformed input`() {

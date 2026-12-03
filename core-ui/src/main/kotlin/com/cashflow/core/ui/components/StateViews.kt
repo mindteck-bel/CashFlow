@@ -69,6 +69,8 @@ fun MoneyText(
     sentiment: MoneySentiment = MoneySentiment.NEUTRAL,
     showPositiveSign: Boolean = sentiment == MoneySentiment.INCOME,
     colorOverride: Color? = null,
+    textAlign: TextAlign? = null,
+    allowEllipsis: Boolean = false,
 ) {
     val semantics = CashFlowTheme.semanticColors
     val resolvedColor = colorOverride ?: when (sentiment) {
@@ -87,11 +89,40 @@ fun MoneyText(
         text = formatted,
         style = style.withTabularNumerals(),
         color = resolvedColor,
+        textAlign = textAlign,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Visible,
+        overflow = if (allowEllipsis) TextOverflow.Ellipsis else TextOverflow.Visible,
         modifier = modifier.semantics {
             contentDescription = "$spokenPrefix$formatted"
+        },
+    )
+}
+
+/**
+ * Preformatted currency / numeric string with the same single-line + tnum policy
+ * as [MoneyText]. Use when the value is already formatted (KPI captions, legends).
+ */
+@Composable
+fun MoneyText(
+    formatted: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.titleMedium,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    textAlign: TextAlign? = TextAlign.End,
+    allowEllipsis: Boolean = true,
+    contentDescription: String? = formatted,
+) {
+    Text(
+        text = formatted,
+        style = style.withTabularNumerals(),
+        color = color,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        overflow = if (allowEllipsis) TextOverflow.Ellipsis else TextOverflow.Visible,
+        modifier = modifier.semantics {
+            this.contentDescription = contentDescription ?: formatted
         },
     )
 }
