@@ -17,6 +17,14 @@ data class CashFlowSpacing(
     val xxl: Dp = 24.dp,
     val section: Dp = 32.dp,
     val screenHorizontal: Dp = 16.dp,
+    /** Vertical padding inside dense ledger / settings rows. */
+    val listRowVertical: Dp = 10.dp,
+    /** Gap between filter chips in a scroll or flow group. */
+    val chipGap: Dp = 6.dp,
+    /** Compact card content padding (horizontal). */
+    val cardDenseHorizontal: Dp = 12.dp,
+    /** Compact card content padding (vertical). */
+    val cardDenseVertical: Dp = 10.dp,
 )
 
 @Immutable

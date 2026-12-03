@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,13 +38,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.cashflow.core.designsystem.components.CashFlowSingleLineText
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 
 /**
- * Compact exclusive choice control for small option sets (typically 2–4 items).
+ * Compact exclusive choice control for small option sets (typically 2–4 short items).
+ * Prefer [CashFlowChipGroup] with [CashFlowChipLayout.Scroll] when labels are long.
  */
 @Composable
 fun <T> CashFlowSegmentedControl(
@@ -61,14 +65,114 @@ fun <T> CashFlowSegmentedControl(
                 onClick = { onSelected(option) },
                 enabled = enabled,
                 label = {
-                    Text(
+                    CashFlowSingleLineText(
                         text = label(option),
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium,
+                        allowEllipsis = true,
                     )
                 },
             )
+        }
+    }
+}
+
+/**
+ * Single-line filter chip used by chip groups and date presets.
+ */
+@Composable
+fun CashFlowFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 40.dp),
+        label = {
+            CashFlowSingleLineText(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                allowEllipsis = true,
+            )
+        },
+        leadingIcon = if (leadingIcon != null) {
+            {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.padding(start = 2.dp),
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+enum class CashFlowChipLayout {
+    /** Single horizontal row — default for filters and long labels. */
+    Scroll,
+    /** Wrapping flow — only for tiny exclusive sets (e.g. Theme System/Light/Dark). */
+    Flow,
+}
+
+/**
+ * Shared chip group. Prefer [Scroll] so chips never force a second row of wrapping.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> CashFlowChipGroup(
+    options: List<T>,
+    selectedPredicate: (T) -> Boolean,
+    onToggle: (T) -> Unit,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    layout: CashFlowChipLayout = CashFlowChipLayout.Scroll,
+    enabled: Boolean = true,
+    leadingIcon: ((T) -> ImageVector?)? = null,
+) {
+    val gap = CashFlowTheme.spacing.chipGap
+    when (layout) {
+        CashFlowChipLayout.Scroll -> {
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                options.forEach { option ->
+                    CashFlowFilterChip(
+                        selected = selectedPredicate(option),
+                        onClick = { onToggle(option) },
+                        label = label(option),
+                        enabled = enabled,
+                        leadingIcon = leadingIcon?.invoke(option),
+                    )
+                }
+            }
+        }
+        CashFlowChipLayout.Flow -> {
+            FlowRow(
+                modifier = modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                options.forEach { option ->
+                    CashFlowFilterChip(
+                        selected = selectedPredicate(option),
+                        onClick = { onToggle(option) },
+                        label = label(option),
+                        enabled = enabled,
+                        leadingIcon = leadingIcon?.invoke(option),
+                    )
+                }
+            }
         }
     }
 }
@@ -103,20 +207,23 @@ fun <T> CashFlowCompactSelectField(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 52.dp)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                CashFlowSingleLineText(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    allowEllipsis = true,
                 )
-                Text(
+                CashFlowSingleLineText(
                     text = display,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
+                    allowEllipsis = true,
                 )
             }
             Icon(
@@ -182,10 +289,11 @@ fun <T> CashFlowSearchablePickerSheet(
                 .padding(bottom = CashFlowTheme.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
         ) {
-            Text(
+            CashFlowSingleLineText(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
+                allowEllipsis = true,
             )
             if (searchable) {
                 OutlinedTextField(
@@ -211,13 +319,15 @@ fun <T> CashFlowSearchablePickerSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .clickable { onSelected(option) }
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        CashFlowSingleLineText(
                             text = optionLabel(option),
+                            modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = if (isSelected) {
@@ -225,6 +335,7 @@ fun <T> CashFlowSearchablePickerSheet(
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
+                            allowEllipsis = true,
                         )
                         if (isSelected) {
                             Icon(
@@ -242,6 +353,7 @@ fun <T> CashFlowSearchablePickerSheet(
 
 /**
  * Single-row horizontally scrollable chip row (does not wrap like FlowRow).
+ * Delegates to [CashFlowChipGroup] so chip labels stay single-line.
  */
 @Composable
 fun <T> CashFlowHorizontalFilterRow(
@@ -252,20 +364,13 @@ fun <T> CashFlowHorizontalFilterRow(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { option ->
-            FilterChip(
-                selected = selectedPredicate(option),
-                onClick = { onToggle(option) },
-                enabled = enabled,
-                label = { Text(label(option)) },
-            )
-        }
-    }
+    CashFlowChipGroup(
+        options = options,
+        selectedPredicate = selectedPredicate,
+        onToggle = onToggle,
+        label = label,
+        modifier = modifier,
+        layout = CashFlowChipLayout.Scroll,
+        enabled = enabled,
+    )
 }

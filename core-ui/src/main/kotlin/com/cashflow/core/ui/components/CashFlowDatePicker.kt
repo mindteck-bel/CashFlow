@@ -12,10 +12,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -28,7 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.time.CashFlowDateFormatter
 import java.time.LocalDate
 
@@ -113,7 +111,7 @@ fun CashFlowDatePickerField(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
     ) {
         OutlinedTextField(
             value = displayText,
@@ -145,16 +143,16 @@ fun CashFlowDatePickerField(
         )
 
         if (showQuickPresets) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
+            Row(horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.chipGap)) {
+                CashFlowFilterChip(
                     selected = isoDate == todayIso,
                     onClick = { onIsoDateSelected(todayIso) },
-                    label = { Text("Today", style = MaterialTheme.typography.labelMedium) },
+                    label = "Today",
                 )
-                FilterChip(
+                CashFlowFilterChip(
                     selected = isoDate == yesterdayIso,
                     onClick = { onIsoDateSelected(yesterdayIso) },
-                    label = { Text("Yesterday", style = MaterialTheme.typography.labelMedium) },
+                    label = "Yesterday",
                 )
             }
         }
