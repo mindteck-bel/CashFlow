@@ -92,7 +92,7 @@ class DatabaseMigration4To5Test {
             .addMigrations(*DatabaseMigrations.ALL)
             .build()
         try {
-            assertThat(CashFlowDatabase.SCHEMA_VERSION).isEqualTo(5)
+            assertThat(CashFlowDatabase.SCHEMA_VERSION).isEqualTo(6)
             val accounts = roomDb.accountDao().getAll()
             assertThat(accounts).hasSize(1)
             assertThat(accounts.first().accountType).isEqualTo(AccountType.SAVINGS)

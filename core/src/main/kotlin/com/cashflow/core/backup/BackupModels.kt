@@ -34,7 +34,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class CashFlowBackupSnapshot(
-    val schemaVersion: Int = 5,
+    val schemaVersion: Int = 6,
     val exportedAtEpochMs: Long,
     val includesSmsHistory: Boolean = false,
     val accounts: List<Account> = emptyList(),

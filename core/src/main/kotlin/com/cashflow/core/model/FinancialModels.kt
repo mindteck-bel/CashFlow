@@ -284,6 +284,8 @@ data class FinancialTransaction(
     val description: String? = null,
     val referenceNumber: String? = null,
     val sourceSmsId: String? = null,
+    /** Canonical UPI/wallet app code (e.g. GPAY, PHONPE, PAYTM); null for pure bank SMS / manual. */
+    val sourceAppCode: String? = null,
     val sourceType: TransactionSourceType,
     val confidenceLevel: ConfidenceLevel,
     val confidenceScore: Int,

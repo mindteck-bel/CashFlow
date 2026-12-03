@@ -65,6 +65,7 @@ import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.intelligence.LearningEligibility
+import com.cashflow.core.intelligence.UpiAppAttribution
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.MerchantRuleMatchField
@@ -529,10 +530,11 @@ private fun TransactionRowCard(
         else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
     val hasAnyBadge = cardBadge != null || isPossibleDuplicate || txn.isExcludedFromTotals
+    val accountLabel = UpiAppAttribution.formatAccountWithApp(accountName, txn.sourceAppCode)
     val subtitle = buildString {
         append(categoryName)
         append(" • ")
-        append(accountName)
+        append(accountLabel)
         notePreview?.let {
             append(" • ")
             append(it)
@@ -704,7 +706,13 @@ fun TransactionDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DetailLine("Date", CashFlowDateFormatter.formatDisplay(txn.localDate))
-                        DetailLine("Account", state.account?.name ?: txn.accountId)
+                        DetailLine(
+                            "Account",
+                            UpiAppAttribution.formatAccountWithApp(
+                                state.account?.name ?: txn.accountId,
+                                txn.sourceAppCode,
+                            ),
+                        )
                         DetailLine("Category", state.category?.name ?: "Uncategorized")
                         DetailLine(
                             if (txn.direction == TransactionDirection.CREDIT) "From" else "Paid to",

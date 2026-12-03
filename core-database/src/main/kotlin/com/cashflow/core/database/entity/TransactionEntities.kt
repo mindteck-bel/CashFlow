@@ -129,6 +129,8 @@ data class TransactionEntity(
     val referenceNumber: String? = null,
     @ColumnInfo(name = "source_sms_id")
     val sourceSmsId: String? = null,
+    @ColumnInfo(name = "source_app_code")
+    val sourceAppCode: String? = null,
     @ColumnInfo(name = "source_type")
     val sourceType: TransactionSourceType,
     @ColumnInfo(name = "confidence_level")
