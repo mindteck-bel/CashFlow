@@ -29,6 +29,11 @@ import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSectionHeader
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
+import com.cashflow.core.ui.components.CashFlowSettingsSwitchRow
+import com.cashflow.core.ui.components.CashFlowSettingsRow
+import com.cashflow.core.ui.components.CashFlowChipLayout
+import com.cashflow.core.ui.components.CashFlowChipGroup
 import com.cashflow.core.security.VaultSessionManager
 import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.finance.FinancialPeriodResolver
@@ -169,53 +174,31 @@ fun SettingsHomeScreen(
         }
 
         item(key = "appearance_card") {
-            CashFlowCard {
+            CashFlowCard(variant = CashFlowSurfaceVariant.Borderless) {
                 Column(verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm)) {
                     Text(
                         text = "Appearance",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xs),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            val label = when (mode) {
+                    CashFlowChipGroup(
+                        options = ThemeMode.entries,
+                        selectedPredicate = { appearance.themeMode == it },
+                        onToggle = { viewModel.setThemeMode(it) },
+                        label = {
+                            when (it) {
                                 ThemeMode.SYSTEM -> "System"
                                 ThemeMode.LIGHT -> "Light"
                                 ThemeMode.DARK -> "Dark"
                             }
-                            FilterChip(
-                                selected = appearance.themeMode == mode,
-                                onClick = { viewModel.setThemeMode(mode) },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xxs),
-                        ) {
-                            Text(
-                                text = "Dynamic color",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                text = "Use wallpaper colors on Android 12+.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = appearance.dynamicColorEnabled,
-                            onCheckedChange = viewModel::setDynamicColorEnabled,
-                        )
-                    }
+                        },
+                        layout = CashFlowChipLayout.Flow,
+                    )
+                    CashFlowSettingsSwitchRow(
+                        title = "Dynamic color",
+                        description = "Use wallpaper colors on Android 12+.",
+                        checked = appearance.dynamicColorEnabled,
+                        onCheckedChange = viewModel::setDynamicColorEnabled,
+                    )
                 }
             }
         }
@@ -258,7 +241,7 @@ fun SettingsHomeScreen(
         }
 
         item(key = "about_version_card") {
-            CashFlowCard {
+            CashFlowCard(variant = CashFlowSurfaceVariant.Borderless) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -294,28 +277,10 @@ private fun SettingsRowCard(
     item: SettingsLink,
     onClick: () -> Unit,
 ) {
-    CashFlowCard(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.xxs),
-            ) {
-                Text(text = item.title, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = item.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    CashFlowSettingsRow(
+        title = item.title,
+        description = item.description,
+        onClick = onClick,
+        variant = CashFlowSurfaceVariant.Borderless,
+    )
 }

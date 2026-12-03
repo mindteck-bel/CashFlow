@@ -60,6 +60,15 @@ import com.cashflow.core.finance.BudgetProgressSnapshot
 import com.cashflow.core.finance.BudgetsAndGoalsSummary
 import com.cashflow.core.finance.CategorySpendBreakdown
 import com.cashflow.core.finance.FinancialInsightsEngine
+import com.cashflow.core.ui.components.MoneyText
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
+import com.cashflow.core.designsystem.components.CashFlowSingleLineText
+import com.cashflow.core.ui.components.CashFlowPeriodSelector
+import com.cashflow.core.settings.AppPreferencesStore
+import com.cashflow.core.finance.ResolvedFinancialPeriod
+import com.cashflow.core.finance.FinancialPeriodResolver
+import com.cashflow.core.finance.FinancialPeriodPreferences
+import com.cashflow.core.finance.FinancialPeriodKind
 import com.cashflow.core.finance.FinancialInsightsSnapshot
 import com.cashflow.core.finance.InsightSeverity
 import com.cashflow.core.finance.InsightsPeriod
@@ -125,7 +134,8 @@ enum class InsightsFocusSection(val label: String) {
 
 data class InsightsUiState(
     val isLoading: Boolean = true,
-    val selectedPeriod: InsightsPeriod = InsightsPeriod.MONTHLY,
+    val periodPreferences: FinancialPeriodPreferences = FinancialPeriodPreferences(),
+    val resolvedPeriod: ResolvedFinancialPeriod = FinancialPeriodResolver.resolve(FinancialPeriodPreferences()),
     val periodOffset: Int = 0,
     val periodLabel: String = "",
     val canStepForward: Boolean = false,
@@ -169,9 +179,10 @@ class InsightsViewModel @Inject constructor(
     clarificationRepository: ClarificationRepository,
     budgetGoalRepository: BudgetGoalRepository,
     financialObligationRepository: FinancialObligationRepository,
+    private val appPreferencesStore: AppPreferencesStore,
 ) : ViewModel() {
 
-    private val periodStateFlow = MutableStateFlow(InsightsPeriod.MONTHLY to 0)
+    private val periodOffsetFlow = MutableStateFlow(0)
 
     private val coreInputsFlow = combine(
         transactionRepository.observeTransactions(TransactionQueryFilter()),
@@ -192,20 +203,26 @@ class InsightsViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<InsightsUiState> = combine(
-        periodStateFlow,
+        appPreferencesStore.financialPeriod,
+        periodOffsetFlow,
         coreInputsFlow,
         planningInputsFlow,
-    ) { (period, offset), core, planning ->
+    ) { periodPrefs, offset, core, planning ->
         val today = LocalDate.now()
-        val anchorDate = resolveAnchorDate(period = period, offset = offset, today = today)
+        val resolved = FinancialPeriodResolver.resolve(
+            preferences = periodPrefs,
+            anchorDate = today,
+            offset = offset,
+        )
         val snapshot = FinancialInsightsEngine.compute(
             transactions = core.transactions,
             accounts = core.accounts,
             categories = core.categories,
             subscriptions = core.subscriptions,
             pendingClarificationsCount = core.pendingClarificationsCount,
-            period = period,
-            anchorDate = anchorDate,
+            period = InsightsPeriod.MONTHLY,
+            anchorDate = today,
+            resolvedPeriod = resolved,
         )
         val budgetsAndGoals = BudgetAndGoalCalculator.evaluate(
             budgets = planning.budgets,
@@ -213,7 +230,7 @@ class InsightsViewModel @Inject constructor(
             transactions = core.transactions,
             accounts = core.accounts,
             categories = core.categories,
-            anchorDate = anchorDate,
+            anchorDate = today,
         )
         val openObligations = planning.obligations.filter {
             it.status == FinancialObligationStatus.UPCOMING || it.status == FinancialObligationStatus.OVERDUE
@@ -224,9 +241,10 @@ class InsightsViewModel @Inject constructor(
 
         InsightsUiState(
             isLoading = false,
-            selectedPeriod = period,
+            periodPreferences = periodPrefs,
+            resolvedPeriod = resolved,
             periodOffset = offset,
-            periodLabel = formatPeriodLabel(period, anchorDate),
+            periodLabel = resolved.compactRangeLabel,
             canStepForward = offset < 0,
             snapshot = snapshot,
             budgetsAndGoals = budgetsAndGoals,
@@ -237,30 +255,28 @@ class InsightsViewModel @Inject constructor(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = InsightsUiState(
-            periodLabel = formatPeriodLabel(InsightsPeriod.MONTHLY, LocalDate.now()),
+            periodLabel = FinancialPeriodResolver.resolve(FinancialPeriodPreferences()).compactRangeLabel,
         ),
     )
 
-    fun selectPeriod(period: InsightsPeriod) {
-        periodStateFlow.value = period to 0
+    fun stepPeriod(delta: Int) {
+        periodOffsetFlow.value = (periodOffsetFlow.value + delta).coerceAtMost(0)
     }
 
-    fun stepPeriod(delta: Int) {
-        periodStateFlow.update { (period, offset) ->
-            val next = (offset + delta).coerceAtMost(0)
-            period to next
-        }
+    fun setPeriodKind(kind: FinancialPeriodKind) {
+        appPreferencesStore.updateFinancialPeriod { it.copy(kind = kind) }
+        periodOffsetFlow.value = 0
     }
 
     fun jumpToMonth(targetMonth: YearMonth) {
         val currentMonth = YearMonth.now()
         val monthDiff = ((targetMonth.year - currentMonth.year) * 12) +
             (targetMonth.monthValue - currentMonth.monthValue)
-        periodStateFlow.value = InsightsPeriod.MONTHLY to monthDiff.coerceAtMost(0)
+        periodOffsetFlow.value = monthDiff.coerceAtMost(0)
     }
 
     fun resetToCurrentPeriod() {
-        periodStateFlow.update { (period, _) -> period to 0 }
+        periodOffsetFlow.value = 0
     }
 
     private data class CoreInsightsInputs(
@@ -276,30 +292,6 @@ class InsightsViewModel @Inject constructor(
         val goals: List<FinancialGoal>,
         val obligations: List<FinancialObligation>,
     )
-
-    private companion object {
-        fun resolveAnchorDate(period: InsightsPeriod, offset: Int, today: LocalDate): LocalDate {
-            if (offset >= 0) return today
-            return when (period) {
-                InsightsPeriod.MONTHLY -> YearMonth.from(today).plusMonths(offset.toLong()).atEndOfMonth()
-                InsightsPeriod.QUARTERLY -> {
-                    val currentQuarterStartMonth = ((today.monthValue - 1) / 3) * 3 + 1
-                    val currentQuarterStart = LocalDate.of(today.year, currentQuarterStartMonth, 1)
-                    currentQuarterStart.plusMonths(offset.toLong() * 3L).plusMonths(3).minusDays(1)
-                }
-                InsightsPeriod.YEARLY -> LocalDate.of(today.year + offset, 12, 31)
-            }
-        }
-
-        fun formatPeriodLabel(period: InsightsPeriod, anchor: LocalDate): String = when (period) {
-            InsightsPeriod.MONTHLY -> YearMonth.from(anchor).format(MONTH_YEAR_FMT)
-            InsightsPeriod.QUARTERLY -> {
-                val quarter = ((anchor.monthValue - 1) / 3) + 1
-                "Q$quarter ${anchor.year}"
-            }
-            InsightsPeriod.YEARLY -> anchor.year.toString()
-        }
-    }
 }
 
 fun NavGraphBuilder.insightsNavGraph(
@@ -328,14 +320,14 @@ fun FinancialInsightsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snap = state.snapshot
     var focusSection by remember { mutableStateOf(InsightsFocusSection.ALL) }
-    var activeDrillDown by remember(state.selectedPeriod, state.periodOffset) {
+    var activeDrillDown by remember(state.resolvedPeriod, state.periodOffset) {
         mutableStateOf<InsightsDrillDown?>(null)
     }
-    var showAllCategories by remember(state.selectedPeriod, state.periodOffset) {
+    var showAllCategories by remember(state.resolvedPeriod, state.periodOffset) {
         mutableStateOf(false)
     }
 
-    val chartMonthLimit = if (state.selectedPeriod == InsightsPeriod.YEARLY) 12 else 6
+    val chartMonthLimit = if (state.resolvedPeriod.dayCount >= 300) 12 else 6
 
     activeDrillDown?.let { selection ->
         InsightsDrillDownSheet(
@@ -361,23 +353,29 @@ fun FinancialInsightsScreen(
     ) {
         item(key = "period_selector") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CashFlowSegmentedControl(
-                    options = InsightsPeriod.entries,
-                    selected = state.selectedPeriod,
-                    onSelected = {
+                CashFlowPeriodSelector(
+                    kind = state.periodPreferences.kind,
+                    rangeLabel = state.periodLabel,
+                    canGoForward = state.canStepForward,
+                    onPrevious = {
                         activeDrillDown = null
-                        viewModel.selectPeriod(it)
+                        viewModel.stepPeriod(-1)
                     },
-                    label = { period ->
-                        period.name.lowercase().replaceFirstChar { it.uppercaseChar() }
+                    onNext = {
+                        activeDrillDown = null
+                        viewModel.stepPeriod(1)
                     },
-                )
-                PeriodStepperBar(
-                    periodLabel = state.periodLabel,
-                    canStepForward = state.canStepForward,
-                    onPrevious = { viewModel.stepPeriod(-1) },
-                    onNext = { viewModel.stepPeriod(1) },
-                    onResetCurrent = { viewModel.resetToCurrentPeriod() },
+                    onKindSelected = { kind ->
+                        activeDrillDown = null
+                        if (kind == FinancialPeriodKind.CUSTOM_RANGE &&
+                            (state.periodPreferences.customStartIso.isNullOrBlank() ||
+                                state.periodPreferences.customEndIso.isNullOrBlank())
+                        ) {
+                            onNavigate(CashFlowRoute.FinancialPeriodSettings)
+                        }
+                        viewModel.setPeriodKind(kind)
+                    },
+                    onOpenSettings = { onNavigate(CashFlowRoute.FinancialPeriodSettings) },
                 )
                 CashFlowHorizontalFilterRow(
                     options = InsightsFocusSection.entries,
@@ -975,16 +973,19 @@ private fun InsightCalloutCard(
             modifier = Modifier.padding(CashFlowTheme.spacing.md),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
+            CashFlowSingleLineText(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = contentColor,
+                allowEllipsis = true,
             )
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = contentColor,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

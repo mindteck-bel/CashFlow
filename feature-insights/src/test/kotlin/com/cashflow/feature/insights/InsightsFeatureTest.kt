@@ -28,6 +28,9 @@ import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.time.WallClock
+import com.cashflow.core.security.preferences.SharedPrefsAppPreferencesStore
+import com.cashflow.core.finance.FinancialPeriodKind
+import com.cashflow.core.finance.FinancialPeriodPreferences
 import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ import java.time.ZoneOffset
 class InsightsFeatureTest {
 
     private lateinit var db: CashFlowDatabase
+    private lateinit var prefsStore: SharedPrefsAppPreferencesStore
     private val clock = object : WallClock {
         override fun nowEpochMs(): Long = 1_764_500_000_000L
     }
@@ -59,6 +63,8 @@ class InsightsFeatureTest {
     fun setup() = runBlocking {
         Dispatchers.setMain(Dispatchers.Default)
         val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("cashflow_app_preferences", Context.MODE_PRIVATE).edit().clear().commit()
+        prefsStore = SharedPrefsAppPreferencesStore(context)
         db = Room.inMemoryDatabaseBuilder(context, CashFlowDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -129,26 +135,24 @@ class InsightsFeatureTest {
             ),
         )
 
-        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo)
+        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo, prefsStore)
         try {
             val monthly = withTimeout(5_000) {
                 vm.uiState.first { it.snapshot.summary.netExpenses.amountMinor == 300_000L }
             }
-            assertThat(monthly.selectedPeriod).isEqualTo(InsightsPeriod.MONTHLY)
+            assertThat(monthly.periodPreferences.kind).isEqualTo(FinancialPeriodKind.SALARY_CYCLE)
             assertThat(monthly.snapshot.summary.excludedTransferVolume.amountMinor).isEqualTo(900_000L)
 
-            vm.selectPeriod(InsightsPeriod.YEARLY)
-            val yearly = withTimeout(5_000) {
-                vm.uiState.first { it.selectedPeriod == InsightsPeriod.YEARLY }
+            prefsStore.setFinancialPeriod(FinancialPeriodPreferences(kind = FinancialPeriodKind.CALENDAR_MONTH))
+            val calendar = withTimeout(5_000) {
+                vm.uiState.first { it.periodPreferences.kind == FinancialPeriodKind.CALENDAR_MONTH }
             }
-            assertThat(yearly.snapshot.monthlyTrends).hasSize(12)
-            assertThat(yearly.snapshot.summary.netExpenses.amountMinor).isEqualTo(300_000L)
+            assertThat(calendar.resolvedPeriod.start.dayOfMonth).isEqualTo(1)
+            assertThat(calendar.snapshot.summary.netExpenses.amountMinor).isEqualTo(300_000L)
 
-            // Stepping backward shifts the period offset and disables future step above 0
-            vm.selectPeriod(InsightsPeriod.MONTHLY)
             vm.stepPeriod(-1)
             val prevMonth = withTimeout(5_000) {
-                vm.uiState.first { it.selectedPeriod == InsightsPeriod.MONTHLY && it.periodOffset == -1 }
+                vm.uiState.first { it.periodOffset == -1 }
             }
             assertThat(prevMonth.canStepForward).isTrue()
             vm.stepPeriod(2)
@@ -293,7 +297,7 @@ class InsightsFeatureTest {
             ),
         )
 
-        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo)
+        val vm = InsightsViewModel(txnRepo, accountRepo, categoryRepo, subRepo, clarRepo, budgetGoalRepo, obligationRepo, prefsStore)
         try {
             val state = withTimeout(5_000) {
                 vm.uiState.first {

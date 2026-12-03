@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowSingleLineText
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import com.cashflow.core.ui.components.CashFlowChipLayout
+import com.cashflow.core.ui.components.CashFlowChipGroup
 import com.cashflow.core.finance.FinancialPeriodKind
 import com.cashflow.core.finance.FinancialPeriodPreferences
 import com.cashflow.core.finance.FinancialPeriodResolver
@@ -132,7 +134,7 @@ fun FinancialPeriodSettingsScreen(
                         allowEllipsis = false,
                     )
                     Text(
-                        text = "Used by Home. Insights keeps its own Monthly / Quarterly / Yearly filters.",
+                        text = "Used by Home. Home and Insights share this period. Detailed charts still use the selected window.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
