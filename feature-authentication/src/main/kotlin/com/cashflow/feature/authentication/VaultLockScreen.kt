@@ -18,8 +18,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,24 @@ fun VaultLockScreen(
     var recoveryInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
+
+    val lockActivity = activity
+    val canOfferBiometric = state.biometricEnabled &&
+        state.biometricAvailable &&
+        lockActivity != null &&
+        !state.showRecoveryReset &&
+        state.lockoutRemainingSeconds == 0L &&
+        !state.isBusy
+
+    // Auto-offer biometric once per lock-screen appearance. Cancel keeps mPIN; do not re-open.
+    LaunchedEffect(
+        canOfferBiometric,
+        state.biometricAutoOfferConsumed,
+    ) {
+        if (canOfferBiometric && !state.biometricAutoOfferConsumed && lockActivity != null) {
+            viewModel.launchStrongBiometricUnlock(lockActivity, fromAutoOffer = true)
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -162,21 +181,31 @@ fun VaultLockScreen(
 
             if (!state.showRecoveryReset) {
                 item {
-                    CashFlowOtpPinField(
-                        value = pinInput,
-                        onValueChange = { pinInput = it },
-                        length = PinPolicy.MPIN_LENGTH,
-                        label = "Enter 6-digit mPIN",
-                        errorMessage = state.errorMessage,
-                        enabled = !state.isBusy && state.lockoutRemainingSeconds == 0L,
-                        onDone = {
-                            if (pinInput.length == PinPolicy.MPIN_LENGTH && !state.isBusy && state.lockoutRemainingSeconds == 0L) {
-                                val chars = pinInput.toCharArray()
-                                pinInput = ""
-                                viewModel.unlockWithPin(chars)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        CashFlowOtpPinField(
+                            value = pinInput,
+                            onValueChange = { pinInput = it },
+                            length = PinPolicy.MPIN_LENGTH,
+                            label = "Enter 6-digit mPIN",
+                            errorMessage = state.errorMessage,
+                            enabled = !state.isBusy && state.lockoutRemainingSeconds == 0L,
+                            onDone = {
+                                if (pinInput.length == PinPolicy.MPIN_LENGTH && !state.isBusy && state.lockoutRemainingSeconds == 0L) {
+                                    val chars = pinInput.toCharArray()
+                                    pinInput = ""
+                                    viewModel.unlockWithPin(chars)
+                                }
+                            },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = { viewModel.toggleRecoveryReset(true) }) {
+                                Text("Forgot mPIN?")
                             }
-                        },
-                    )
+                        }
+                    }
                 }
                 item {
                     if (state.isBusy) {
@@ -204,33 +233,30 @@ fun VaultLockScreen(
 
                 if (state.biometricEnabled && state.biometricAvailable && activity != null) {
                     item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.sm),
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "OR",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            HorizontalDivider(modifier = Modifier.weight(1f))
+                        }
+                    }
+                    item {
                         CashFlowTonalButton(
                             text = "Unlock with Fingerprint / Face",
                             icon = Icons.Rounded.Fingerprint,
-                            enabled = !state.isBusy,
-                            onClick = { viewModel.launchStrongBiometricUnlock(activity) },
-                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.isBusy && state.lockoutRemainingSeconds == 0L,
+                            onClick = { viewModel.launchStrongBiometricUnlock(activity, fromAutoOffer = false) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
                         )
-                    }
-                }
-
-                if (state.deviceCredentialEnabled && activity != null) {
-                    item {
-                        CashFlowTonalButton(
-                            text = "Unlock with Phone Screen Lock",
-                            icon = Icons.Rounded.PhonelinkLock,
-                            enabled = !state.isBusy,
-                            onClick = { viewModel.launchDeviceCredentialUnlock(activity) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-
-                item {
-                    TextButton(onClick = { viewModel.toggleRecoveryReset(true) }) {
-                        Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(CashFlowTheme.spacing.xs))
-                        Text("Forgot mPIN? Reset with Recovery Key")
                     }
                 }
             } else {
@@ -286,6 +312,8 @@ fun VaultLockScreen(
                                 onClick = { viewModel.toggleRecoveryReset(false) },
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(CashFlowTheme.spacing.xs))
                                 Text("Back to mPIN Unlock")
                             }
                         }

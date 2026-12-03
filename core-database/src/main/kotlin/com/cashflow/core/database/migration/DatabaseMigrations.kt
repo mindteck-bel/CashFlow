@@ -916,11 +916,25 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * Schema v6 -> v7:
+     * Adds explicit payment-source eligibility on custom account types.
+     * Existing rows default to ineligible (0) — never inferred from name.
+     */
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `custom_account_types` ADD COLUMN `is_payment_source_eligible` INTEGER NOT NULL DEFAULT 0",
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
         MIGRATION_3_4,
         MIGRATION_4_5,
         MIGRATION_5_6,
+        MIGRATION_6_7,
     )
 }

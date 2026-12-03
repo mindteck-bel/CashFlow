@@ -132,6 +132,6 @@ abstract class CashFlowDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "cashflow_vault.db"
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
     }
 }

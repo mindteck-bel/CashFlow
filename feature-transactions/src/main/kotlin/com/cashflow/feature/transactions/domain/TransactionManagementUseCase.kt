@@ -7,9 +7,11 @@ import com.cashflow.core.intelligence.DeduplicationEngine
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountPaymentCapability
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionSourceType
@@ -18,6 +20,7 @@ import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.CustomAccountTypeRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.core.sms.SmsAmountAndDateExtractor
@@ -60,6 +63,7 @@ data class DateGroupedTransactions(
 class TransactionManagementUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
+    private val customAccountTypeRepository: CustomAccountTypeRepository,
     private val merchantRepository: MerchantRepository,
     private val clarificationRepository: ClarificationRepository,
     private val merchantLearningEngine: MerchantLearningEngine,
@@ -68,6 +72,7 @@ class TransactionManagementUseCase @Inject constructor(
     suspend fun createManualTransaction(input: ManualTransactionInput): AppResult<FinancialTransaction> {
         val account = accountRepository.getById(input.accountId)
             ?: return AppResult.Failure(AppError.NotFound("Selected account does not exist"))
+        validateExpensePaymentSource(account, input.transactionType)?.let { return it }
 
         val parsedMoney = when (val res = Money.parse(input.amountInput, account.currency)) {
             is AppResult.Failure -> return res
@@ -190,6 +195,7 @@ class TransactionManagementUseCase @Inject constructor(
             ?: return AppResult.Failure(AppError.NotFound("Transaction not found"))
         val newAccount = accountRepository.getById(input.accountId)
             ?: return AppResult.Failure(AppError.NotFound("Selected account does not exist"))
+        validateExpensePaymentSource(newAccount, input.transactionType)?.let { return it }
 
         val parsedMoney = when (val res = Money.parse(input.amountInput, newAccount.currency)) {
             is AppResult.Failure -> return res
@@ -436,6 +442,24 @@ class TransactionManagementUseCase @Inject constructor(
             )
         }
         return AppResult.Success(principalMinor to interestMinor)
+    }
+
+    private suspend fun validateExpensePaymentSource(
+        account: Account,
+        transactionType: TransactionType,
+    ): AppResult.Failure? {
+        if (transactionType != TransactionType.EXPENSE) return null
+        val customTypes = customAccountTypeRepository.getAll().associateBy(CustomAccountType::id)
+        return if (AccountPaymentCapability.isExpensePaymentSource(account, customTypes)) {
+            null
+        } else {
+            AppResult.Failure(
+                AppError.ValidationError(
+                    "INVALID_EXPENSE_SOURCE",
+                    "Pick a payment account (bank, cash, card, meal card, or eligible wallet). Loans and investments are not expense sources.",
+                ),
+            )
+        }
     }
 
     private fun shouldCreatePairedLeg(

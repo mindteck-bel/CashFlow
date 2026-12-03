@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.repository.RoomAccountMaintenanceStore
 import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomCustomAccountTypeRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
 import com.cashflow.core.database.repository.RoomIgnoredAccountReferenceRepository
@@ -43,6 +44,7 @@ class Phase3LedgerIntegrationTest {
 
     private lateinit var db: CashFlowDatabase
     private lateinit var accountRepo: RoomAccountRepository
+    private lateinit var customTypeRepo: RoomCustomAccountTypeRepository
     private lateinit var merchantRepo: RoomMerchantRepository
     private lateinit var txnRepo: RoomTransactionRepository
     private lateinit var clarificationRepo: RoomClarificationRepository
@@ -64,6 +66,7 @@ class Phase3LedgerIntegrationTest {
         DatabaseSeeder(clock).seedIfNeeded(db, now)
 
         accountRepo = RoomAccountRepository { db }
+        customTypeRepo = RoomCustomAccountTypeRepository { db }
         merchantRepo = RoomMerchantRepository { db }
         txnRepo = RoomTransactionRepository { db }
         clarificationRepo = RoomClarificationRepository { db }
@@ -80,6 +83,7 @@ class Phase3LedgerIntegrationTest {
         txnUseCase = TransactionManagementUseCase(
             transactionRepository = txnRepo,
             accountRepository = accountRepo,
+            customAccountTypeRepository = customTypeRepo,
             merchantRepository = merchantRepo,
             clarificationRepository = clarificationRepo,
             merchantLearningEngine = MerchantLearningEngine(merchantRepo, clock),

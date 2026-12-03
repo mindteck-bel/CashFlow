@@ -15,6 +15,7 @@ data class CustomAccountTypeInput(
     val name: String,
     val accountGroup: AccountGroup = AccountGroup.CUSTOM,
     val assetLiabilityKind: AssetLiabilityKind = AssetLiabilityKind.ASSET,
+    val isPaymentSourceEligible: Boolean = false,
     val iconKey: String = "custom",
     val colorToken: String = "teal",
     val parentTypeId: String? = null,
@@ -48,6 +49,7 @@ class CustomAccountTypeManagementUseCase @Inject constructor(
                 name = cleanName,
                 accountGroup = input.accountGroup,
                 assetLiabilityKind = input.assetLiabilityKind,
+                isPaymentSourceEligible = input.isPaymentSourceEligible,
                 iconKey = input.iconKey.trim().ifBlank { "custom" },
                 colorToken = input.colorToken.trim().ifBlank { "teal" },
                 parentTypeId = input.parentTypeId,
@@ -60,6 +62,7 @@ class CustomAccountTypeManagementUseCase @Inject constructor(
                 name = cleanName,
                 accountGroup = input.accountGroup,
                 assetLiabilityKind = input.assetLiabilityKind,
+                isPaymentSourceEligible = input.isPaymentSourceEligible,
                 iconKey = input.iconKey.trim().ifBlank { "custom" },
                 colorToken = input.colorToken.trim().ifBlank { "teal" },
                 parentTypeId = input.parentTypeId,
@@ -125,5 +128,16 @@ class CustomAccountTypeManagementUseCase @Inject constructor(
         }
         repository.setArchived(id, archived = false, updatedAtEpochMs = wallClock.nowEpochMs())
         return AppResult.Success(Unit)
+    }
+
+    suspend fun setPaymentSourceEligible(id: String, eligible: Boolean): AppResult<CustomAccountType> {
+        val existing = repository.getById(id)
+            ?: return AppResult.Failure(AppError.NotFound("Custom account type not found"))
+        val updated = existing.copy(
+            isPaymentSourceEligible = eligible,
+            updatedAtEpochMs = wallClock.nowEpochMs(),
+        )
+        repository.upsert(updated)
+        return AppResult.Success(updated)
     }
 }

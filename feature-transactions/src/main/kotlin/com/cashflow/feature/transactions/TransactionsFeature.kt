@@ -1060,8 +1060,16 @@ fun AddEditTransactionScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Account", style = MaterialTheme.typography.labelLarge)
-                if (state.accounts.isEmpty()) {
+                Text(
+                    text = if (state.transactionType == TransactionType.EXPENSE) {
+                        "Paid from"
+                    } else {
+                        "Account"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                val primaryAccounts = state.selectablePrimaryAccounts
+                if (primaryAccounts.isEmpty()) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
@@ -1075,18 +1083,24 @@ fun AddEditTransactionScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "No account added yet",
+                                text = if (state.transactionType == TransactionType.EXPENSE && state.accounts.isNotEmpty()) {
+                                    "No payment account yet. Add a bank, cash, card, or meal card."
+                                } else {
+                                    "No account added yet"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = viewModel::createQuickCashAccount) {
-                                Text("Use Cash")
+                            if (state.accounts.isEmpty()) {
+                                TextButton(onClick = viewModel::createQuickCashAccount) {
+                                    Text("Use Cash")
+                                }
                             }
                         }
                     }
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        state.accounts.forEach { acc ->
+                        primaryAccounts.forEach { acc ->
                             FilterChip(
                                 selected = state.selectedAccountId == acc.id,
                                 onClick = { viewModel.selectAccount(acc.id) },

@@ -38,6 +38,8 @@ data class ConsolidatedPortfolioOverview(
     val investmentValue: PortfolioBucket = PortfolioBucket(Money.zero(currency), ValueProvenance.NONE),
     val retirementSavings: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     val bankAndCashBalances: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
+    /** Meal/benefit prepaid balances — assets, but never mixed into bank & cash. */
+    val mealBenefitBalances: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     val creditCardAndLoanOutstanding: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     val netWorth: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     val totalAvailableCreditLimit: Money = Money.zero(currency),
@@ -63,6 +65,7 @@ object PortfolioOverviewCalculator {
 
         var bankCashMinor = 0L
         var depositMinor = 0L
+        var mealBenefitMinor = 0L
         var retirementMinor = 0L
         var investmentAccountLedgerMinor = 0L
         var liabilityMinor = 0L
@@ -89,6 +92,10 @@ object PortfolioOverviewCalculator {
                             availableCreditMinor = Math.addExact(availableCreditMinor, avail)
                         }
                     }
+                }
+                account.accountType.isMealBenefit -> {
+                    val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
+                    mealBenefitMinor = Math.addExact(mealBenefitMinor, bal)
                 }
                 account.accountType.isBankOrCashBalance -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
@@ -134,8 +141,12 @@ object PortfolioOverviewCalculator {
             ValueProvenance.NONE
         }
 
+        val bankCashWithDeposits = Math.addExact(bankCashMinor, depositMinor)
         val totalAssetsMinor = Math.addExact(
-            Math.addExact(Math.addExact(bankCashMinor, depositMinor), retirementMinor),
+            Math.addExact(
+                Math.addExact(bankCashWithDeposits, mealBenefitMinor),
+                retirementMinor,
+            ),
             investmentMinor,
         )
         val netWorthMinor = Math.subtractExact(totalAssetsMinor, liabilityMinor)
@@ -153,7 +164,11 @@ object PortfolioOverviewCalculator {
                 ValueProvenance.LEDGER_CALCULATED,
             ),
             bankAndCashBalances = PortfolioBucket(
-                Money(Math.addExact(bankCashMinor, depositMinor), currency),
+                Money(bankCashWithDeposits, currency),
+                ValueProvenance.LEDGER_CALCULATED,
+            ),
+            mealBenefitBalances = PortfolioBucket(
+                Money(mealBenefitMinor, currency),
                 ValueProvenance.LEDGER_CALCULATED,
             ),
             creditCardAndLoanOutstanding = PortfolioBucket(

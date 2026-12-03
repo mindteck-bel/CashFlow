@@ -91,6 +91,7 @@ data class AccountPortfolioSummary(
     val investmentValue: Money = Money.zero(currency),
     val retirementSavings: Money = Money.zero(currency),
     val bankAndCashBalances: Money = Money.zero(currency),
+    val mealBenefitBalances: Money = Money.zero(currency),
     val investmentProvenance: ValueProvenance = ValueProvenance.NONE,
 )
 
@@ -777,6 +778,7 @@ class AccountManagementUseCase @Inject constructor(
                 investmentValue = overview.investmentValue.amount,
                 retirementSavings = overview.retirementSavings.amount,
                 bankAndCashBalances = overview.bankAndCashBalances.amount,
+                mealBenefitBalances = overview.mealBenefitBalances.amount,
                 investmentProvenance = overview.investmentValue.provenance,
             )
         }

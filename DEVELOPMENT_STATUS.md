@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-03 (Complete UI/UX Phases 1–7 → `v1.0.0-rc13`)  
+**Last Updated:** 2026-12-03 (Accounts / Login / Expense UX → `v1.0.0-rc15`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -87,6 +87,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Home/UI Polish rc12** | Period config moved to Settings; dashboard display-only; single-line amount/chip/date fixes; working-day/holiday rules; category legend readability | Completed & Tested | `naveen/dashboard-ui-polish-e03e` | Period + dashboard tests + `assembleDebug` green → `v1.0.0-rc12` |
 | **Complete UI/UX Phase 1** | Shared design-system / core-ui primitives: card variants, list/settings rows, single-line chips, tnum on title/label amount paths, denser spacing tokens | Completed & Merged | `naveen/ui-ux-phase1-design-system-b4ad` → `dev` (#5) | 242/242 tests across 61 suites |
 | **Complete UI/UX Phases 2–7** | Home period selector + Net Savings; Transactions filter sheet; Insights shared period engine; Subscriptions/Settings polish; cross-screen consistency | Completed & Tested | `naveen/ui-ux-phases-2-7-b4ad` | 243/243 tests across 61 suites; 0 failures → `v1.0.0-rc13` |
+| **Accounts / Login / Expense UX** | Four expandable Accounts groups; login biometric-first (no phone screen lock / no mPIN eye); Expense payment-source filtering + custom-type eligibility (schema v7) | Completed & Tested | `naveen/accounts-login-expense-ux-6bfc` → `dev` | 256/256 tests across 66 suites; 0 failures → `v1.0.0-rc15` |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -97,6 +98,15 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
 
 ---
+
+## Accounts / Login / Expense UX (`v1.0.0-rc15`)
+
+**Status:** Completed & Tested on `naveen/accounts-login-expense-ux-6bfc` → `dev`
+
+- **Accounts:** Exactly four expandable groups (Bank & Cash, Meal & Benefit, Credit Cards & Loans, Retirement & Investments). Net worth overview + separate available credit card. Meal balances stay out of Bank & cash aggregates.
+- **Login:** Removed phone screen-lock unlock and mPIN visibility toggle. Forgot mPIN? under PIN boxes; OR divider + prominent biometric; auto-offer once without reopening after cancel.
+- **Expense selection:** Payment-capable sources only (type/capability metadata). Custom types need explicit `isPaymentSourceEligible` (Room schema v7 / backup support through v7).
+- **Verification:** `assembleDebug testDebugUnitTest :core:test` — 256/256 across 66 suites.
 
 ## Complete UI/UX Phases 2–7 (`v1.0.0-rc13`)
 
