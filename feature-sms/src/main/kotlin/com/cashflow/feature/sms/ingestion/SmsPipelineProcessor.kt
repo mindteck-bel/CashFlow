@@ -13,6 +13,7 @@ import com.cashflow.core.intelligence.MerchantLearningEngine
 import com.cashflow.core.intelligence.TransactionClassificationEngine
 import com.cashflow.core.intelligence.TransferAndSettlementMatcher
 import com.cashflow.core.intelligence.TransferSettlementMatch
+import com.cashflow.core.intelligence.UpiAppAttribution
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
@@ -360,21 +361,29 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         toEpochMs = candidate.occurredAtEpochMs + DeduplicationEngine.CROSS_CHANNEL_WINDOW_MS,
                     )
 
+                    val candidateSourceAppCode = UpiAppAttribution.resolveSourceAppCode(
+                        senderCategory = outcome.senderInfo.category,
+                        normalizedSenderCode = senderKey,
+                        sourceChannel = input.sourceChannel,
+                    )
                     val dedupVerdict = DeduplicationEngine.evaluate(
                         candidate = candidate,
                         resolvedAccountId = account.id,
                         existingByReference = existingByRef,
                         recentWindowTransactions = fuzzyWindowTxns,
                         nowEpochMs = now,
+                        candidateSourceAppCode = candidateSourceAppCode,
                     )
 
                     when (dedupVerdict) {
                         is DeduplicationVerdict.MergeByReference,
                         is DeduplicationVerdict.MergeCrossChannel,
+                        is DeduplicationVerdict.MergeSameAccount,
                         -> {
                             val mergedTarget = when (dedupVerdict) {
                                 is DeduplicationVerdict.MergeByReference -> dedupVerdict.merged
                                 is DeduplicationVerdict.MergeCrossChannel -> dedupVerdict.merged
+                                is DeduplicationVerdict.MergeSameAccount -> dedupVerdict.merged
                                 else -> error("Unexpected dedup verdict")
                             }
                             // Re-classify merged transaction if merchant/VPA improved and wasn't user-verified
@@ -525,6 +534,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         description = candidate.description,
                         referenceNumber = candidate.referenceNumber,
                         sourceSmsId = smsId,
+                        sourceAppCode = candidateSourceAppCode,
                         sourceType = sourceType,
                         confidenceLevel = decision.confidenceLevel,
                         confidenceScore = decision.confidenceScore,

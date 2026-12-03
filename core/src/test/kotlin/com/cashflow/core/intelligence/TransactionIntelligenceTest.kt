@@ -214,19 +214,45 @@ class TransactionIntelligenceTest {
         assertThat(merged.rawMerchantText).isEqualTo("SWIGGY")
         assertThat(merged.recipientUpiVpa).isEqualTo("swiggy@axisbank")
 
-        // L3a: same account + amount + direction within 120s, compatible merchant -> SuppressFuzzyDuplicate
+        // L2 with UPI app attribution fills sourceAppCode on merge
+        val l2WithApp = DeduplicationEngine.evaluate(
+            candidate = upiSecondAlert,
+            resolvedAccountId = "acc_hdfc",
+            existingByReference = listOf(existing),
+            recentWindowTransactions = listOf(existing),
+            nowEpochMs = now + 30_000L,
+            candidateSourceAppCode = "GPAY",
+        )
+        assertThat((l2WithApp as DeduplicationVerdict.MergeByReference).merged.sourceAppCode)
+            .isEqualTo("GPAY")
+
+        // L3a: same account + amount + direction within 120s, compatible merchant -> enrich missing fields
         val compatibleFuzzy = sampleCandidate(
             amountMinor = 45_000L,
             rawMerchant = "RAZORPAY",
             referenceNumber = null,
             occurredAtEpochMs = now + 45_000L,
         )
-        val l3Suppress = DeduplicationEngine.evaluate(
+        val l3Compatible = DeduplicationEngine.evaluate(
             candidate = compatibleFuzzy,
             resolvedAccountId = "acc_hdfc",
             existingByReference = emptyList(),
             recentWindowTransactions = listOf(existing),
             nowEpochMs = now + 45_000L,
+            candidateSourceAppCode = "PHONPE",
+        )
+        assertThat(l3Compatible).isInstanceOf(DeduplicationVerdict.MergeSameAccount::class.java)
+        val sameAccountMerged = (l3Compatible as DeduplicationVerdict.MergeSameAccount).merged
+        assertThat(sameAccountMerged.sourceAppCode).isEqualTo("PHONPE")
+
+        // Exact twin with nothing left to enrich -> SuppressFuzzyDuplicate
+        val l3Suppress = DeduplicationEngine.evaluate(
+            candidate = compatibleFuzzy,
+            resolvedAccountId = "acc_hdfc",
+            existingByReference = emptyList(),
+            recentWindowTransactions = listOf(sameAccountMerged),
+            nowEpochMs = now + 45_000L,
+            candidateSourceAppCode = "PHONPE",
         )
         assertThat(l3Suppress).isInstanceOf(DeduplicationVerdict.SuppressFuzzyDuplicate::class.java)
 
@@ -245,6 +271,48 @@ class TransactionIntelligenceTest {
             nowEpochMs = now + 45_000L,
         )
         assertThat(l3Conflict).isInstanceOf(DeduplicationVerdict.PossibleDuplicateNeedsReview::class.java)
+    }
+
+    @Test
+    fun `cross-channel merge prefers bank account over unassigned staging and keeps UPI app`() {
+        val stagingId = AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
+        val upiFirst = FinancialTransaction(
+            id = "txn_upi_first",
+            amountMinor = 25_000L,
+            currency = CurrencyCode.INR,
+            transactionType = TransactionType.EXPENSE,
+            direction = TransactionDirection.DEBIT,
+            occurredAtEpochMs = now,
+            localDate = "2026-12-01",
+            accountId = stagingId,
+            rawMerchantText = "SWIGGY",
+            sourceAppCode = "PHONPE",
+            sourceType = TransactionSourceType.SMS_AUTO,
+            confidenceLevel = ConfidenceLevel.MEDIUM,
+            confidenceScore = 70,
+            verificationStatus = VerificationStatus.PENDING_CLARIFICATION,
+            dedupFingerprint = "fp_upi",
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val bankSms = sampleCandidate(
+            amountMinor = 25_000L,
+            rawMerchant = "SWIGGY",
+            referenceNumber = "998877665544",
+            occurredAtEpochMs = now + 20_000L,
+        )
+        val verdict = DeduplicationEngine.evaluate(
+            candidate = bankSms,
+            resolvedAccountId = "acc_hdfc_4821",
+            existingByReference = emptyList(),
+            recentWindowTransactions = listOf(upiFirst),
+            nowEpochMs = now + 20_000L,
+        )
+        assertThat(verdict).isInstanceOf(DeduplicationVerdict.MergeCrossChannel::class.java)
+        val merged = (verdict as DeduplicationVerdict.MergeCrossChannel).merged
+        assertThat(merged.accountId).isEqualTo("acc_hdfc_4821")
+        assertThat(merged.sourceAppCode).isEqualTo("PHONPE")
+        assertThat(merged.referenceNumber).isEqualTo("998877665544")
     }
 
     @Test

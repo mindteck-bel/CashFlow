@@ -21,8 +21,10 @@ import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.ClarificationStatus
 import com.cashflow.core.model.ConfidenceLevel
 import com.cashflow.core.model.PendingClarification
+import com.cashflow.core.intelligence.AccountIdentityResolver
 import com.cashflow.core.model.SmsProcessingStatus
 import com.cashflow.core.model.SmsProcessingTriggerSource
+import com.cashflow.core.model.SmsSourceChannel
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.logging.NoOpSafeLogger
@@ -281,5 +283,67 @@ class SmsEndToEndIntelligencePipelineTest {
         // 4. Delete learned rule cleanly
         learningEngine.deleteRule(storedRule.id)
         assertThat(merchantRepo.getAllRules()).isEmpty()
+    }
+
+    @Test
+    fun `PhonePe push then bank SMS merges to one ledger row on bank account with app attribution`() = runTest {
+        // Align UPI push timestamps with bank SMS body date (01/12/25) so L3b ±5m window can match.
+        val phonePe = RawSmsInput(
+            senderAddress = "PHONPE",
+            body = "Paid ₹450 to Swiggy on 01/12/25",
+            receivedAtEpochMs = nowEpochMs,
+            androidSmsId = null,
+            sourceChannel = SmsSourceChannel.NOTIFICATION_UPI,
+        )
+        val upiRes = processor.processSms(phonePe, SmsProcessingTriggerSource.REALTIME_BROADCAST)
+        assertThat(upiRes.createdTransactionIds).hasSize(1)
+        val upiTxn = txnRepo.getById(upiRes.createdTransactionIds.single())!!
+        assertThat(upiTxn.sourceAppCode).isEqualTo("PHONPE")
+        assertThat(upiTxn.accountId).isEqualTo(AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID)
+
+        val bankSms = RawSmsInput(
+            senderAddress = "VM-HDFCBK",
+            body = "Sent Rs.450.00 From HDFC Bank A/C *1234 To SWIGGY On 01/12/25 Ref 433512345678 Avl Bal Rs.50,000.00",
+            receivedAtEpochMs = nowEpochMs + 30_000L,
+            androidSmsId = 4101L,
+            sourceChannel = SmsSourceChannel.NOTIFICATION_SMS,
+        )
+        val bankRes = processor.processSms(bankSms, SmsProcessingTriggerSource.REALTIME_BROADCAST)
+        assertThat(bankRes.status).isEqualTo(SmsProcessingStatus.DUPLICATE)
+        assertThat(bankRes.mergedTransactionIds).hasSize(1)
+
+        val allTxns = txnRepo.observeTransactions().first()
+        assertThat(allTxns).hasSize(1)
+        assertThat(allTxns.first().accountId).isEqualTo("acc_hdfc_1234")
+        assertThat(allTxns.first().sourceAppCode).isEqualTo("PHONPE")
+        assertThat(allTxns.first().referenceNumber).isEqualTo("433512345678")
+        assertThat(allTxns.first().rawMerchantText!!.uppercase()).contains("SWIGGY")
+    }
+
+    @Test
+    fun `bank SMS then GPay push merges and attributes Google Pay on the bank row`() = runTest {
+        val bankSms = RawSmsInput(
+            senderAddress = "VM-HDFCBK",
+            body = "Sent Rs.450.00 From HDFC Bank A/C *1234 To SWIGGY On 01/12/25 Ref 433512399999 Avl Bal Rs.50,000.00",
+            receivedAtEpochMs = nowEpochMs,
+            androidSmsId = 4201L,
+        )
+        val bankRes = processor.processSms(bankSms, SmsProcessingTriggerSource.REALTIME_BROADCAST)
+        assertThat(bankRes.createdTransactionIds).hasSize(1)
+
+        val gpay = RawSmsInput(
+            senderAddress = "GPAY",
+            body = "Paid ₹450 to Swiggy on 01/12/25",
+            receivedAtEpochMs = nowEpochMs + 25_000L,
+            sourceChannel = SmsSourceChannel.NOTIFICATION_UPI,
+        )
+        val gpayRes = processor.processSms(gpay, SmsProcessingTriggerSource.REALTIME_BROADCAST)
+        assertThat(gpayRes.status).isEqualTo(SmsProcessingStatus.DUPLICATE)
+        assertThat(gpayRes.mergedTransactionIds).hasSize(1)
+
+        val allTxns = txnRepo.observeTransactions().first()
+        assertThat(allTxns).hasSize(1)
+        assertThat(allTxns.first().accountId).isEqualTo("acc_hdfc_1234")
+        assertThat(allTxns.first().sourceAppCode).isEqualTo("GPAY")
     }
 }

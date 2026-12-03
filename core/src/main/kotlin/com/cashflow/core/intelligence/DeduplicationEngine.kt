@@ -27,8 +27,17 @@ sealed interface DeduplicationVerdict {
     ) : DeduplicationVerdict
 
     /**
+     * Layer 3a same-account match with compatible merchants: enrich the existing row (e.g. fill
+     * missing UPI app attribution / merchant / VPA) instead of creating a second ledger entry.
+     */
+    data class MergeSameAccount(
+        val existing: FinancialTransaction,
+        val merged: FinancialTransaction,
+    ) : DeduplicationVerdict
+
+    /**
      * Layer 3 (fuzzy window) exact twin on same account + amount + direction within ±120s
-     * with compatible merchant descriptor -> suppress duplicate silently.
+     * with no complementary fields to apply -> suppress duplicate silently.
      */
     data class SuppressFuzzyDuplicate(
         val existing: FinancialTransaction,
@@ -63,6 +72,7 @@ object DeduplicationEngine {
         existingByReference: List<FinancialTransaction>,
         recentWindowTransactions: List<FinancialTransaction>,
         nowEpochMs: Long,
+        candidateSourceAppCode: String? = null,
     ): DeduplicationVerdict {
         // Layer 2: Exact reference number (UTR / RRN) match within ±24h
         val ref = candidate.referenceNumber?.trim()?.takeIf { it.length >= 6 }
@@ -75,7 +85,13 @@ object DeduplicationEngine {
                     abs(existing.occurredAtEpochMs - candidate.occurredAtEpochMs) <= REFERENCE_WINDOW_MS
             }
             if (refMatch != null) {
-                val merged = mergeComplementaryFields(refMatch, candidate, nowEpochMs)
+                val merged = mergeComplementaryFields(
+                    existing = refMatch,
+                    candidate = candidate,
+                    resolvedAccountId = resolvedAccountId,
+                    candidateSourceAppCode = candidateSourceAppCode,
+                    nowEpochMs = nowEpochMs,
+                )
                 return DeduplicationVerdict.MergeByReference(existing = refMatch, merged = merged)
             }
         }
@@ -103,7 +119,18 @@ object DeduplicationEngine {
                 areCounterpartiesCompatible(fuzzyMatch, candidate, allowAggregatorPairing = false)
 
             return if (merchantsCompatible) {
-                DeduplicationVerdict.SuppressFuzzyDuplicate(fuzzyMatch)
+                val merged = mergeComplementaryFields(
+                    existing = fuzzyMatch,
+                    candidate = candidate,
+                    resolvedAccountId = resolvedAccountId,
+                    candidateSourceAppCode = candidateSourceAppCode,
+                    nowEpochMs = nowEpochMs,
+                )
+                if (hasEnrichment(fuzzyMatch, merged)) {
+                    DeduplicationVerdict.MergeSameAccount(existing = fuzzyMatch, merged = merged)
+                } else {
+                    DeduplicationVerdict.SuppressFuzzyDuplicate(fuzzyMatch)
+                }
             } else {
                 DeduplicationVerdict.PossibleDuplicateNeedsReview(fuzzyMatch)
             }
@@ -131,7 +158,13 @@ object DeduplicationEngine {
             )
         }
         if (crossChannelMatch != null) {
-            val merged = mergeComplementaryFields(crossChannelMatch, candidate, nowEpochMs)
+            val merged = mergeComplementaryFields(
+                existing = crossChannelMatch,
+                candidate = candidate,
+                resolvedAccountId = resolvedAccountId,
+                candidateSourceAppCode = candidateSourceAppCode,
+                nowEpochMs = nowEpochMs,
+            )
             return DeduplicationVerdict.MergeCrossChannel(
                 existing = crossChannelMatch,
                 merged = merged,
@@ -213,6 +246,8 @@ object DeduplicationEngine {
     private fun mergeComplementaryFields(
         existing: FinancialTransaction,
         candidate: ParsedTransactionCandidate,
+        resolvedAccountId: String,
+        candidateSourceAppCode: String?,
         nowEpochMs: Long,
     ): FinancialTransaction {
         val betterRawMerchant = when {
@@ -230,8 +265,14 @@ object DeduplicationEngine {
         val betterPrincipal = existing.principalMinor ?: candidate.principalMinor
         val betterInterest = existing.interestMinor ?: candidate.interestMinor
         val betterCategory = existing.messageCategory ?: candidate.messageCategory
+        val betterSourceApp = existing.sourceAppCode ?: candidateSourceAppCode?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val betterAccountId = preferConfirmedAccountId(
+            existingAccountId = existing.accountId,
+            candidateResolvedAccountId = resolvedAccountId,
+        )
 
         return existing.copy(
+            accountId = betterAccountId,
             rawMerchantText = betterRawMerchant,
             recipientUpiVpa = betterVpa,
             referenceNumber = betterReference,
@@ -241,8 +282,42 @@ object DeduplicationEngine {
             principalMinor = betterPrincipal,
             interestMinor = betterInterest,
             messageCategory = betterCategory,
+            sourceAppCode = betterSourceApp,
             updatedAtEpochMs = nowEpochMs,
         )
+    }
+
+    /**
+     * Prefer a confirmed bank/wallet account over the shared unconfirmed staging inbox when
+     * bank SMS and UPI push arrive in either order for the same payment.
+     */
+    fun preferConfirmedAccountId(
+        existingAccountId: String,
+        candidateResolvedAccountId: String,
+    ): String {
+        val staging = AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
+        return when {
+            existingAccountId == staging && candidateResolvedAccountId != staging ->
+                candidateResolvedAccountId
+            else -> existingAccountId
+        }
+    }
+
+    private fun hasEnrichment(
+        before: FinancialTransaction,
+        after: FinancialTransaction,
+    ): Boolean {
+        return before.accountId != after.accountId ||
+            before.rawMerchantText != after.rawMerchantText ||
+            before.recipientUpiVpa != after.recipientUpiVpa ||
+            before.referenceNumber != after.referenceNumber ||
+            before.description != after.description ||
+            before.counterpartyName != after.counterpartyName ||
+            before.upiNarration != after.upiNarration ||
+            before.principalMinor != after.principalMinor ||
+            before.interestMinor != after.interestMinor ||
+            before.messageCategory != after.messageCategory ||
+            before.sourceAppCode != after.sourceAppCode
     }
 
     private val GENERIC_TOKENS = setOf(
