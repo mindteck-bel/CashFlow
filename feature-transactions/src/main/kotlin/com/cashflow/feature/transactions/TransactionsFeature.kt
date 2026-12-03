@@ -74,6 +74,17 @@ import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.Money
 import com.cashflow.core.time.CashFlowDateFormatter
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.ui.text.style.TextAlign
+import com.cashflow.core.designsystem.components.CashFlowListSurface
+import com.cashflow.core.designsystem.components.CashFlowSingleLineText
+import com.cashflow.core.designsystem.components.CashFlowStatusBadge
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
+import com.cashflow.core.ui.components.CashFlowCompactSelectField
+import com.cashflow.core.ui.components.MoneySentiment
+import com.cashflow.core.ui.components.MoneyText
 import com.cashflow.core.ui.components.CashFlowDatePickerField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.CashFlowHorizontalFilterRow
@@ -276,120 +287,6 @@ fun TransactionListScreen(
             }
         }
 
-        if (state.filtersExpanded) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(CashFlowTheme.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text("Status", style = MaterialTheme.typography.labelLarge)
-                        CashFlowHorizontalFilterRow(
-                            options = VerificationStatus.entries,
-                            selectedPredicate = { it in state.filter.verificationStatuses },
-                            onToggle = { viewModel.toggleVerificationStatus(it) },
-                            label = { it.displayLabel() },
-                        )
-
-                        Text("Type", style = MaterialTheme.typography.labelLarge)
-                        CashFlowHorizontalFilterRow(
-                            options = listOf(
-                                TransactionType.EXPENSE,
-                                TransactionType.INCOME,
-                                TransactionType.INTERNAL_TRANSFER,
-                                TransactionType.CREDIT_CARD_PAYMENT,
-                                TransactionType.REFUND,
-                                TransactionType.EMI,
-                            ),
-                            selectedPredicate = { it in state.filter.transactionTypes },
-                            onToggle = { viewModel.toggleTransactionType(it) },
-                            label = { it.displayLabel() },
-                        )
-
-                        if (state.accounts.isNotEmpty()) {
-                            Text("Account", style = MaterialTheme.typography.labelLarge)
-                            CashFlowHorizontalFilterRow(
-                                options = state.accounts,
-                                selectedPredicate = { state.filter.accountId == it.id },
-                                onToggle = { acc ->
-                                    viewModel.selectAccount(if (state.filter.accountId == acc.id) null else acc.id)
-                                },
-                                label = { it.name },
-                            )
-                        }
-
-                        if (state.categories.isNotEmpty()) {
-                            Text("Category", style = MaterialTheme.typography.labelLarge)
-                            CashFlowHorizontalFilterRow(
-                                options = state.categories.take(10),
-                                selectedPredicate = { state.filter.categoryId == it.id },
-                                onToggle = { cat ->
-                                    viewModel.selectCategory(if (state.filter.categoryId == cat.id) null else cat.id)
-                                },
-                                label = { it.name },
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CashFlowDatePickerField(
-                                isoDate = fromDateText,
-                                onIsoDateSelected = {
-                                    fromDateText = it
-                                    viewModel.setDateRange(it, toDateText)
-                                },
-                                label = "From",
-                                allowClear = true,
-                                allowFutureDates = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                            CashFlowDatePickerField(
-                                isoDate = toDateText,
-                                onIsoDateSelected = {
-                                    toDateText = it
-                                    viewModel.setDateRange(fromDateText, it)
-                                },
-                                label = "To",
-                                allowClear = true,
-                                allowFutureDates = false,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = minAmountText,
-                                onValueChange = {
-                                    minAmountText = it
-                                    viewModel.setAmountBounds(it, maxAmountText)
-                                },
-                                label = { Text("Min amount") },
-                                prefix = { Text("₹") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedTextField(
-                                value = maxAmountText,
-                                onValueChange = {
-                                    maxAmountText = it
-                                    viewModel.setAmountBounds(minAmountText, it)
-                                },
-                                label = { Text("Max amount") },
-                                prefix = { Text("₹") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         if (state.groupedTransactions.isEmpty()) {
             item {
                 CashFlowEmptyView(
@@ -438,10 +335,161 @@ fun TransactionListScreen(
             }
         }
     }
+
+    if (state.filtersExpanded) {
+        TransactionFiltersSheet(
+            state = state,
+            fromDateText = fromDateText,
+            toDateText = toDateText,
+            minAmountText = minAmountText,
+            maxAmountText = maxAmountText,
+            onFromDate = {
+                fromDateText = it
+                viewModel.setDateRange(it, toDateText)
+            },
+            onToDate = {
+                toDateText = it
+                viewModel.setDateRange(fromDateText, it)
+            },
+            onMinAmount = {
+                minAmountText = it
+                viewModel.setAmountBounds(it, maxAmountText)
+            },
+            onMaxAmount = {
+                maxAmountText = it
+                viewModel.setAmountBounds(minAmountText, it)
+            },
+            onDismiss = viewModel::toggleFiltersExpanded,
+            viewModel = viewModel,
+        )
+    }
 }
 
 internal fun formatReadableDateHeader(localDateIso: String): String =
     CashFlowDateFormatter.formatRelativeOrDisplay(localDateIso)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TransactionFiltersSheet(
+    state: TransactionListUiState,
+    fromDateText: String,
+    toDateText: String,
+    minAmountText: String,
+    maxAmountText: String,
+    onFromDate: (String) -> Unit,
+    onToDate: (String) -> Unit,
+    onMinAmount: (String) -> Unit,
+    onMaxAmount: (String) -> Unit,
+    onDismiss: () -> Unit,
+    viewModel: TransactionListViewModel,
+) {
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Expanded,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = CashFlowTheme.spacing.md)
+                .padding(bottom = CashFlowTheme.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Filters", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Status", style = MaterialTheme.typography.labelLarge)
+            CashFlowHorizontalFilterRow(
+                options = VerificationStatus.entries,
+                selectedPredicate = { it in state.filter.verificationStatuses },
+                onToggle = { viewModel.toggleVerificationStatus(it) },
+                label = { it.displayLabel() },
+            )
+            Text("Type", style = MaterialTheme.typography.labelLarge)
+            CashFlowHorizontalFilterRow(
+                options = listOf(
+                    TransactionType.EXPENSE,
+                    TransactionType.INCOME,
+                    TransactionType.INTERNAL_TRANSFER,
+                    TransactionType.CREDIT_CARD_PAYMENT,
+                    TransactionType.REFUND,
+                    TransactionType.EMI,
+                ),
+                selectedPredicate = { it in state.filter.transactionTypes },
+                onToggle = { viewModel.toggleTransactionType(it) },
+                label = { it.displayLabel() },
+            )
+            if (state.accounts.isNotEmpty()) {
+                CashFlowCompactSelectField(
+                    label = "Account",
+                    selected = state.accounts.firstOrNull { it.id == state.filter.accountId },
+                    options = state.accounts,
+                    optionLabel = { it.name },
+                    onSelected = { viewModel.selectAccount(it.id) },
+                    placeholder = "All accounts",
+                )
+                if (state.filter.accountId != null) {
+                    TextButton(onClick = { viewModel.selectAccount(null) }) { Text("Clear account") }
+                }
+            }
+            if (state.categories.isNotEmpty()) {
+                CashFlowCompactSelectField(
+                    label = "Category",
+                    selected = state.categories.firstOrNull { it.id == state.filter.categoryId },
+                    options = state.categories,
+                    optionLabel = { it.name },
+                    onSelected = { viewModel.selectCategory(it.id) },
+                    placeholder = "All categories",
+                )
+                if (state.filter.categoryId != null) {
+                    TextButton(onClick = { viewModel.selectCategory(null) }) { Text("Clear category") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CashFlowDatePickerField(
+                    isoDate = fromDateText,
+                    onIsoDateSelected = onFromDate,
+                    label = "From",
+                    allowClear = true,
+                    allowFutureDates = false,
+                    modifier = Modifier.weight(1f),
+                )
+                CashFlowDatePickerField(
+                    isoDate = toDateText,
+                    onIsoDateSelected = onToDate,
+                    label = "To",
+                    allowClear = true,
+                    allowFutureDates = false,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = minAmountText,
+                    onValueChange = onMinAmount,
+                    label = { Text("Min amount") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = maxAmountText,
+                    onValueChange = onMaxAmount,
+                    label = { Text("Max amount") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                Text("Done")
+            }
+        }
+    }
+}
 
 @Composable
 private fun TransactionRowCard(
@@ -457,9 +505,6 @@ private fun TransactionRowCard(
     } else {
         -kotlin.math.abs(txn.amountMinor)
     }
-    val formatted = Money(signedMinor, txn.currency).formatDisplay(
-        showPositiveSign = txn.direction == TransactionDirection.CREDIT,
-    )
     val title = txn.matchedContactName
         ?: txn.counterpartyName
         ?: txn.recipientName
@@ -467,11 +512,15 @@ private fun TransactionRowCard(
         ?: categoryName
     val notePreview = txn.userNote?.takeIf { it.isNotBlank() }
         ?: txn.upiNarration?.takeIf { it.isNotBlank() }
+    val sentiment = when {
+        txn.isExcludedFromTotals || txn.verificationStatus == VerificationStatus.IGNORED -> MoneySentiment.NEUTRAL
+        txn.direction == TransactionDirection.CREDIT -> MoneySentiment.INCOME
+        else -> MoneySentiment.EXPENSE
+    }
     val amountColor = when {
         txn.isExcludedFromTotals || txn.verificationStatus == VerificationStatus.IGNORED ->
             MaterialTheme.colorScheme.onSurfaceVariant
-        txn.direction == TransactionDirection.CREDIT -> semantics.income
-        else -> semantics.expense
+        else -> null
     }
     val cardBadge = txn.verificationStatus.cardBadgeLabel()
     val (statusContainer, statusContent) = when (txn.verificationStatus) {
@@ -480,105 +529,79 @@ private fun TransactionRowCard(
         else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
     }
     val hasAnyBadge = cardBadge != null || isPossibleDuplicate || txn.isExcludedFromTotals
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "$categoryName • $accountName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    notePreview?.let { note ->
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Text(
-                    text = formatted,
-                    style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor,
-                    maxLines = 1,
-                )
-            }
-
-            if (hasAnyBadge) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    cardBadge?.let { label ->
-                        StatusBadgeChip(
-                            label = label,
-                            containerColor = statusContainer,
-                            contentColor = statusContent,
-                        )
-                    }
-                    if (isPossibleDuplicate) {
-                        StatusBadgeChip(
-                            label = "Possible duplicate",
-                            containerColor = semantics.warningContainer,
-                            contentColor = semantics.warning,
-                        )
-                    }
-                    if (txn.isExcludedFromTotals) {
-                        StatusBadgeChip(
-                            label = "Excluded",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+    val subtitle = buildString {
+        append(categoryName)
+        append(" • ")
+        append(accountName)
+        notePreview?.let {
+            append(" • ")
+            append(it)
         }
     }
-}
 
-@Composable
-private fun StatusBadgeChip(
-    label: String,
-    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-) {
-    Surface(
-        color = containerColor,
-        shape = MaterialTheme.shapes.small,
+    CashFlowListSurface(
+        onClick = onClick,
+        variant = CashFlowSurfaceVariant.Dense,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CashFlowSingleLineText(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    allowEllipsis = true,
+                )
+                CashFlowSingleLineText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    allowEllipsis = true,
+                )
+                if (hasAnyBadge) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        cardBadge?.let { label ->
+                            CashFlowStatusBadge(
+                                label = label,
+                                containerColor = statusContainer,
+                                contentColor = statusContent,
+                                compact = true,
+                            )
+                        }
+                        if (isPossibleDuplicate) {
+                            CashFlowStatusBadge(
+                                label = "Possible duplicate",
+                                containerColor = semantics.warningContainer,
+                                contentColor = semantics.warning,
+                                compact = true,
+                            )
+                        }
+                        if (txn.isExcludedFromTotals) {
+                            CashFlowStatusBadge(
+                                label = "Excluded",
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
+            MoneyText(
+                money = Money(signedMinor, txn.currency),
+                style = MaterialTheme.typography.titleMedium,
+                sentiment = sentiment,
+                showPositiveSign = txn.direction == TransactionDirection.CREDIT,
+                colorOverride = amountColor,
+                allowEllipsis = true,
+                textAlign = TextAlign.End,
+            )
+        }
     }
 }
 

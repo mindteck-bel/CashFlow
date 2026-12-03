@@ -15,13 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Layers
@@ -31,20 +28,13 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -65,10 +56,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import com.cashflow.core.designsystem.components.CashFlowCard
 import com.cashflow.core.designsystem.components.CashFlowHeroCard
+import com.cashflow.core.designsystem.components.CashFlowSingleLineText
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
 import com.cashflow.core.designsystem.theme.CashFlowTheme
-import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.finance.FinancialInsightsEngine
 import com.cashflow.core.finance.FinancialInsightsSnapshot
 import com.cashflow.core.finance.FinancialPeriodKind
@@ -93,8 +86,7 @@ import com.cashflow.core.settings.AppPreferencesStore
 import com.cashflow.core.time.CashFlowDateFormatter
 import com.cashflow.core.time.WallClock
 import com.cashflow.core.ui.charts.CategorySpendingDonutChart
-import com.cashflow.core.ui.components.CashFlowDatePickerField
-import com.cashflow.core.ui.components.CashFlowSegmentedControl
+import com.cashflow.core.ui.components.CashFlowPeriodSelector
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.components.MoneySentiment
 import com.cashflow.core.ui.components.MoneyText
@@ -210,6 +202,13 @@ class DashboardViewModel @Inject constructor(
     fun resetPeriodOffset() {
         periodOffsetFlow.value = 0
     }
+
+    fun setPeriodKind(kind: FinancialPeriodKind) {
+        appPreferencesStore.updateFinancialPeriod { current ->
+            current.copy(kind = kind)
+        }
+        periodOffsetFlow.value = 0
+    }
 }
 
 /**
@@ -277,13 +276,21 @@ private fun DashboardScreen(
         }
 
         item(key = "period_display") {
-            PeriodDisplayRow(
-                kindLabel = FinancialPeriodResolver.shortKindLabel(state.periodPreferences.kind),
+            CashFlowPeriodSelector(
+                kind = state.periodPreferences.kind,
                 rangeLabel = state.resolvedPeriod.compactRangeLabel,
-                dayCountLabel = if (state.resolvedPeriod.dayCount == 1) "1 day" else "${state.resolvedPeriod.dayCount} days",
                 canGoForward = state.periodOffset < 0,
                 onPrevious = { viewModel.shiftPeriod(-1) },
                 onNext = { viewModel.shiftPeriod(1) },
+                onKindSelected = { kind ->
+                    if (kind == FinancialPeriodKind.CUSTOM_RANGE &&
+                        (state.periodPreferences.customStartIso.isNullOrBlank() ||
+                            state.periodPreferences.customEndIso.isNullOrBlank())
+                    ) {
+                        onNavigate(CashFlowRoute.FinancialPeriodSettings)
+                    }
+                    viewModel.setPeriodKind(kind)
+                },
                 onOpenSettings = { onNavigate(CashFlowRoute.FinancialPeriodSettings) },
             )
         }
@@ -393,75 +400,6 @@ private fun GreetingHeader() {
 }
 
 @Composable
-private fun PeriodDisplayRow(
-    kindLabel: String,
-    rangeLabel: String,
-    dayCountLabel: String,
-    canGoForward: Boolean,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.heightIn(min = 40.dp),
-            ) {
-                Text(
-                    text = kindLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            TextButton(onClick = onOpenSettings) {
-                Text("Settings", maxLines = 1, softWrap = false)
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            IconButton(onClick = onPrevious) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Previous period")
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = rangeLabel,
-                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = dayCountLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            IconButton(onClick = onNext, enabled = canGoForward) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next period")
-            }
-        }
-    }
-}
-
-@Composable
 private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
     val semantics = CashFlowTheme.semanticColors
     val summary = snapshot.summary
@@ -476,11 +414,13 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f, fill = false),
             ) {
-                Text(
-                    text = "Net savings",
+                CashFlowSingleLineText(
+                    text = "Net Savings",
                     style = MaterialTheme.typography.labelLarge,
                     color = semantics.heroContentMuted,
+                    allowEllipsis = true,
                 )
                 Icon(
                     imageVector = Icons.Rounded.Info,
@@ -494,6 +434,7 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
                 containerColor = badge.container.copy(alpha = 0.18f),
                 contentColor = badge.content,
                 icon = badge.icon,
+                compact = true,
             )
         }
         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.xs))
@@ -501,9 +442,9 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
             money = summary.netCashFlow,
             style = MaterialTheme.typography.displayMedium,
             colorOverride = semantics.heroContent,
+            allowEllipsis = true,
         )
         Spacer(modifier = Modifier.height(CashFlowTheme.spacing.md))
-        // Subtle wave accent
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
@@ -525,44 +466,36 @@ private fun SavingsOverviewCard(snapshot: FinancialInsightsSnapshot) {
             horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.lg),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Income", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
+                CashFlowSingleLineText(
+                    text = "Income",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = semantics.heroContentMuted,
+                    allowEllipsis = true,
+                )
                 MoneyText(
                     money = summary.grossIncome,
                     sentiment = MoneySentiment.INCOME,
                     style = MaterialTheme.typography.titleMedium,
                     colorOverride = semantics.heroIncome,
                     showPositiveSign = true,
+                    allowEllipsis = true,
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Expenses", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
+                CashFlowSingleLineText(
+                    text = "Expenses",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = semantics.heroContentMuted,
+                    allowEllipsis = true,
+                )
                 MoneyText(
                     money = summary.netExpenses,
                     sentiment = MoneySentiment.EXPENSE,
                     style = MaterialTheme.typography.titleMedium,
                     colorOverride = semantics.heroExpense,
+                    allowEllipsis = true,
                 )
             }
-        }
-        Spacer(modifier = Modifier.height(CashFlowTheme.spacing.sm))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                Icons.Rounded.AccountBalanceWallet,
-                contentDescription = null,
-                tint = semantics.heroContentMuted,
-                modifier = Modifier.size(16.dp),
-            )
-            Text("Balance", style = MaterialTheme.typography.labelMedium, color = semantics.heroContentMuted, maxLines = 1, softWrap = false)
-            Spacer(modifier = Modifier.weight(1f))
-            MoneyText(
-                money = summary.netCashFlow,
-                style = MaterialTheme.typography.titleMedium,
-                colorOverride = semantics.heroContent,
-            )
         }
     }
 }
@@ -667,10 +600,10 @@ private fun NetWorthCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                text = portfolio.netWorth.formatDisplay(),
-                style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
-                fontWeight = FontWeight.Bold,
+            MoneyText(
+                money = portfolio.netWorth,
+                style = MaterialTheme.typography.headlineSmall,
+                allowEllipsis = true,
             )
             Box(
                 modifier = Modifier
@@ -688,15 +621,19 @@ private fun NetWorthCard(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(CashFlowTheme.spacing.md),
             ) {
                 LegendAmount(
                     color = semantics.income,
-                    label = "Assets  ${portfolio.totalAssets.formatDisplay()}",
+                    label = "Assets",
+                    amount = portfolio.totalAssets,
+                    modifier = Modifier.weight(1f),
                 )
                 LegendAmount(
                     color = semantics.expense,
-                    label = "Liabilities  ${portfolio.totalLiabilities.formatDisplay()}",
+                    label = "Liabilities",
+                    amount = portfolio.totalLiabilities,
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -707,8 +644,11 @@ private fun NetWorthCard(
 private fun LegendAmount(
     color: Color,
     label: String,
+    amount: Money,
+    modifier: Modifier = Modifier,
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -718,11 +658,19 @@ private fun LegendAmount(
                 .clip(CircleShape)
                 .background(color),
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            CashFlowSingleLineText(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                allowEllipsis = true,
+            )
+            MoneyText(
+                money = amount,
+                style = MaterialTheme.typography.labelMedium,
+                allowEllipsis = true,
+            )
+        }
     }
 }
 
@@ -739,27 +687,25 @@ private fun PendingReviewBanner(
             "$accountConfirmations new account(s) to confirm"
         else -> "$clarifications need review"
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    CashFlowCard(
+        onClick = onClick,
+        variant = CashFlowSurfaceVariant.Borderless,
+        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                CashFlowSingleLineText(
                     text = titleText,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    allowEllipsis = true,
                 )
                 Text(
                     text = if (accountConfirmations > 0) {
@@ -769,12 +715,15 @@ private fun PendingReviewBanner(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            CashFlowSingleLineText(
                 text = "Review",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
+                allowEllipsis = true,
             )
         }
     }
@@ -941,7 +890,7 @@ private fun UpcomingBillsCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            CashFlowSingleLineText(
                                 text = buildString {
                                     append("Due ${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)}")
                                     when {
@@ -954,6 +903,7 @@ private fun UpcomingBillsCard(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                allowEllipsis = true,
                             )
                             when {
                                 daysUntil != null && daysUntil < 0 -> {
@@ -961,6 +911,7 @@ private fun UpcomingBillsCard(
                                         label = "Overdue",
                                         containerColor = CashFlowTheme.semanticColors.expense.copy(alpha = 0.18f),
                                         contentColor = CashFlowTheme.semanticColors.expense,
+                                        compact = true,
                                     )
                                 }
                                 daysUntil == 0 -> {
@@ -968,15 +919,17 @@ private fun UpcomingBillsCard(
                                         label = "Today",
                                         containerColor = CashFlowTheme.semanticColors.expense.copy(alpha = 0.18f),
                                         contentColor = CashFlowTheme.semanticColors.expense,
+                                        compact = true,
                                     )
                                 }
                             }
                         }
                     }
-                    Text(
-                        sub.amount.formatDisplay(),
-                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
-                        fontWeight = FontWeight.Bold,
+                    MoneyText(
+                        money = sub.amount,
+                        style = MaterialTheme.typography.titleSmall,
+                        allowEllipsis = true,
+                        textAlign = TextAlign.End,
                     )
                 }
             }
@@ -1029,19 +982,17 @@ private fun RecentTransactionsCard(
                             ?: txn.recipientName
                             ?: txn.rawMerchantText
                             ?: categoryName
-                        Text(
+                        CashFlowSingleLineText(
                             text = displayTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            allowEllipsis = true,
                         )
-                        Text(
+                        CashFlowSingleLineText(
                             text = "$typeLabel • ${CashFlowDateFormatter.formatRelativeOrDisplay(txn.localDate)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            allowEllipsis = true,
                         )
                     }
                     MoneyText(
@@ -1049,6 +1000,8 @@ private fun RecentTransactionsCard(
                         sentiment = sentiment,
                         style = MaterialTheme.typography.titleSmall,
                         showPositiveSign = sentiment != MoneySentiment.EXPENSE,
+                        allowEllipsis = true,
+                        textAlign = TextAlign.End,
                     )
                 }
             }

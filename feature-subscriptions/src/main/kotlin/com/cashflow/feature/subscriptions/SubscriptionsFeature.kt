@@ -40,6 +40,14 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import com.cashflow.core.designsystem.theme.CashFlowTheme
+import androidx.compose.ui.text.style.TextAlign
+import com.cashflow.core.ui.components.MoneyText
+import com.cashflow.core.ui.components.CashFlowMetricPair
+import com.cashflow.core.ui.components.CashFlowChipLayout
+import com.cashflow.core.ui.components.CashFlowChipGroup
+import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
+import com.cashflow.core.designsystem.components.CashFlowSingleLineText
+import com.cashflow.core.designsystem.components.CashFlowListSurface
 import com.cashflow.core.model.BillingCycle
 import com.cashflow.core.model.FinancialObligationKind
 import com.cashflow.core.model.RecurringPaymentPattern
@@ -111,18 +119,13 @@ fun SubscriptionDashboardScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Type", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        selectableKinds.forEach { kind ->
-                            FilterChip(
-                                selected = obligationKind == kind,
-                                onClick = { obligationKind = kind },
-                                label = { Text(kind.displayLabel()) },
-                            )
-                        }
-                    }
+                    CashFlowChipGroup(
+                        options = selectableKinds,
+                        selectedPredicate = { it == obligationKind },
+                        onToggle = { obligationKind = it },
+                        label = { it.displayLabel() },
+                        layout = CashFlowChipLayout.Scroll,
+                    )
                     OutlinedTextField(
                         value = obligationTitle,
                         onValueChange = { obligationTitle = it },
@@ -196,22 +199,34 @@ fun SubscriptionDashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
-                            Text("Monthly", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(
-                                text = state.portfolioSummary.monthlyNormalizedTotal.formatDisplay(),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
+                        Column(modifier = Modifier.weight(1f)) {
+                            CashFlowSingleLineText(
+                                text = "Monthly",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                allowEllipsis = true,
+                            )
+                            MoneyText(
+                                money = state.portfolioSummary.monthlyNormalizedTotal,
+                                style = MaterialTheme.typography.headlineSmall,
+                                colorOverride = MaterialTheme.colorScheme.onPrimaryContainer,
+                                allowEllipsis = true,
                             )
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Yearly", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            Text(
-                                text = state.portfolioSummary.yearlyNormalizedTotal.formatDisplay(),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                            CashFlowSingleLineText(
+                                text = "Yearly",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                allowEllipsis = true,
+                                textAlign = TextAlign.End,
+                            )
+                            MoneyText(
+                                money = state.portfolioSummary.yearlyNormalizedTotal,
+                                style = MaterialTheme.typography.titleLarge,
+                                colorOverride = MaterialTheme.colorScheme.onPrimaryContainer,
+                                allowEllipsis = true,
+                                textAlign = TextAlign.End,
                             )
                         }
                     }
@@ -304,10 +319,11 @@ fun SubscriptionDashboardScreen(
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = obligation.amount.formatDisplay(),
+                            MoneyText(
+                                money = obligation.amount,
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
+                                allowEllipsis = true,
+                                textAlign = TextAlign.End,
                             )
                             TextButton(onClick = { obligationsViewModel.markPaid(obligation.id) }) {
                                 Text("Paid")
@@ -503,11 +519,12 @@ private fun CandidatePatternCard(
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
-                Text(
-                    text = Money(pattern.expectedAmountMinor, CurrencyCode.INR).formatDisplay(),
+                MoneyText(
+                    money = Money(pattern.expectedAmountMinor, CurrencyCode.INR),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    colorOverride = MaterialTheme.colorScheme.onTertiaryContainer,
+                    allowEllipsis = true,
+                    textAlign = TextAlign.End,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -524,32 +541,34 @@ private fun CandidatePatternCard(
 
 @Composable
 private fun SubscriptionRowCard(sub: Subscription, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    CashFlowListSurface(
+        onClick = onClick,
+        variant = CashFlowSurfaceVariant.Dense,
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(CashFlowTheme.spacing.md),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(sub.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(
+                CashFlowSingleLineText(
+                    text = sub.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    allowEllipsis = true,
+                )
+                CashFlowSingleLineText(
                     text = "${sub.billingCycle.displayLabel()} • Next: ${CashFlowDateFormatter.formatDisplay(sub.nextDueDateLocal)} • ${sub.status.displayLabel()}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    allowEllipsis = true,
                 )
             }
-            Text(
-                text = sub.amount.formatDisplay(),
+            MoneyText(
+                money = sub.amount,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
+                allowEllipsis = true,
+                textAlign = TextAlign.End,
             )
         }
     }

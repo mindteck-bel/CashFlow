@@ -562,7 +562,7 @@ object FinancialInsightsEngine {
                         list += DeterministicInsight(
                             kind = InsightKind.CATEGORY_CHANGE,
                             severity = if (pct > BigDecimal.ZERO) InsightSeverity.WARNING else InsightSeverity.POSITIVE,
-                            title = "${changed.categoryName} spending is ${pct.abs().toPlainString()}% $directionWord",
+                            title = "${changed.categoryName} spending is ${formatInsightPercent(pct)}% $directionWord",
                             detail = "${changed.spent.formatDisplay()} vs ${changed.previousPeriodSpent.formatDisplay()} in the previous period.",
                         )
                     }
@@ -601,7 +601,7 @@ object FinancialInsightsEngine {
                 list += DeterministicInsight(
                     kind = InsightKind.FIXED_VS_DISCRETIONARY,
                     severity = InsightSeverity.INFO,
-                    title = "${fixedVsDiscretionary.discretionarySharePercent.toPlainString()}% of categorized spend is discretionary",
+                    title = "${formatInsightPercent(fixedVsDiscretionary.discretionarySharePercent)}% of categorized spend is discretionary",
                     detail = "Discretionary categories total ${fixedVsDiscretionary.discretionary.formatDisplay()} " +
                         "vs ${fixedVsDiscretionary.essentialsAndFixed.formatDisplay()} in essentials & fixed bills.",
                 )
@@ -615,7 +615,7 @@ object FinancialInsightsEngine {
                 list += DeterministicInsight(
                     kind = InsightKind.WEEKEND_SPEND_SPIKE,
                     severity = InsightSeverity.INFO,
-                    title = "${weekendShare.toPlainString()}% of spending happened on weekends",
+                    title = "${formatInsightPercent(weekendShare)}% of spending happened on weekends",
                     detail = "Weekend spend is ${cashflowPace.weekendSpend.formatDisplay()} vs " +
                         "${cashflowPace.weekdaySpend.formatDisplay()} on weekdays.",
                 )
@@ -635,7 +635,7 @@ object FinancialInsightsEngine {
                         list += DeterministicInsight(
                             kind = InsightKind.UNUSUALLY_HIGH_SPEND,
                             severity = InsightSeverity.WARNING,
-                            title = "Current month spend is ${vsAvgPct.toPlainString()}% above prior average",
+                            title = "Current month spend is ${formatInsightPercent(vsAvgPct)}% above prior average",
                             detail = "${Money(currentExp, currency).formatDisplay()} compared to prior average of ${Money(avgPriorMinor, currency).formatDisplay()}.",
                         )
                     }
@@ -944,6 +944,14 @@ object FinancialInsightsEngine {
             category == FinancialMessageCategory.LOAN_ADVERTISEMENT ||
             category == FinancialMessageCategory.MANDATE_OR_INFO_NOTICE ||
             category == FinancialMessageCategory.NON_FINANCIAL_INFO
+    }
+
+    internal fun formatInsightPercent(pct: BigDecimal): String {
+        val abs = pct.abs()
+        return when {
+            abs > BigDecimal("999") -> ">999"
+            else -> abs.stripTrailingZeros().toPlainString()
+        }
     }
 
     private fun percentOf(partMinor: Long, totalMinor: Long): BigDecimal {

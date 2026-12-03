@@ -1,14 +1,14 @@
-# CashFlow v1.0.0-rc9
+# CashFlow v1.0.0-rc13
 
 CashFlow is an offline-first, privacy-focused personal finance manager for Android. Every transaction, account, budget, goal, subscription, and audit event stays exclusively on your device inside an AES-256 encrypted SQLCipher vault.
 
-## What's new in rc9
+## What's new in rc13
 
-- **Complete Account & Investment Management (schema v5):** Banking (including Current, FD, RD), credit & loans (with loan kinds), retirement schemes (EPF/VPF/PPF/NPS/APY/SSY — PRAN stored as NPS field), investments (mutual funds, brokerage, bonds, SGB, gold, F&O), and everyday money.
-- **Correct modelling:** SIP is a schedule (not an account type); mutual fund schemes are holdings; F&O has positions/trades with brokerage, charges, and realized P&L; contributions transfer into assets and are not treated as spending.
-- **Portfolio overview:** Total assets, liabilities, investment value, retirement savings, bank & cash, card/loan outstanding, and net worth — with clear valuation provenance (manual / statement / cost-only; never invented market prices).
-- **Custom account types:** Create, rename, colour, archive without deleting history; system types stay separate.
-- **Backup compatibility:** `.cfbk` schemaVersion 5 with empty defaults so v4 backups still restore.
+- **Complete UI/UX refinement (Phases 1–7):** Shared design-system primitives plus Home, Transactions, Insights, Subscriptions, and Settings polish.
+- **Home:** Single-row period selector (`Kind ▼` + range + prev/next) and a cleaner Net Savings hero.
+- **Transactions:** Compact filter bottom sheet with full account/category pickers; denser ledger rows that keep amounts on one line.
+- **Insights:** Uses the same financial period engine as Home; extreme percentage takeaways are capped so titles stay readable.
+- **Subscriptions & Settings:** Shared list/settings rows, MoneyText amounts, and calmer chip grouping.
 
 ## Highlights
 
@@ -20,8 +20,8 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Artifacts Included
 
-- `CashFlow-v1.0.0-rc9-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
-- `CashFlow-v1.0.0-rc9-release.aab` — Signed Android App Bundle.
+- `CashFlow-v1.0.0-rc13-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
+- `CashFlow-v1.0.0-rc13-release.aab` — Signed Android App Bundle.
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ## Installation & Sideloading Notes

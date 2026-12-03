@@ -331,6 +331,14 @@ class DashboardFeatureTest {
             val previous = withTimeout(5_000) { vm.uiState.first { it.periodOffset == -1 } }
             assertThat(previous.resolvedPeriod.start).isEqualTo(state.resolvedPeriod.previousStart)
             assertThat(previous.resolvedPeriod.end).isEqualTo(state.resolvedPeriod.previousEnd)
+
+            vm.setPeriodKind(FinancialPeriodKind.CALENDAR_MONTH)
+            val switched = withTimeout(5_000) {
+                vm.uiState.first {
+                    it.periodPreferences.kind == FinancialPeriodKind.CALENDAR_MONTH && it.periodOffset == 0
+                }
+            }
+            assertThat(switched.resolvedPeriod.start.dayOfMonth).isEqualTo(1)
         } finally {
             vm.viewModelScope.cancel()
         }

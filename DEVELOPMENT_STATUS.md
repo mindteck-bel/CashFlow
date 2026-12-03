@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-03 (Complete UI/UX Phase 1 — shared design system; awaiting approval before Phases 2–7)  
+**Last Updated:** 2026-12-03 (Complete UI/UX Phases 1–7 → `v1.0.0-rc13`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -85,7 +85,8 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **M3 Expressive Phase 5** | Contrast regression + honest DEVELOPMENT_STATUS checklist + `v1.0.0-rc10` | Completed & Tested | `dev` | See honesty checklist above; 233 tests |
 | **Home Dashboard Redesign** | Calmer Home UX: financial period engine (salary / calendar / custom), savings-safe badges, tonal surfaces, progressive disclosure | Completed & Tested | `naveen/home-dashboard-redesign-e03e` | `:core` period resolver tests + `:feature-dashboard` ViewModel tests green; `assembleDebug` green → `v1.0.0-rc11` |
 | **Home/UI Polish rc12** | Period config moved to Settings; dashboard display-only; single-line amount/chip/date fixes; working-day/holiday rules; category legend readability | Completed & Tested | `naveen/dashboard-ui-polish-e03e` | Period + dashboard tests + `assembleDebug` green → `v1.0.0-rc12` |
-| **Complete UI/UX Phase 1** | Shared design-system / core-ui primitives: card variants, list/settings rows, single-line chips, tnum on title/label amount paths, denser spacing tokens | Completed & Tested — **awaiting approval** | `naveen/ui-ux-phase1-design-system-b4ad` | 242/242 tests across 61 suites; 0 failures (`assembleDebug`, `testDebugUnitTest`, `:core:test`) |
+| **Complete UI/UX Phase 1** | Shared design-system / core-ui primitives: card variants, list/settings rows, single-line chips, tnum on title/label amount paths, denser spacing tokens | Completed & Merged | `naveen/ui-ux-phase1-design-system-b4ad` → `dev` (#5) | 242/242 tests across 61 suites |
+| **Complete UI/UX Phases 2–7** | Home period selector + Net Savings; Transactions filter sheet; Insights shared period engine; Subscriptions/Settings polish; cross-screen consistency | Completed & Tested | `naveen/ui-ux-phases-2-7-b4ad` | 243/243 tests across 61 suites; 0 failures → `v1.0.0-rc13` |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -97,17 +98,23 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 
 ---
 
+## Complete UI/UX Phases 2–7 (`v1.0.0-rc13`)
+
+**Status:** Completed & Tested on `naveen/ui-ux-phases-2-7-b4ad`
+
+- **Phase 2 Home:** Single-row `CashFlowPeriodSelector` (`[Kind ▼] [‹] [range] [›]`); Net Savings hero without duplicate Balance row; MoneyText / single-line / compact badges across net worth, bills, recent.
+- **Phase 3 Transactions:** Filters move to `ModalBottomSheet`; searchable account/category pickers; dense list rows with `MoneyText` + shared status badges.
+- **Phase 4 Insights:** Shares Home financial period prefs via `FinancialPeriodResolver` + `resolvedPeriod`; extreme `%` takeaways capped (`formatInsightPercent`); callout titles single-line.
+- **Phase 5 Subscriptions:** Dense list rows, MoneyText portfolio/obligation/candidate amounts, scroll chip group for obligation kinds.
+- **Phase 6 Settings:** Borderless settings rows (`CashFlowSettingsRow`), theme `CashFlowChipGroup(Flow)`, dynamic-color switch row; Insights period copy updated.
+- **Phase 7:** Full `assembleDebug` + unit suite green (243 tests).
+
 ## Complete UI/UX Phase 1 — Shared Design System (2026-12-03)
 
-**Status:** Completed & Tested on `naveen/ui-ux-phase1-design-system-b4ad` — **STOP for approval before Phases 2–7**
+**Status:** Completed & Merged via #5 into `dev`
 
-- **Typography / amounts:** `titleMedium`, `titleSmall`, and `labelLarge` now bake in tabular numerals; `CashFlowAmountStyles` + `CashFlowAmountText` for explicit amount paths; `MoneyText` gains ellipsis / end-align / preformatted-string overload.
-- **Surfaces:** `CashFlowSurfaceVariant` (`Standard` / `Dense` / `Borderless` / `Nested`) on `CashFlowCard`; new `CashFlowListSurface` for stacked ledger/settings rows without loud borders.
-- **Chips / selection:** `CashFlowFilterChip`, `CashFlowChipGroup` (`Scroll` | `Flow`), single-line segmented labels; date presets and horizontal filter rows use the shared chip.
-- **List primitives (for later screen migration):** `CashFlowListRow`, `CashFlowAmountLabelRow`, `CashFlowSettingsRow`, `CashFlowSettingsSwitchRow`, `CashFlowMetricPair`.
-- **Badges / headers / buttons:** compact status badge, single-line section titles with tonal/text actions, buttons via `CashFlowSingleLineText`.
-- **Spacing tokens:** `listRowVertical`, `chipGap`, `cardDenseHorizontal`, `cardDenseVertical`.
-- **Out of scope this phase:** Home / Transactions / Insights / Subscriptions / Settings screen rewires (Phases 2–6).
+- **Typography / amounts:** `titleMedium`, `titleSmall`, and `labelLarge` bake in tabular numerals; `CashFlowAmountStyles` + `CashFlowAmountText`; `MoneyText` ellipsis / end-align / string overload.
+- **Surfaces / chips / list primitives:** `CashFlowSurfaceVariant`, `CashFlowListSurface`, `CashFlowFilterChip`, `CashFlowChipGroup`, `CashFlowListRow`, `CashFlowSettingsRow`, denser spacing tokens.
 
 ## Home/UI Polish (`v1.0.0-rc12`)
 

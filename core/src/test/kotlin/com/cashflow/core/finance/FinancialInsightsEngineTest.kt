@@ -375,4 +375,11 @@ class FinancialInsightsEngineTest {
             InsightKind.WEEKEND_SPEND_SPIKE,
         )
     }
+    @Test
+    fun formatInsightPercent_capsExtremeValues() {
+        assertThat(FinancialInsightsEngine.formatInsightPercent(java.math.BigDecimal("12.50"))).isEqualTo("12.5")
+        assertThat(FinancialInsightsEngine.formatInsightPercent(java.math.BigDecimal("2500"))).isEqualTo(">999")
+        assertThat(FinancialInsightsEngine.formatInsightPercent(java.math.BigDecimal("-1800"))).isEqualTo(">999")
+    }
+
 }
