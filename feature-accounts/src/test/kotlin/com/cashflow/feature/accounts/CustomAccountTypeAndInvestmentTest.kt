@@ -86,12 +86,14 @@ class CustomAccountTypeAndInvestmentTest {
 
     @Test
     fun portfolio_grouping_uses_account_group_helpers() {
-        assertThat(AccountType.NPS.groupTitleLike()).isEqualTo("Retirement & Investments")
-        assertThat(AccountType.MUTUAL_FUND.groupTitleLike()).isEqualTo("Retirement & Investments")
+        assertThat(AccountType.NPS.groupTitleLike()).isEqualTo("Retirement")
+        assertThat(AccountType.MUTUAL_FUND.groupTitleLike()).isEqualTo("Investments")
         assertThat(AccountType.MUTUAL_FUND.accountGroup).isEqualTo(AccountGroup.INVESTMENTS)
         assertThat(AccountType.FIXED_DEPOSIT.accountGroup).isEqualTo(AccountGroup.BANKING)
         assertThat(AccountType.MEAL_BENEFIT.groupTitleLike()).isEqualTo("Meal & Benefit Cards")
-        assertThat(AccountType.CASH.groupTitleLike()).isEqualTo("Bank & Cash Accounts")
+        assertThat(AccountType.CASH.groupTitleLike()).isEqualTo("Bank & Cash")
+        assertThat(AccountType.CREDIT_CARD.groupTitleLike()).isEqualTo("Credit Cards")
+        assertThat(AccountType.LOAN.groupTitleLike()).isEqualTo("Loans")
 
         val overview = PortfolioOverviewCalculator.summarize(
             accounts = listOf(
@@ -127,8 +129,10 @@ class CustomAccountTypeAndInvestmentTest {
 }
 
 private fun AccountType.groupTitleLike(): String = when (accountsListGroup) {
-    AccountsListGroup.BANK_AND_CASH -> "Bank & Cash Accounts"
+    AccountsListGroup.BANK_AND_CASH -> "Bank & Cash"
     AccountsListGroup.MEAL_AND_BENEFIT -> "Meal & Benefit Cards"
-    AccountsListGroup.CREDIT_AND_LOANS -> "Credit Cards & Loans"
-    AccountsListGroup.RETIREMENT_AND_INVESTMENTS -> "Retirement & Investments"
+    AccountsListGroup.INVESTMENTS -> "Investments"
+    AccountsListGroup.RETIREMENT -> "Retirement"
+    AccountsListGroup.CREDIT_CARDS -> "Credit Cards"
+    AccountsListGroup.LOANS -> "Loans"
 }

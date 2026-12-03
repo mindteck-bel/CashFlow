@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-03 (Accounts / Login / Expense UX → `v1.0.0-rc15`)  
+**Last Updated:** 2026-12-03 (Accounts overview + mPIN reset + bank/UPI icons → `v1.0.0-rc16`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -88,6 +88,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Complete UI/UX Phase 1** | Shared design-system / core-ui primitives: card variants, list/settings rows, single-line chips, tnum on title/label amount paths, denser spacing tokens | Completed & Merged | `naveen/ui-ux-phase1-design-system-b4ad` → `dev` (#5) | 242/242 tests across 61 suites |
 | **Complete UI/UX Phases 2–7** | Home period selector + Net Savings; Transactions filter sheet; Insights shared period engine; Subscriptions/Settings polish; cross-screen consistency | Completed & Tested | `naveen/ui-ux-phases-2-7-b4ad` | 243/243 tests across 61 suites; 0 failures → `v1.0.0-rc13` |
 | **Accounts / Login / Expense UX** | Four expandable Accounts groups; login biometric-first (no phone screen lock / no mPIN eye); Expense payment-source filtering + custom-type eligibility (schema v7) | Completed & Tested | `naveen/accounts-login-expense-ux-6bfc` → `dev` | 256/256 tests across 66 suites; 0 failures → `v1.0.0-rc15` |
+| **Accounts layout + icons rc16** | Accounts overview cards (Net Worth / 4 assets / CC + Loans); mPIN attempt reset-on-success; bundled offline bank & UPI brand badges | Completed & Tested | `dev` | 259/259 tests across 67 suites; 0 failures → `v1.0.0-rc16` |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -98,6 +99,18 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
 
 ---
+
+## Accounts layout, mPIN reset & bank/UPI icons (`v1.0.0-rc16`)
+
+**Status:** Completed & Tested on `dev`
+
+- **Accounts overview:** Full-width Net Worth card (net worth + Total Assets/Liabilities + proportional % bar). No bank-reported balances, transfers, card bills, or available credit on this card. Four compact 2-column asset cards (Bank & Cash, Meal & Benefit, Investments, Retirement) navigate to detail lists. Separate Credit Cards and Loans cards (outstanding coral; available credit teal; utilisation bar; loan principal separate).
+- **Colour / calc:** Reuses `PortfolioOverviewCalculator` (extended with CC vs loan split, limits, counts). Available credit is not an asset. Missing investment valuation → "—" / "No valuation yet". Net worth = eligible assets − liabilities without double-counting meal/retirement/investments.
+- **Detail lists:** Keep name/type/masked #, balances, bank-reported + last updated, Matches Bank/Difference/Not Synced, edit/archive/details, prominent Add account.
+- **mPIN attempts:** Counter exists for exponential lockout ("Incorrect PIN (attempt N)"). Resets to 0 after successful mPIN or biometric unlock; lock-screen reopen refreshes status so stale attempt text cannot linger. Lockout policy unchanged.
+- **Bank & UPI icons:** Bundled monochrome/geometric badge vectors in `:core-ui` (`ic_brand_*`). Mapping via `InstitutionBrandCatalog` (institution name, SMS sender codes, UPI `sourceAppCode`, package names). Letter-badge fallback for unknowns. Offline-only — no CDN, no INTERNET.
+  - **Icon sources:** CashFlow-original rounded badges and geometric UPI marks (not redistributed trademark logo packs / not Clearbit). Brand accent colours are approximate for recognition only. Documented here for redistribution honesty.
+- **Verification:** `assembleDebug testDebugUnitTest :core:test` — 259/259 across 67 suites.
 
 ## Accounts / Login / Expense UX (`v1.0.0-rc15`)
 

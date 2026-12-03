@@ -23,7 +23,7 @@ class AccountsListGroupingTest {
     )
 
     @Test
-    fun groupActiveAccounts_uses_exactly_four_presentation_groups() {
+    fun groupActiveAccounts_splits_assets_credit_cards_and_loans() {
         val sections = groupActiveAccounts(
             listOf(
                 account("bank", AccountType.SAVINGS, 10_000_00L),
@@ -38,20 +38,30 @@ class AccountsListGroupingTest {
         assertThat(sections.map { it.group }).containsExactly(
             AccountsListGroup.BANK_AND_CASH,
             AccountsListGroup.MEAL_AND_BENEFIT,
-            AccountsListGroup.CREDIT_AND_LOANS,
-            AccountsListGroup.RETIREMENT_AND_INVESTMENTS,
+            AccountsListGroup.INVESTMENTS,
+            AccountsListGroup.RETIREMENT,
+            AccountsListGroup.CREDIT_CARDS,
+            AccountsListGroup.LOANS,
         ).inOrder()
         assertThat(sections.map { it.title }).containsExactly(
-            "Bank & Cash Accounts",
+            "Bank & Cash",
             "Meal & Benefit Cards",
-            "Credit Cards & Loans",
-            "Retirement & Investments",
+            "Investments",
+            "Retirement",
+            "Credit Cards",
+            "Loans",
         ).inOrder()
         assertThat(sections.first { it.group == AccountsListGroup.BANK_AND_CASH }.accounts.map { it.id })
             .containsExactly("bank", "cash")
         assertThat(sections.first { it.group == AccountsListGroup.MEAL_AND_BENEFIT }.accounts.map { it.id })
             .containsExactly("meal")
-        assertThat(sections.first { it.group == AccountsListGroup.RETIREMENT_AND_INVESTMENTS }.accounts.map { it.id })
-            .containsExactly("nps", "mf")
+        assertThat(sections.first { it.group == AccountsListGroup.INVESTMENTS }.accounts.map { it.id })
+            .containsExactly("mf")
+        assertThat(sections.first { it.group == AccountsListGroup.RETIREMENT }.accounts.map { it.id })
+            .containsExactly("nps")
+        assertThat(sections.first { it.group == AccountsListGroup.CREDIT_CARDS }.accounts.map { it.id })
+            .containsExactly("cc")
+        assertThat(sections.first { it.group == AccountsListGroup.LOANS }.accounts.map { it.id })
+            .containsExactly("loan")
     }
 }

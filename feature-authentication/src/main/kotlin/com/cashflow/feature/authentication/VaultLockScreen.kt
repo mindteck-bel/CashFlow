@@ -65,6 +65,12 @@ fun VaultLockScreen(
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
 
+    // Re-read vault lockout counters whenever this screen is shown so a prior successful
+    // unlock cannot leave stale "Incorrect PIN (attempt N)" text in a retained ViewModel.
+    LaunchedEffect(Unit) {
+        viewModel.refreshStatus()
+    }
+
     val lockActivity = activity
     val canOfferBiometric = state.biometricEnabled &&
         state.biometricAvailable &&

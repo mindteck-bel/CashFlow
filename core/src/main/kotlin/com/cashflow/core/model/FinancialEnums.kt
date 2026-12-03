@@ -100,17 +100,22 @@ enum class AccountType {
             -> false
         }
 
-    /** Four-section Accounts list grouping (presentation). */
+    /**
+     * Accounts overview / detail-list presentation groups.
+     * Credit cards and loans stay separate; investments and retirement stay separate.
+     */
     val accountsListGroup: AccountsListGroup
         get() = when (this) {
             BANK, SAVINGS, SALARY, CURRENT, FIXED_DEPOSIT, RECURRING_DEPOSIT,
             UPI_LINKED, WALLET, CASH, CUSTOM,
             -> AccountsListGroup.BANK_AND_CASH
             MEAL_BENEFIT -> AccountsListGroup.MEAL_AND_BENEFIT
-            CREDIT_CARD, LOAN, OTHER_BORROWING -> AccountsListGroup.CREDIT_AND_LOANS
+            CREDIT_CARD -> AccountsListGroup.CREDIT_CARDS
+            LOAN, OTHER_BORROWING -> AccountsListGroup.LOANS
             EPF, VPF, PPF, NPS, APY, SSY, OTHER_PENSION,
+            -> AccountsListGroup.RETIREMENT
             MUTUAL_FUND, BROKERAGE, BOND, SGB, GOLD, FNO_DERIVATIVES, OTHER_INVESTMENT,
-            -> AccountsListGroup.RETIREMENT_AND_INVESTMENTS
+            -> AccountsListGroup.INVESTMENTS
         }
 }
 
@@ -122,16 +127,19 @@ enum class AccountType {
 enum class AccountsListGroup {
     BANK_AND_CASH,
     MEAL_AND_BENEFIT,
-    CREDIT_AND_LOANS,
-    RETIREMENT_AND_INVESTMENTS,
+    INVESTMENTS,
+    RETIREMENT,
+    CREDIT_CARDS,
+    LOANS,
 }
 
 fun AccountGroup.toAccountsListGroup(): AccountsListGroup = when (this) {
     AccountGroup.BANKING, AccountGroup.EVERYDAY_MONEY, AccountGroup.CUSTOM ->
         AccountsListGroup.BANK_AND_CASH
-    AccountGroup.CREDIT_AND_LIABILITIES -> AccountsListGroup.CREDIT_AND_LOANS
-    AccountGroup.RETIREMENT_AND_GOVERNMENT, AccountGroup.INVESTMENTS ->
-        AccountsListGroup.RETIREMENT_AND_INVESTMENTS
+    // Custom liability types without a loan/CC subtype default to the credit-cards list.
+    AccountGroup.CREDIT_AND_LIABILITIES -> AccountsListGroup.CREDIT_CARDS
+    AccountGroup.RETIREMENT_AND_GOVERNMENT -> AccountsListGroup.RETIREMENT
+    AccountGroup.INVESTMENTS -> AccountsListGroup.INVESTMENTS
 }
 
 @Serializable

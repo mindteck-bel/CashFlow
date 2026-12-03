@@ -1,25 +1,34 @@
 package com.cashflow.feature.accounts
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -27,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,14 +47,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +73,7 @@ import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.finance.AccountBalanceReconciler
 import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.finance.ReconciliationStatus
+import com.cashflow.core.finance.ValueProvenance
 import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.AccountsListGroup
@@ -62,18 +81,21 @@ import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
 import com.cashflow.core.time.CashFlowDateFormatter
-import com.cashflow.core.finance.PortfolioOverviewCalculator
+import com.cashflow.core.ui.branding.InstitutionBrandIcon
 import com.cashflow.core.ui.components.CashFlowCompactSelectField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.accounts.domain.AccountInput
+import com.cashflow.feature.accounts.domain.AccountPortfolioSummary
 import com.cashflow.feature.accounts.domain.ManualAdjustmentMode
 import com.cashflow.feature.accounts.domain.PendingDetectedAccountGroup
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.max
 
 private val CREATABLE_ACCOUNT_TYPES: List<AccountType> = listOf(
     AccountType.SAVINGS,
@@ -147,16 +169,12 @@ fun AccountManagementScreen(
     var loanEmiAmountInput by remember { mutableStateOf("") }
     var loanEmiDayInput by remember { mutableStateOf("") }
     var activePendingGroup by remember { mutableStateOf<PendingDetectedAccountGroup?>(null) }
+    var selectedGroup by remember { mutableStateOf<AccountsListGroup?>(null) }
     val groupedActiveAccounts = remember(state.activeAccounts, state.reconciliationsByAccountId) {
         groupActiveAccounts(state.activeAccounts, state.reconciliationsByAccountId)
     }
-    val expandedGroups = remember {
-        mutableStateMapOf(
-            AccountsListGroup.BANK_AND_CASH.name to true,
-            AccountsListGroup.MEAL_AND_BENEFIT.name to false,
-            AccountsListGroup.CREDIT_AND_LOANS.name to false,
-            AccountsListGroup.RETIREMENT_AND_INVESTMENTS.name to false,
-        )
+    val sectionsByGroup = remember(groupedActiveAccounts) {
+        groupedActiveAccounts.associateBy { it.group }
     }
 
     activePendingGroup?.let { group ->
@@ -179,133 +197,41 @@ fun AccountManagementScreen(
         )
     }
 
+    val detailGroup = selectedGroup
     FeatureShellScreen(
-        title = "Accounts",
+        title = if (detailGroup == null) "Accounts" else detailGroup.displayTitle(),
+        subtitle = if (detailGroup == null) "Manage your financial accounts" else null,
         isLoading = state.isLoading,
         loadingMessage = "Loading accounts & balances...",
-        onBack = onBack,
-    ) {
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            ) {
-                Column(
-                    modifier = Modifier.padding(CashFlowTheme.spacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Net worth overview",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = state.portfolioSummary.netWorth.formatDisplay(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(
-                                text = "Assets",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = state.portfolioSummary.totalAssets.formatDisplay(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Liabilities",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = state.portfolioSummary.totalLiabilities.formatDisplay(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                    Text(
-                        text = buildString {
-                            append("Bank & cash ${state.portfolioSummary.bankAndCashBalances.formatDisplay()}")
-                            if (state.portfolioSummary.mealBenefitBalances.amountMinor > 0L) {
-                                append(" • Meal cards ${state.portfolioSummary.mealBenefitBalances.formatDisplay()}")
-                            }
-                            append(" • Investments ${state.portfolioSummary.investmentValue.formatDisplay()}")
-                            append(" • Retirement ${state.portfolioSummary.retirementSavings.formatDisplay()}")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = "Bank reported ${state.portfolioSummary.totalReportedBalance?.formatDisplay() ?: "—"} • Investment values: ${
-                            with(PortfolioOverviewCalculator) {
-                                state.portfolioSummary.investmentProvenance.displayLabel()
-                            }
-                        }",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    if (state.portfolioSummary.excludedTransferVolume.amountMinor > 0L ||
-                        state.portfolioSummary.excludedCardSettlementVolume.amountMinor > 0L
-                    ) {
-                        Text(
-                            text = "Transfers: ${state.portfolioSummary.excludedTransferVolume.formatDisplay()} • Card bills: ${state.portfolioSummary.excludedCardSettlementVolume.formatDisplay()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                }
+        onBack = {
+            if (detailGroup != null) {
+                selectedGroup = null
+            } else {
+                onBack()
             }
-        }
-
-        if (state.portfolioSummary.totalAvailableCreditLimit.amountMinor > 0L) {
-            item(key = "available_credit_separate") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Available credit limit",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Not counted in assets or net worth",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(
-                            text = state.portfolioSummary.totalAvailableCreditLimit.formatDisplay(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+        },
+    ) {
+        if (detailGroup == null) {
+            item(key = "net_worth_card") {
+                NetWorthOverviewCard(summary = state.portfolioSummary)
+            }
+            item(key = "asset_cards_grid") {
+                AssetCategoryGrid(
+                    summary = state.portfolioSummary,
+                    onOpenGroup = { selectedGroup = it },
+                )
+            }
+            item(key = "credit_cards_card") {
+                CreditCardsOverviewCard(
+                    summary = state.portfolioSummary,
+                    onClick = { selectedGroup = AccountsListGroup.CREDIT_CARDS },
+                )
+            }
+            item(key = "loans_card") {
+                LoansOverviewCard(
+                    summary = state.portfolioSummary,
+                    onClick = { selectedGroup = AccountsListGroup.LOANS },
+                )
             }
         }
 
@@ -369,9 +295,18 @@ fun AccountManagementScreen(
             }
         }
 
-        item {
-            Button(onClick = { showAddForm = !showAddForm }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (showAddForm) "Close" else "+ Add account")
+        if (detailGroup == null || showAddForm) {
+            item(key = "add_account_cta") {
+                Button(
+                    onClick = { showAddForm = !showAddForm },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Add account" },
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (showAddForm) "Close" else "Add account")
+                }
             }
         }
 
@@ -552,36 +487,50 @@ fun AccountManagementScreen(
             }
         }
 
-        if (state.activeAccounts.isEmpty()) {
+        if (detailGroup != null) {
+            val section = sectionsByGroup[detailGroup]
+            val detailAccounts = section?.accounts.orEmpty()
+            if (detailAccounts.isEmpty()) {
+                item(key = "empty_group_${detailGroup.name}") {
+                    CashFlowEmptyView(
+                        title = "No ${detailGroup.displayTitle().lowercase()} yet",
+                        subtitle = "Add an account to track balances here.",
+                        actionLabel = "Add account",
+                        onAction = { showAddForm = true },
+                    )
+                }
+            } else {
+                items(
+                    items = detailAccounts,
+                    key = { it.id },
+                    contentType = { "account_card" },
+                ) { account ->
+                    AccountCard(
+                        account = account,
+                        reconciliation = state.reconciliationsByAccountId[account.id],
+                        onClick = { onOpenDetail(account.id) },
+                        onToggleArchive = { viewModel.setArchived(account.id, archived = true) },
+                    )
+                }
+            }
+        } else if (state.activeAccounts.isEmpty()) {
             item {
                 CashFlowEmptyView(
                     title = "No active accounts yet",
                     subtitle = "Add your bank, credit card, loan, wallet, or cash accounts.",
-                    actionLabel = "Add Account",
+                    actionLabel = "Add account",
                     onAction = { showAddForm = true },
                 )
             }
-        } else {
-            groupedActiveAccounts.forEach { section ->
-                val expanded = expandedGroups[section.key] == true
-                item(key = "account_section_${section.key}", contentType = "account_group") {
-                    AccountGroupCard(
-                        section = section,
-                        expanded = expanded,
-                        onToggle = {
-                            expandedGroups[section.key] = !expanded
-                        },
-                        reconciliationsByAccountId = state.reconciliationsByAccountId,
-                        onOpenDetail = onOpenDetail,
-                        onToggleArchive = { id -> viewModel.setArchived(id, archived = true) },
-                    )
-                }
-            }
         }
 
-        if (state.archivedAccounts.isNotEmpty()) {
+        if (detailGroup == null && state.archivedAccounts.isNotEmpty()) {
             item(key = "archived_accounts_header", contentType = "section_header") {
-                Text("Archived Accounts (${state.archivedAccounts.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Archived Accounts (${state.archivedAccounts.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
             items(
                 items = state.archivedAccounts,
@@ -710,78 +659,440 @@ private fun PendingAccountConfirmationDialog(
 }
 
 @Composable
-private fun AccountGroupCard(
-    section: AccountSection,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    reconciliationsByAccountId: Map<String, AccountReconciliationResult>,
-    onOpenDetail: (String) -> Unit,
-    onToggleArchive: (String) -> Unit,
-) {
+private fun NetWorthOverviewCard(summary: AccountPortfolioSummary) {
+    val semantics = CashFlowTheme.semanticColors
+    val assets = summary.totalAssets.amountMinor.toDouble()
+    val liabilities = summary.totalLiabilities.amountMinor.toDouble()
+    val total = max(assets + liabilities, 1.0)
+    val assetShare = (assets / total).toFloat().coerceIn(0f, 1f)
+    val liabilityShare = 1f - assetShare
+    val assetPct = BigDecimal(assets * 100.0 / total).setScale(1, RoundingMode.HALF_UP)
+    val liabilityPct = BigDecimal(liabilities * 100.0 / total).setScale(1, RoundingMode.HALF_UP)
+
     Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = "Net worth ${summary.netWorth.formatDisplay()}" },
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        listOf(semantics.heroGradientStart, semantics.heroGradientEnd),
+                    ),
+                )
+                .padding(CashFlowTheme.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountBalanceWallet,
+                    contentDescription = null,
+                    tint = semantics.heroContentMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Net worth",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = semantics.heroContentMuted,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Net worth equals eligible assets minus liabilities",
+                    tint = semantics.heroContentMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Text(
+                text = summary.netWorth.formatDisplay(),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = semantics.heroContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Text("Assets", style = MaterialTheme.typography.labelSmall, color = semantics.heroContentMuted)
                     Text(
-                        text = section.title,
-                        style = MaterialTheme.typography.titleSmall,
+                        text = summary.totalAssets.formatDisplay(),
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "${section.accounts.size} account${if (section.accounts.size == 1) "" else "s"} • ${section.aggregateLabel}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = semantics.heroIncome,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .width(1.dp)
+                        .height(36.dp)
+                        .background(semantics.heroContentMuted.copy(alpha = 0.35f)),
+                )
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("Liabilities", style = MaterialTheme.typography.labelSmall, color = semantics.heroContentMuted)
                     Text(
-                        text = section.aggregateAmount.formatDisplay(),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .size(22.dp),
+                        text = summary.totalLiabilities.formatDisplay(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = semantics.heroExpense,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    section.accounts.forEachIndexed { index, account ->
-                        AccountCard(
-                            account = account,
-                            reconciliation = reconciliationsByAccountId[account.id],
-                            onClick = { onOpenDetail(account.id) },
-                            onToggleArchive = { onToggleArchive(account.id) },
-                            compact = true,
-                            showDivider = index < section.accounts.lastIndex,
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.25f)),
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(max(assetShare, 0.001f))
+                                .height(10.dp)
+                                .background(semantics.heroIncome),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(max(liabilityShare, 0.001f))
+                                .height(10.dp)
+                                .background(semantics.heroExpense),
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "$assetPct%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantics.heroIncome,
+                    )
+                    Text(
+                        text = "$liabilityPct%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantics.heroExpense,
+                    )
                 }
             }
         }
     }
 }
+
+@Composable
+private fun AssetCategoryGrid(
+    summary: AccountPortfolioSummary,
+    onOpenGroup: (AccountsListGroup) -> Unit,
+) {
+    val investmentMissing = summary.investmentProvenance == ValueProvenance.NONE
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactAssetCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.AccountBalance,
+                title = "Bank & Cash",
+                amountText = summary.bankAndCashBalances.formatDisplay(),
+                countText = accountCountLabel(summary.bankAndCashAccountCount),
+                onClick = { onOpenGroup(AccountsListGroup.BANK_AND_CASH) },
+            )
+            CompactAssetCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Restaurant,
+                title = "Meal & Benefit Cards",
+                amountText = summary.mealBenefitBalances.formatDisplay(),
+                countText = accountCountLabel(summary.mealBenefitAccountCount),
+                onClick = { onOpenGroup(AccountsListGroup.MEAL_AND_BENEFIT) },
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CompactAssetCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.ShowChart,
+                title = "Investments",
+                amountText = if (investmentMissing) "—" else summary.investmentValue.formatDisplay(),
+                countText = if (investmentMissing) {
+                    "No valuation yet"
+                } else {
+                    accountCountLabel(summary.investmentAccountCount)
+                },
+                onClick = { onOpenGroup(AccountsListGroup.INVESTMENTS) },
+            )
+            CompactAssetCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Savings,
+                title = "Retirement",
+                amountText = summary.retirementSavings.formatDisplay(),
+                countText = accountCountLabel(summary.retirementAccountCount),
+                onClick = { onOpenGroup(AccountsListGroup.RETIREMENT) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactAssetCard(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
+    amountText: String,
+    countText: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = modifier
+            .semantics { role = Role.Button; contentDescription = "$title $amountText $countText" }
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = amountText,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreditCardsOverviewCard(
+    summary: AccountPortfolioSummary,
+    onClick: () -> Unit,
+) {
+    val semantics = CashFlowTheme.semanticColors
+    val limit = summary.totalCreditLimit.amountMinor
+    val outstanding = summary.creditCardOutstanding.amountMinor
+    val utilisation = if (limit > 0L) {
+        outstanding.toDouble() / limit.toDouble()
+    } else {
+        0.0
+    }
+    val utilisationPct = BigDecimal(utilisation * 100.0).setScale(1, RoundingMode.HALF_UP)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                role = Role.Button
+                contentDescription = "Credit cards outstanding ${summary.creditCardOutstanding.formatDisplay()}"
+            }
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.CreditCard,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Credit Cards", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Outstanding", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = summary.creditCardOutstanding.formatDisplay(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = semantics.expense,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                    Text("Available credit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = summary.totalAvailableCreditLimit.formatDisplay(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (limit > 0L) {
+                LinearProgressIndicator(
+                    progress = { utilisation.toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Utilisation: $utilisationPct%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Limit: ${summary.totalCreditLimit.formatDisplay()} · ${accountCountLabel(summary.creditCardAccountCount)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Text(
+                    text = accountCountLabel(summary.creditCardAccountCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoansOverviewCard(
+    summary: AccountPortfolioSummary,
+    onClick: () -> Unit,
+) {
+    val semantics = CashFlowTheme.semanticColors
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics {
+                role = Role.Button
+                contentDescription = "Loans principal ${summary.loanPrincipalOutstanding.formatDisplay()}"
+            }
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Payments,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Loans", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "Principal outstanding",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = summary.loanPrincipalOutstanding.formatDisplay(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = semantics.expense,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = accountCountLabel(summary.loanAccountCount),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun accountCountLabel(count: Int): String =
+    if (count == 1) "1 account" else "$count accounts"
 
 @Composable
 private fun AccountCard(
@@ -810,25 +1121,37 @@ private fun AccountCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .weight(1f)
                         .clickable(onClick = onClick),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        account.name,
-                        style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                    InstitutionBrandIcon(
+                        institutionName = account.institutionName ?: account.name,
+                        size = if (compact) 32.dp else 36.dp,
                     )
-                    Text(
-                        text = buildString {
-                            append(account.accountType.displayLabel())
-                            account.maskedNumber?.let { append(" • ••••$it") }
-                                ?: account.institutionName?.let { append(" • $it") }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            account.name,
+                            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = buildString {
+                                append(account.accountType.displayLabel())
+                                account.maskedNumber?.let { append(" • ••••$it") }
+                                    ?: account.institutionName?.let { append(" • $it") }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 TextButton(onClick = onToggleArchive) {
                     Text(if (account.isArchived) "Restore" else "Archive")
@@ -1483,10 +1806,12 @@ fun AccountType.displayLabel(): String = when (this) {
 fun AccountType.groupTitle(): String = accountsListGroup.displayTitle()
 
 fun AccountsListGroup.displayTitle(): String = when (this) {
-    AccountsListGroup.BANK_AND_CASH -> "Bank & Cash Accounts"
+    AccountsListGroup.BANK_AND_CASH -> "Bank & Cash"
     AccountsListGroup.MEAL_AND_BENEFIT -> "Meal & Benefit Cards"
-    AccountsListGroup.CREDIT_AND_LOANS -> "Credit Cards & Loans"
-    AccountsListGroup.RETIREMENT_AND_INVESTMENTS -> "Retirement & Investments"
+    AccountsListGroup.INVESTMENTS -> "Investments"
+    AccountsListGroup.RETIREMENT -> "Retirement"
+    AccountsListGroup.CREDIT_CARDS -> "Credit Cards"
+    AccountsListGroup.LOANS -> "Loans"
 }
 
 internal data class AccountSection(
@@ -1533,7 +1858,9 @@ private fun aggregateForGroup(
     val currency = accounts.firstOrNull()?.currency ?: CurrencyCode.INR
     var total = 0L
     when (group) {
-        AccountsListGroup.CREDIT_AND_LOANS -> {
+        AccountsListGroup.CREDIT_CARDS,
+        AccountsListGroup.LOANS,
+        -> {
             accounts.forEach { account ->
                 val rec = reconciliationsByAccountId[account.id]
                 val outstanding = rec?.outstandingLiability?.amountMinor
@@ -1541,7 +1868,7 @@ private fun aggregateForGroup(
                     ?: kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor))
                 total = Math.addExact(total, outstanding)
             }
-            return Money(total, currency) to "outstanding"
+            return Money(total, currency) to if (group == AccountsListGroup.LOANS) "principal" else "outstanding"
         }
         AccountsListGroup.MEAL_AND_BENEFIT -> {
             accounts.forEach { account ->
@@ -1552,7 +1879,8 @@ private fun aggregateForGroup(
             return Money(total, currency) to "available"
         }
         AccountsListGroup.BANK_AND_CASH,
-        AccountsListGroup.RETIREMENT_AND_INVESTMENTS,
+        AccountsListGroup.INVESTMENTS,
+        AccountsListGroup.RETIREMENT,
         -> {
             accounts.forEach { account ->
                 val bal = reconciliationsByAccountId[account.id]?.calculatedBalance?.amountMinor

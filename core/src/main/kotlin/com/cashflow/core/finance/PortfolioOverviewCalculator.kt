@@ -40,10 +40,24 @@ data class ConsolidatedPortfolioOverview(
     val bankAndCashBalances: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     /** Meal/benefit prepaid balances — assets, but never mixed into bank & cash. */
     val mealBenefitBalances: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
+    /** Combined CC + loan principal (same as [totalLiabilities]; kept for callers). */
     val creditCardAndLoanOutstanding: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
+    /** Credit-card outstanding only — never mixed with loan principal in UI cards. */
+    val creditCardOutstanding: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
+    /** Loan / other-borrowing principal outstanding only. */
+    val loanPrincipalOutstanding: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
     val netWorth: PortfolioBucket = PortfolioBucket(Money.zero(currency)),
+    /** Sum of available credit across cards — not an asset. */
     val totalAvailableCreditLimit: Money = Money.zero(currency),
+    /** Sum of card credit limits (neutral). */
+    val totalCreditLimit: Money = Money.zero(currency),
     val ownedAccountCount: Int = 0,
+    val bankAndCashAccountCount: Int = 0,
+    val mealBenefitAccountCount: Int = 0,
+    val investmentAccountCount: Int = 0,
+    val retirementAccountCount: Int = 0,
+    val creditCardAccountCount: Int = 0,
+    val loanAccountCount: Int = 0,
 )
 
 object PortfolioOverviewCalculator {
@@ -68,8 +82,16 @@ object PortfolioOverviewCalculator {
         var mealBenefitMinor = 0L
         var retirementMinor = 0L
         var investmentAccountLedgerMinor = 0L
-        var liabilityMinor = 0L
+        var creditCardMinor = 0L
+        var loanMinor = 0L
         var availableCreditMinor = 0L
+        var creditLimitMinor = 0L
+        var bankCashCount = 0
+        var mealBenefitCount = 0
+        var investmentCount = 0
+        var retirementCount = 0
+        var creditCardCount = 0
+        var loanCount = 0
 
         for (account in ownedActive) {
             val rec = reconciliations[account.id]
@@ -85,41 +107,57 @@ object PortfolioOverviewCalculator {
                                 minOf(0L, rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor),
                             )
                         }
-                    liabilityMinor = Math.addExact(liabilityMinor, outstanding)
                     if (account.accountType == AccountType.CREDIT_CARD) {
+                        creditCardMinor = Math.addExact(creditCardMinor, outstanding)
+                        creditCardCount++
                         val avail = rec?.availableCreditLimit?.amountMinor ?: account.availableCreditLimitMinor
                         if (avail != null && avail > 0L) {
                             availableCreditMinor = Math.addExact(availableCreditMinor, avail)
                         }
+                        val limit = account.creditLimitMinor
+                            ?: if (avail != null) Math.addExact(outstanding, avail) else null
+                        if (limit != null && limit > 0L) {
+                            creditLimitMinor = Math.addExact(creditLimitMinor, limit)
+                        }
+                    } else {
+                        loanMinor = Math.addExact(loanMinor, outstanding)
+                        loanCount++
                     }
                 }
                 account.accountType.isMealBenefit -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     mealBenefitMinor = Math.addExact(mealBenefitMinor, bal)
+                    mealBenefitCount++
                 }
                 account.accountType.isBankOrCashBalance -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     bankCashMinor = Math.addExact(bankCashMinor, bal)
+                    bankCashCount++
                 }
                 account.accountType.isDeposit -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     depositMinor = Math.addExact(depositMinor, bal)
+                    bankCashCount++
                 }
                 account.accountType.isRetirement -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     retirementMinor = Math.addExact(retirementMinor, bal)
+                    retirementCount++
                 }
                 account.accountType.isInvestment -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     investmentAccountLedgerMinor = Math.addExact(investmentAccountLedgerMinor, bal)
+                    investmentCount++
                 }
                 else -> {
                     // CUSTOM and any unclassified asset: treat as bank/cash-like ledger asset
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     bankCashMinor = Math.addExact(bankCashMinor, bal)
+                    bankCashCount++
                 }
             }
         }
+        val liabilityMinor = Math.addExact(creditCardMinor, loanMinor)
 
         val holdingValue = summarizeHoldings(
             holdings = holdings.filter { !it.isArchived && it.currency == currency },
@@ -175,9 +213,24 @@ object PortfolioOverviewCalculator {
                 Money(liabilityMinor, currency),
                 ValueProvenance.LEDGER_CALCULATED,
             ),
+            creditCardOutstanding = PortfolioBucket(
+                Money(creditCardMinor, currency),
+                ValueProvenance.LEDGER_CALCULATED,
+            ),
+            loanPrincipalOutstanding = PortfolioBucket(
+                Money(loanMinor, currency),
+                ValueProvenance.LEDGER_CALCULATED,
+            ),
             netWorth = PortfolioBucket(Money(netWorthMinor, currency), ValueProvenance.MIXED),
             totalAvailableCreditLimit = Money(availableCreditMinor, currency),
+            totalCreditLimit = Money(creditLimitMinor, currency),
             ownedAccountCount = ownedActive.size,
+            bankAndCashAccountCount = bankCashCount,
+            mealBenefitAccountCount = mealBenefitCount,
+            investmentAccountCount = investmentCount,
+            retirementAccountCount = retirementCount,
+            creditCardAccountCount = creditCardCount,
+            loanAccountCount = loanCount,
         )
     }
 

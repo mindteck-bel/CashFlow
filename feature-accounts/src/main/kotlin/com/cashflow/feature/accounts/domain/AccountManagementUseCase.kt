@@ -88,11 +88,20 @@ data class AccountPortfolioSummary(
     val totalLiabilities: Money = Money.zero(currency),
     val netWorth: Money = netCalculatedBalance,
     val totalAvailableCreditLimit: Money = Money.zero(currency),
+    val totalCreditLimit: Money = Money.zero(currency),
     val investmentValue: Money = Money.zero(currency),
     val retirementSavings: Money = Money.zero(currency),
     val bankAndCashBalances: Money = Money.zero(currency),
     val mealBenefitBalances: Money = Money.zero(currency),
+    val creditCardOutstanding: Money = Money.zero(currency),
+    val loanPrincipalOutstanding: Money = Money.zero(currency),
     val investmentProvenance: ValueProvenance = ValueProvenance.NONE,
+    val bankAndCashAccountCount: Int = 0,
+    val mealBenefitAccountCount: Int = 0,
+    val investmentAccountCount: Int = 0,
+    val retirementAccountCount: Int = 0,
+    val creditCardAccountCount: Int = 0,
+    val loanAccountCount: Int = 0,
 )
 
 /**
@@ -775,11 +784,20 @@ class AccountManagementUseCase @Inject constructor(
                 totalLiabilities = overview.totalLiabilities.amount,
                 netWorth = overview.netWorth.amount,
                 totalAvailableCreditLimit = overview.totalAvailableCreditLimit,
+                totalCreditLimit = overview.totalCreditLimit,
                 investmentValue = overview.investmentValue.amount,
                 retirementSavings = overview.retirementSavings.amount,
                 bankAndCashBalances = overview.bankAndCashBalances.amount,
                 mealBenefitBalances = overview.mealBenefitBalances.amount,
+                creditCardOutstanding = overview.creditCardOutstanding.amount,
+                loanPrincipalOutstanding = overview.loanPrincipalOutstanding.amount,
                 investmentProvenance = overview.investmentValue.provenance,
+                bankAndCashAccountCount = overview.bankAndCashAccountCount,
+                mealBenefitAccountCount = overview.mealBenefitAccountCount,
+                investmentAccountCount = overview.investmentAccountCount,
+                retirementAccountCount = overview.retirementAccountCount,
+                creditCardAccountCount = overview.creditCardAccountCount,
+                loanAccountCount = overview.loanAccountCount,
             )
         }
     }

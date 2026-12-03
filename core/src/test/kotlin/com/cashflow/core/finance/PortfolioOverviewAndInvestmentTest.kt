@@ -87,9 +87,10 @@ class PortfolioOverviewAndInvestmentTest {
         assertThat(AccountType.CUSTOM.isPaymentCapableSource).isFalse()
         assertThat(AccountType.SAVINGS.accountsListGroup.name).isEqualTo("BANK_AND_CASH")
         assertThat(AccountType.MEAL_BENEFIT.accountsListGroup.name).isEqualTo("MEAL_AND_BENEFIT")
-        assertThat(AccountType.CREDIT_CARD.accountsListGroup.name).isEqualTo("CREDIT_AND_LOANS")
-        assertThat(AccountType.NPS.accountsListGroup.name).isEqualTo("RETIREMENT_AND_INVESTMENTS")
-        assertThat(AccountType.MUTUAL_FUND.accountsListGroup.name).isEqualTo("RETIREMENT_AND_INVESTMENTS")
+        assertThat(AccountType.CREDIT_CARD.accountsListGroup.name).isEqualTo("CREDIT_CARDS")
+        assertThat(AccountType.LOAN.accountsListGroup.name).isEqualTo("LOANS")
+        assertThat(AccountType.NPS.accountsListGroup.name).isEqualTo("RETIREMENT")
+        assertThat(AccountType.MUTUAL_FUND.accountsListGroup.name).isEqualTo("INVESTMENTS")
     }
 
     @Test
@@ -175,9 +176,27 @@ class PortfolioOverviewAndInvestmentTest {
         assertThat(overview.investmentValue.amount.amountMinor).isEqualTo(30_000_00L)
         assertThat(overview.investmentValue.provenance).isEqualTo(ValueProvenance.MANUAL)
         assertThat(overview.totalLiabilities.amount.amountMinor).isEqualTo(20_000_00L)
+        assertThat(overview.creditCardOutstanding.amount.amountMinor).isEqualTo(20_000_00L)
+        assertThat(overview.loanPrincipalOutstanding.amount.amountMinor).isEqualTo(0L)
+        assertThat(overview.totalCreditLimit.amountMinor).isEqualTo(100_000_00L)
+        assertThat(overview.creditCardAccountCount).isEqualTo(1)
+        assertThat(overview.retirementAccountCount).isEqualTo(1)
+        assertThat(overview.investmentAccountCount).isEqualTo(1)
         // assets = bank 100k + retirement 50k + investment 30k
         assertThat(overview.totalAssets.amount.amountMinor).isEqualTo(180_000_00L)
         assertThat(overview.netWorth.amount.amountMinor).isEqualTo(160_000_00L)
+    }
+
+    @Test
+    fun missing_investment_valuation_is_none_not_zero_asset_fiction() {
+        val mf = account("acc_mf", "MF Folio", AccountType.MUTUAL_FUND, 0L)
+        val overview = PortfolioOverviewCalculator.summarize(
+            accounts = listOf(mf),
+            transactions = emptyList(),
+            holdings = emptyList(),
+        )
+        assertThat(overview.investmentValue.amount.amountMinor).isEqualTo(0L)
+        assertThat(overview.investmentValue.provenance).isEqualTo(ValueProvenance.NONE)
     }
 
     @Test

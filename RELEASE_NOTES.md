@@ -1,12 +1,12 @@
-# CashFlow v1.0.0-rc15
+# CashFlow v1.0.0-rc16
 
 CashFlow is an offline-first, privacy-focused personal finance manager for Android. Every transaction, account, budget, goal, subscription, and audit event stays exclusively on your device inside an AES-256 encrypted SQLCipher vault.
 
-## What's new in rc15
+## What's new in rc16
 
-- **Accounts page:** Four expandable groups — Bank & Cash, Meal & Benefit Cards, Credit Cards & Loans, Retirement & Investments — with net worth overview and available credit kept separate from assets.
-- **Login:** Fingerprint/face unlock is prominent; phone screen-lock unlock and mPIN show/hide are removed. Biometrics auto-offer once, then fall back to mPIN without nagging.
-- **Expense entry:** Only payment-capable accounts appear (bank/cash/card/meal/eligible wallets). Loans, NPS/EPF, and investments stay out of everyday spending selectors unless you opt a custom type in.
+- **Accounts overview redesign:** Full-width Net Worth card (assets, liabilities, proportional bar) plus a 2×2 asset grid (Bank & Cash, Meal & Benefit, Investments, Retirement) and separate Credit Cards / Loans cards. Tap any card for its detail list. Missing investment valuation shows "—" / "No valuation yet" (never ₹0). Available credit stays off assets/net worth.
+- **mPIN attempt counter:** Incorrect PIN still shows "Incorrect PIN (attempt N)" for lockout security; the counter resets to 0 after a successful mPIN or biometric unlock (and on lock-screen reopen).
+- **Bank & UPI icons:** Bundled offline brand badges for major Indian banks and UPI apps (PhonePe, GPay, Paytm, BHIM, …), mapped by institution name / sender / `sourceAppCode`, with letter-badge fallback. No runtime CDN and no INTERNET permission.
 
 ## Highlights
 
@@ -18,8 +18,8 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Artifacts Included
 
-- `CashFlow-v1.0.0-rc15-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
-- `CashFlow-v1.0.0-rc15-release.aab` — Signed Android App Bundle.
+- `CashFlow-v1.0.0-rc16-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
+- `CashFlow-v1.0.0-rc16-release.aab` — Signed Android App Bundle.
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ## Installation & Sideloading Notes

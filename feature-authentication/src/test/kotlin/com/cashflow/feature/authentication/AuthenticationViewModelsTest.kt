@@ -192,6 +192,43 @@ class AuthenticationViewModelsTest {
     }
 
     @Test
+    fun `VaultLockViewModel resets failed attempt counter after successful PIN unlock`(): Unit = runBlocking {
+        vaultManager.createVault("84729163".toCharArray())
+        sessionManager.lock("TEST_LOCK")
+
+        val vm = VaultLockViewModel(
+            vaultManager = vaultManager,
+            vaultSessionManager = sessionManager,
+            biometricAuthHelper = biometricAuthHelper,
+            environmentIntegrityChecker = environmentIntegrityChecker,
+            dispatchers = dispatchers,
+        )
+        try {
+            vm.unlockWithPin("00000000".toCharArray())
+            awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.failedAttempts == 1 }
+            assertThat(vm.uiState.value.errorMessage).contains("Incorrect PIN (attempt 1)")
+
+            vm.unlockWithPin("11111111".toCharArray())
+            awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.failedAttempts == 2 }
+            assertThat(vm.uiState.value.errorMessage).contains("Incorrect PIN (attempt 2)")
+
+            vm.unlockWithPin("84729163".toCharArray())
+            awaitCondition {
+                !vm.uiState.value.isBusy && sessionManager.sessionState.value is VaultSessionState.Unlocked
+            }
+            assertThat(vm.uiState.value.failedAttempts).isEqualTo(0)
+            assertThat(vm.uiState.value.errorMessage).isNull()
+
+            sessionManager.lock("TEST_LOCK_AGAIN")
+            vm.refreshStatus()
+            assertThat(vm.uiState.value.failedAttempts).isEqualTo(0)
+            assertThat(vm.uiState.value.errorMessage).isNull()
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun `VaultLockViewModel enforces exponential lockout and recovers PIN via Recovery Key`(): Unit = runBlocking {
         val created = (vaultManager.createVault("84729163".toCharArray()) as AppResult.Success).value
         sessionManager.lock("TEST_LOCK")

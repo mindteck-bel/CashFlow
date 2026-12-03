@@ -379,6 +379,12 @@ class VaultLockViewModel @Inject constructor(
                 lockoutRemainingSeconds = status.lockoutRemainingSeconds,
                 tamperDetected = status.tamperDetected,
                 environmentReport = envReport,
+                // Clear stale "Incorrect PIN (attempt N)" after a successful unlock reset the counter.
+                errorMessage = if (status.failedAttempts == 0 && status.lockoutRemainingSeconds == 0L) {
+                    null
+                } else {
+                    it.errorMessage
+                },
             )
         }
         if (status.lockoutRemainingSeconds > 0L) {
@@ -486,15 +492,31 @@ class VaultLockViewModel @Inject constructor(
                                     val res = withContext(dispatchers.io) {
                                         vaultManager.unlockWithBiometric(outcome.cipher)
                                     }
-                                    if (res is VaultAuthResult.BiometricKeyInvalidated) {
-                                        _uiState.update {
-                                            it.copy(
-                                                biometricEnabled = false,
-                                                keyInvalidatedBanner = "Fingerprints or face data changed on this phone. Enter your 6-digit mPIN to turn biometric unlock back on.",
-                                            )
+                                    when (res) {
+                                        VaultAuthResult.Unlocked -> {
+                                            _uiState.update {
+                                                it.copy(
+                                                    isBusy = false,
+                                                    failedAttempts = 0,
+                                                    lockoutRemainingSeconds = 0L,
+                                                    errorMessage = null,
+                                                    keyInvalidatedBanner = null,
+                                                    keystoreCorruptedBanner = null,
+                                                )
+                                            }
                                         }
-                                    } else if (res is VaultAuthResult.Error) {
-                                        _uiState.update { it.copy(errorMessage = res.message) }
+                                        VaultAuthResult.BiometricKeyInvalidated -> {
+                                            _uiState.update {
+                                                it.copy(
+                                                    biometricEnabled = false,
+                                                    keyInvalidatedBanner = "Fingerprints or face data changed on this phone. Enter your 6-digit mPIN to turn biometric unlock back on.",
+                                                )
+                                            }
+                                        }
+                                        is VaultAuthResult.Error -> {
+                                            _uiState.update { it.copy(errorMessage = res.message) }
+                                        }
+                                        else -> Unit
                                     }
                                 }
                             }

@@ -66,6 +66,7 @@ import com.cashflow.core.designsystem.theme.CashFlowTheme
 import com.cashflow.core.designsystem.theme.withTabularNumerals
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.intelligence.UpiAppAttribution
+import com.cashflow.core.ui.branding.InstitutionBrandIcon
 import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.MerchantRuleMatchField
@@ -552,6 +553,11 @@ private fun TransactionRowCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            InstitutionBrandIcon(
+                institutionName = accountName,
+                senderOrSourceCode = txn.sourceAppCode,
+                size = 36.dp,
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 CashFlowSingleLineText(
                     text = title,
