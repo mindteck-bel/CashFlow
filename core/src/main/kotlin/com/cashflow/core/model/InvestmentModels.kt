@@ -10,6 +10,11 @@ data class CustomAccountType(
     val name: String,
     val accountGroup: AccountGroup = AccountGroup.CUSTOM,
     val assetLiabilityKind: AssetLiabilityKind = AssetLiabilityKind.ASSET,
+    /**
+     * Explicit opt-in: custom types are never inferred as expense payment sources by name.
+     * Defaults to false so existing custom types stay ineligible until the user enables this.
+     */
+    val isPaymentSourceEligible: Boolean = false,
     val iconKey: String = "custom",
     val colorToken: String = "teal",
     val parentTypeId: String? = null,

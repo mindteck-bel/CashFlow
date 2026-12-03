@@ -12,6 +12,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -113,6 +114,21 @@ class CustomAccountTypesViewModel @Inject constructor(
             }
         }
     }
+
+    fun setPaymentSourceEligible(id: String, eligible: Boolean) {
+        viewModelScope.launch {
+            when (val res = useCase.setPaymentSourceEligible(id, eligible)) {
+                is AppResult.Success -> {
+                    messageFlow.value = if (eligible) {
+                        "“${res.value.name}” can be used for expenses"
+                    } else {
+                        "“${res.value.name}” hidden from expense payment sources"
+                    }
+                }
+                is AppResult.Failure -> messageFlow.value = res.error.message
+            }
+        }
+    }
 }
 
 fun NavGraphBuilder.customAccountTypesNavGraph(onBack: () -> Unit) {
@@ -130,6 +146,7 @@ fun CustomAccountTypesScreen(
     var nameInput by remember { mutableStateOf("") }
     var groupInput by remember { mutableStateOf(AccountGroup.CUSTOM) }
     var kindInput by remember { mutableStateOf(AssetLiabilityKind.ASSET) }
+    var paymentEligibleInput by remember { mutableStateOf(false) }
     var colorInput by remember { mutableStateOf("teal") }
 
     FeatureShellScreen(
@@ -185,6 +202,24 @@ fun CustomAccountTypesScreen(
                         optionLabel = { it.replaceFirstChar { c -> c.uppercase() } },
                         onSelected = { colorInput = it },
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Use for expenses", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Only when this type can pay for purchases (wallet-like). Off by default.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = paymentEligibleInput,
+                            onCheckedChange = { paymentEligibleInput = it },
+                        )
+                    }
                     Button(
                         onClick = {
                             viewModel.create(
@@ -192,10 +227,12 @@ fun CustomAccountTypesScreen(
                                     name = nameInput,
                                     accountGroup = groupInput,
                                     assetLiabilityKind = kindInput,
+                                    isPaymentSourceEligible = paymentEligibleInput,
                                     colorToken = colorInput,
                                 ),
                             )
                             nameInput = ""
+                            paymentEligibleInput = false
                         },
                         enabled = nameInput.trim().length >= 2,
                         modifier = Modifier.fillMaxWidth(),
@@ -227,6 +264,9 @@ fun CustomAccountTypesScreen(
                     type = type,
                     onArchive = { viewModel.archive(type.id) },
                     onRename = { viewModel.rename(type.id, it) },
+                    onPaymentEligibleChange = { eligible ->
+                        viewModel.setPaymentSourceEligible(type.id, eligible)
+                    },
                 )
             }
         }
@@ -253,6 +293,7 @@ private fun CustomTypeRow(
     onArchive: (() -> Unit)?,
     onRename: ((String) -> Unit)?,
     onRestore: (() -> Unit)? = null,
+    onPaymentEligibleChange: ((Boolean) -> Unit)? = null,
 ) {
     var editing by remember(type.id) { mutableStateOf(false) }
     var renameInput by remember(type.id, type.name) { mutableStateOf(type.name) }
@@ -274,12 +315,23 @@ private fun CustomTypeRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(type.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "${type.accountGroup.displayLabel()} • ${
-                            when (type.assetLiabilityKind) {
-                                AssetLiabilityKind.ASSET -> "Asset"
-                                AssetLiabilityKind.LIABILITY -> "Liability"
-                            }
-                        }",
+                        buildString {
+                            append(type.accountGroup.displayLabel())
+                            append(" • ")
+                            append(
+                                when (type.assetLiabilityKind) {
+                                    AssetLiabilityKind.ASSET -> "Asset"
+                                    AssetLiabilityKind.LIABILITY -> "Liability"
+                                },
+                            )
+                            append(
+                                if (type.isPaymentSourceEligible) {
+                                    " • Expense payment source"
+                                } else {
+                                    " • Not for expenses"
+                                },
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -296,6 +348,19 @@ private fun CustomTypeRow(
                     if (onRestore != null) {
                         Button(onClick = onRestore) { Text("Restore") }
                     }
+                }
+            }
+            if (onPaymentEligibleChange != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Use for expenses", style = MaterialTheme.typography.bodySmall)
+                    Switch(
+                        checked = type.isPaymentSourceEligible,
+                        onCheckedChange = onPaymentEligibleChange,
+                    )
                 }
             }
             if (editing && onRename != null) {
@@ -321,10 +386,10 @@ private fun CustomTypeRow(
 }
 
 private fun AccountGroup.displayLabel(): String = when (this) {
-    AccountGroup.BANKING -> "Banking"
-    AccountGroup.CREDIT_AND_LIABILITIES -> "Credit & Loans"
+    AccountGroup.BANKING -> "Bank & cash"
+    AccountGroup.CREDIT_AND_LIABILITIES -> "Credit cards & loans"
     AccountGroup.RETIREMENT_AND_GOVERNMENT -> "Retirement"
     AccountGroup.INVESTMENTS -> "Investments"
-    AccountGroup.EVERYDAY_MONEY -> "Everyday money"
+    AccountGroup.EVERYDAY_MONEY -> "Cash / wallet"
     AccountGroup.CUSTOM -> "Custom"
 }

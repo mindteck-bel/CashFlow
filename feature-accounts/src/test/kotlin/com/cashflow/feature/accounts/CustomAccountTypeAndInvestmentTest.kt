@@ -7,6 +7,7 @@ import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountGroup
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.AccountsListGroup
 import com.cashflow.core.model.AssetLiabilityKind
 import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.InstrumentKind
@@ -85,9 +86,12 @@ class CustomAccountTypeAndInvestmentTest {
 
     @Test
     fun portfolio_grouping_uses_account_group_helpers() {
-        assertThat(AccountType.NPS.groupTitleLike()).isEqualTo("Retirement & Schemes")
+        assertThat(AccountType.NPS.groupTitleLike()).isEqualTo("Retirement & Investments")
+        assertThat(AccountType.MUTUAL_FUND.groupTitleLike()).isEqualTo("Retirement & Investments")
         assertThat(AccountType.MUTUAL_FUND.accountGroup).isEqualTo(AccountGroup.INVESTMENTS)
         assertThat(AccountType.FIXED_DEPOSIT.accountGroup).isEqualTo(AccountGroup.BANKING)
+        assertThat(AccountType.MEAL_BENEFIT.groupTitleLike()).isEqualTo("Meal & Benefit Cards")
+        assertThat(AccountType.CASH.groupTitleLike()).isEqualTo("Bank & Cash Accounts")
 
         val overview = PortfolioOverviewCalculator.summarize(
             accounts = listOf(
@@ -122,11 +126,9 @@ class CustomAccountTypeAndInvestmentTest {
     }
 }
 
-private fun AccountType.groupTitleLike(): String = when (accountGroup) {
-    AccountGroup.BANKING -> "Banking"
-    AccountGroup.CREDIT_AND_LIABILITIES -> "Credit & Loans"
-    AccountGroup.RETIREMENT_AND_GOVERNMENT -> "Retirement & Schemes"
-    AccountGroup.INVESTMENTS -> "Investments"
-    AccountGroup.EVERYDAY_MONEY -> "Everyday Money"
-    AccountGroup.CUSTOM -> "Custom"
+private fun AccountType.groupTitleLike(): String = when (accountsListGroup) {
+    AccountsListGroup.BANK_AND_CASH -> "Bank & Cash Accounts"
+    AccountsListGroup.MEAL_AND_BENEFIT -> "Meal & Benefit Cards"
+    AccountsListGroup.CREDIT_AND_LOANS -> "Credit Cards & Loans"
+    AccountsListGroup.RETIREMENT_AND_INVESTMENTS -> "Retirement & Investments"
 }

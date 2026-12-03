@@ -550,27 +550,11 @@ fun SecuritySettingsScreen(
                             onCheckedChange = { viewModel.setBiometricEnabled(it, activity) },
                         )
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Phone Screen Lock Fallback",
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                text = "Off by default. Turning this on lets your phone's screen PIN or pattern unlock CashFlow.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = state.vaultStatus.deviceCredentialEnabled,
-                            onCheckedChange = { viewModel.setDeviceCredentialEnabled(it, activity) },
-                        )
-                    }
+                    Text(
+                        text = "CashFlow unlocks with your 6-digit mPIN or fingerprint/face only — not your phone screen lock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

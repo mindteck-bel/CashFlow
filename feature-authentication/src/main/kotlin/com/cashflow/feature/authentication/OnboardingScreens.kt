@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhonelinkLock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Checkbox
@@ -31,7 +30,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -246,7 +244,7 @@ fun SecuritySetupScreen(
             item {
                 SecurityPillarCard(
                     title = "2. Optional Fingerprint or Face Unlock",
-                    body = "Quick biometric unlock. Using your phone's general screen lock stays off unless you turn it on.",
+                    body = "Quick biometric unlock that stays separate from your phone's general screen lock. Your CashFlow mPIN remains the primary key.",
                 )
             }
             item {
@@ -459,43 +457,6 @@ fun BiometricConfigScreen(
                             icon = Icons.Rounded.Fingerprint,
                             onClick = { viewModel.enrollStrongBiometric(activity) },
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-            item {
-                CashFlowCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PhonelinkLock,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                            Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
-                            Column {
-                                Text("Android Device Lock Fallback", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "OFF by default. Trade-off: allows your phone's screen PIN/pattern to unlock CashFlow in addition to your independent PIN.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(CashFlowTheme.spacing.sm))
-                        Switch(
-                            checked = state.deviceCredentialOptIn,
-                            enabled = state.deviceCredentialAvailable && activity != null,
-                            onCheckedChange = { checked ->
-                                viewModel.setDeviceCredentialOptIn(checked, activity)
-                            },
                         )
                     }
                 }

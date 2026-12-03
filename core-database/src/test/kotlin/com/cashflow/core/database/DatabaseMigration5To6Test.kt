@@ -100,7 +100,7 @@ class DatabaseMigration5To6Test {
             .addMigrations(*DatabaseMigrations.ALL)
             .build()
         try {
-            assertThat(CashFlowDatabase.SCHEMA_VERSION).isEqualTo(6)
+            assertThat(CashFlowDatabase.SCHEMA_VERSION).isEqualTo(7)
             val txns = roomDb.transactionDao().getByAccountId("acc_savings")
             assertThat(txns).hasSize(1)
             assertThat(txns.first().sourceAppCode).isNull()

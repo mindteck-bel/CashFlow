@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.backup.RoomBackupSnapshotStore
 import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomCustomAccountTypeRepository
 import com.cashflow.core.database.repository.RoomBalanceSnapshotRepository
 import com.cashflow.core.database.repository.RoomBudgetGoalRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
@@ -73,6 +74,7 @@ class Phase18DataIntegrityIntegrationTest {
 
     private lateinit var db: CashFlowDatabase
     private lateinit var accountRepo: RoomAccountRepository
+    private lateinit var customTypeRepo: RoomCustomAccountTypeRepository
     private lateinit var categoryRepo: RoomCategoryRepository
     private lateinit var merchantRepo: RoomMerchantRepository
     private lateinit var txnRepo: RoomTransactionRepository
@@ -98,6 +100,7 @@ class Phase18DataIntegrityIntegrationTest {
             .allowMainThreadQueries()
             .build()
         accountRepo = RoomAccountRepository { db }
+        customTypeRepo = RoomCustomAccountTypeRepository { db }
         categoryRepo = RoomCategoryRepository { db }
         merchantRepo = RoomMerchantRepository { db }
         txnRepo = RoomTransactionRepository { db }
@@ -130,6 +133,7 @@ class Phase18DataIntegrityIntegrationTest {
         txnUseCase = TransactionManagementUseCase(
             transactionRepository = txnRepo,
             accountRepository = accountRepo,
+            customAccountTypeRepository = customTypeRepo,
             merchantRepository = merchantRepo,
             clarificationRepository = clarificationRepo,
             merchantLearningEngine = learningEngine,

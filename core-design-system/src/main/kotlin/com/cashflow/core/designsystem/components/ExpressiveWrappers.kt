@@ -34,9 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,7 +42,6 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -666,7 +662,7 @@ fun CashFlowTonalButton(
 
 /**
  * 6-box OTP-style mPIN entry field supporting tap-to-focus, paste, backspace,
- * masked dots with optional visibility toggle, and error highlighting.
+ * always-masked dots, and error highlighting. Digits are never revealed in the UI.
  */
 @Composable
 fun CashFlowOtpPinField(
@@ -680,39 +676,18 @@ fun CashFlowOtpPinField(
     enabled: Boolean = true,
     onDone: (() -> Unit)? = null,
 ) {
-    var revealDigits by remember { mutableStateOf(false) }
     var isFocused by remember { mutableStateOf(false) }
     val hasError = !errorMessage.isNullOrBlank()
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!label.isNullOrBlank()) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Spacer(modifier = Modifier.width(1.dp))
-            }
-            IconButton(
-                onClick = { revealDigits = !revealDigits },
-                enabled = enabled,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = if (revealDigits) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (revealDigits) "Hide mPIN" else "Show mPIN",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
         }
-        Spacer(modifier = Modifier.height(6.dp))
         BasicTextField(
             value = value,
             onValueChange = { raw ->
@@ -786,7 +761,7 @@ fun CashFlowOtpPinField(
                         ) {
                             when {
                                 isFilled -> Text(
-                                    text = if (revealDigits) value[idx].toString() else "●",
+                                    text = "●",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,

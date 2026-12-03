@@ -333,7 +333,10 @@ data class VaultLockUiState(
     val isBusy: Boolean = false,
     val biometricEnabled: Boolean = false,
     val biometricAvailable: Boolean = false,
+    /** Retained for vault status parity; phone screen-lock unlock is no longer offered in UI. */
     val deviceCredentialEnabled: Boolean = false,
+    /** True after the one-shot auto biometric offer (or a manual prompt) so cancel does not re-open. */
+    val biometricAutoOfferConsumed: Boolean = false,
     val failedAttempts: Int = 0,
     val lockoutRemainingSeconds: Long = 0L,
     val tamperDetected: Boolean = false,
@@ -462,7 +465,10 @@ class VaultLockViewModel @Inject constructor(
         }
     }
 
-    fun launchStrongBiometricUnlock(activity: FragmentActivity) {
+    fun launchStrongBiometricUnlock(activity: FragmentActivity, fromAutoOffer: Boolean = false) {
+        if (_uiState.value.isBusy || _uiState.value.lockoutRemainingSeconds > 0L) return
+        if (fromAutoOffer && _uiState.value.biometricAutoOfferConsumed) return
+        _uiState.update { it.copy(biometricAutoOfferConsumed = true) }
         viewModelScope.launch {
             val prep = withContext(dispatchers.io) { vaultManager.prepareBiometricUnlockCipher() }
             when (prep) {
@@ -492,6 +498,7 @@ class VaultLockViewModel @Inject constructor(
                                     }
                                 }
                             }
+                            // Cancel / negative button: stay on mPIN; do not re-open biometric.
                             BiometricPromptResult.Cancelled -> Unit
                             BiometricPromptResult.Lockout -> _uiState.update {
                                 it.copy(errorMessage = "Biometrics temporarily paused by Android. Use your 6-digit mPIN.")
@@ -513,32 +520,6 @@ class VaultLockViewModel @Inject constructor(
                 BiometricCipherPrepResult.NotEnrolled -> refreshStatus()
                 is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
             }
-        }
-    }
-
-    fun launchDeviceCredentialUnlock(activity: FragmentActivity) {
-        when (val prep = vaultManager.prepareDeviceCredentialUnlockCipher()) {
-            is BiometricCipherPrepResult.Ready -> {
-                biometricAuthHelper.authenticateDeviceCredential(
-                    activity = activity,
-                    cipher = prep.cipher,
-                    title = "Unlock CashFlow Vault",
-                    subtitle = "Opt-in Android device credential fallback",
-                ) { outcome ->
-                    if (outcome is BiometricPromptResult.Authenticated) {
-                        viewModelScope.launch {
-                            val res = withContext(dispatchers.io) {
-                                vaultManager.unlockWithDeviceCredential(outcome.cipher)
-                            }
-                            if (res is VaultAuthResult.Error) {
-                                _uiState.update { it.copy(errorMessage = res.message) }
-                            }
-                        }
-                    }
-                }
-            }
-            is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
-            else -> refreshStatus()
         }
     }
 

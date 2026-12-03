@@ -75,9 +75,63 @@ enum class AccountType {
     val isEverydayMoney: Boolean
         get() = accountGroup == AccountGroup.EVERYDAY_MONEY
 
-    /** Cash-like banking + everyday balances (excludes deposits, retirement, investments, liabilities). */
+    /**
+     * Real bank/cash balances for portfolio "Bank & cash".
+     * Includes wallets and cash; excludes meal/benefit cards (tracked separately),
+     * deposits (rolled in by the portfolio calculator), retirement, investments, and liabilities.
+     */
     val isBankOrCashBalance: Boolean
-        get() = isBankAccount || isEverydayMoney
+        get() = isBankAccount || this == WALLET || this == CASH
+
+    /**
+     * Whether this system type can be used as a payment source for an Expense.
+     * [CUSTOM] is never inherently eligible — custom types need an explicit flag.
+     */
+    val isPaymentCapableSource: Boolean
+        get() = when (this) {
+            BANK, SAVINGS, SALARY, CURRENT, UPI_LINKED,
+            CASH, WALLET, MEAL_BENEFIT, CREDIT_CARD,
+            -> true
+            FIXED_DEPOSIT, RECURRING_DEPOSIT,
+            LOAN, OTHER_BORROWING,
+            EPF, VPF, PPF, NPS, APY, SSY, OTHER_PENSION,
+            MUTUAL_FUND, BROKERAGE, BOND, SGB, GOLD, FNO_DERIVATIVES, OTHER_INVESTMENT,
+            CUSTOM,
+            -> false
+        }
+
+    /** Four-section Accounts list grouping (presentation). */
+    val accountsListGroup: AccountsListGroup
+        get() = when (this) {
+            BANK, SAVINGS, SALARY, CURRENT, FIXED_DEPOSIT, RECURRING_DEPOSIT,
+            UPI_LINKED, WALLET, CASH, CUSTOM,
+            -> AccountsListGroup.BANK_AND_CASH
+            MEAL_BENEFIT -> AccountsListGroup.MEAL_AND_BENEFIT
+            CREDIT_CARD, LOAN, OTHER_BORROWING -> AccountsListGroup.CREDIT_AND_LOANS
+            EPF, VPF, PPF, NPS, APY, SSY, OTHER_PENSION,
+            MUTUAL_FUND, BROKERAGE, BOND, SGB, GOLD, FNO_DERIVATIVES, OTHER_INVESTMENT,
+            -> AccountsListGroup.RETIREMENT_AND_INVESTMENTS
+        }
+}
+
+/**
+ * Presentation groups for the Accounts page. Independent of persisted [AccountGroup]
+ * so custom-type metadata can keep legacy enum values without a destructive remap.
+ */
+@Serializable
+enum class AccountsListGroup {
+    BANK_AND_CASH,
+    MEAL_AND_BENEFIT,
+    CREDIT_AND_LOANS,
+    RETIREMENT_AND_INVESTMENTS,
+}
+
+fun AccountGroup.toAccountsListGroup(): AccountsListGroup = when (this) {
+    AccountGroup.BANKING, AccountGroup.EVERYDAY_MONEY, AccountGroup.CUSTOM ->
+        AccountsListGroup.BANK_AND_CASH
+    AccountGroup.CREDIT_AND_LIABILITIES -> AccountsListGroup.CREDIT_AND_LOANS
+    AccountGroup.RETIREMENT_AND_GOVERNMENT, AccountGroup.INVESTMENTS ->
+        AccountsListGroup.RETIREMENT_AND_INVESTMENTS
 }
 
 @Serializable

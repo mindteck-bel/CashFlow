@@ -7,8 +7,10 @@ import com.cashflow.core.finance.FinancialSummary
 import com.cashflow.core.finance.FinancialSummaryCalculator
 import com.cashflow.core.intelligence.LearningEligibility
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountPaymentCapability
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.CategoryKind
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.Merchant
 import com.cashflow.core.model.MerchantAlias
@@ -26,6 +28,7 @@ import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.CategoryRepository
 import com.cashflow.core.repository.ClarificationRepository
+import com.cashflow.core.repository.CustomAccountTypeRepository
 import com.cashflow.core.repository.MerchantRepository
 import com.cashflow.core.repository.SmsAuditRepository
 import com.cashflow.core.repository.TransactionRepository
@@ -301,16 +304,30 @@ data class AddEditTransactionUiState(
     val referenceNumber: String = "",
     val rememberMerchantRule: Boolean = false,
     val learningEligibility: LearningEligibility? = null,
+    /** All non-system accounts (used for Income/Transfer/Loan/Investment selectors). */
     val accounts: List<Account> = emptyList(),
+    val customTypesById: Map<String, CustomAccountType> = emptyMap(),
     val categories: List<TransactionCategory> = emptyList(),
     val errorMessage: String? = null,
     val savedTransactionId: String? = null,
-)
+) {
+    /**
+     * Primary account chips for the current transaction type.
+     * Expense shows only payment-capable sources; other types keep their own selectors.
+     */
+    val selectablePrimaryAccounts: List<Account>
+        get() = if (transactionType == TransactionType.EXPENSE) {
+            AccountPaymentCapability.filterExpensePaymentSources(accounts, customTypesById)
+        } else {
+            accounts
+        }
+}
 
 @HiltViewModel
 class AddEditTransactionViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
+    private val customAccountTypeRepository: CustomAccountTypeRepository,
     private val categoryRepository: CategoryRepository,
     private val managementUseCase: TransactionManagementUseCase,
     private val wallClock: WallClock,
@@ -323,14 +340,19 @@ class AddEditTransactionViewModel @Inject constructor(
         viewModelScope.launch {
             val accounts = accountRepository.getAll()
                 .filterNot { it.isArchived || it.ownershipStatus == com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM }
+            val customTypesById = customAccountTypeRepository.getAll().associateBy { it.id }
             val categories = categoryRepository.getAll().filterNot { it.isArchived }
-            _uiState.value = AddEditTransactionUiState(
+            val draft = AddEditTransactionUiState(
                 isEditMode = false,
-                selectedAccountId = prefillAccountId ?: accounts.firstOrNull()?.id,
                 selectedCategoryId = categories.firstOrNull { it.kind == CategoryKind.EXPENSE }?.id,
                 accounts = accounts,
+                customTypesById = customTypesById,
                 categories = categories,
             )
+            val selectable = draft.selectablePrimaryAccounts
+            val preferred = prefillAccountId?.takeIf { id -> selectable.any { it.id == id } }
+                ?: selectable.firstOrNull()?.id
+            _uiState.value = draft.copy(selectedAccountId = preferred)
         }
     }
 
@@ -338,10 +360,18 @@ class AddEditTransactionViewModel @Inject constructor(
         viewModelScope.launch {
             val accounts = accountRepository.getAll()
                 .filterNot { it.ownershipStatus == com.cashflow.core.model.AccountOwnershipStatus.UNASSIGNED_SYSTEM }
+            val customTypesById = customAccountTypeRepository.getAll().associateBy { it.id }
             val categories = categoryRepository.getAll().filterNot { it.isArchived }
             val txn = transactionRepository.getById(transactionId)
             if (txn == null) {
-                _uiState.update { it.copy(errorMessage = "Transaction not found", accounts = accounts, categories = categories) }
+                _uiState.update {
+                    it.copy(
+                        errorMessage = "Transaction not found",
+                        accounts = accounts,
+                        customTypesById = customTypesById,
+                        categories = categories,
+                    )
+                }
                 return@launch
             }
             val eligibility = managementUseCase.evaluateLearningEligibility(txn)
@@ -365,6 +395,7 @@ class AddEditTransactionViewModel @Inject constructor(
                 rememberMerchantRule = false,
                 learningEligibility = eligibility,
                 accounts = accounts,
+                customTypesById = customTypesById,
                 categories = categories,
             )
         }
@@ -400,24 +431,42 @@ class AddEditTransactionViewModel @Inject constructor(
                 current.categories.firstOrNull { it.kind == desiredKind }?.id
                     ?: current.selectedCategoryId
             }
-            current.copy(
+            val next = current.copy(
                 transactionType = type,
                 direction = TransactionManagementUseCase.defaultDirectionFor(type),
                 selectedCategoryId = nextCategoryId,
                 errorMessage = null,
+            )
+            val selectable = next.selectablePrimaryAccounts
+            val keepSelection = next.selectedAccountId != null &&
+                selectable.any { it.id == next.selectedAccountId }
+            next.copy(
+                selectedAccountId = if (keepSelection) {
+                    next.selectedAccountId
+                } else {
+                    selectable.firstOrNull()?.id
+                },
+                selectedCounterpartyAccountId = next.selectedCounterpartyAccountId
+                    ?.takeIf { cpId -> next.accounts.any { it.id == cpId } && cpId != next.selectedAccountId },
             )
         }
     }
 
     fun createQuickCashAccount() {
         viewModelScope.launch {
+            val customTypesById = customAccountTypeRepository.getAll().associateBy { it.id }
             val existing = accountRepository.getAll().filterNot { it.isArchived }
             if (existing.isNotEmpty()) {
-                _uiState.update {
-                    it.copy(
+                _uiState.update { current ->
+                    val next = current.copy(
                         accounts = existing,
-                        selectedAccountId = it.selectedAccountId ?: existing.first().id,
+                        customTypesById = customTypesById,
                         errorMessage = null,
+                    )
+                    next.copy(
+                        selectedAccountId = current.selectedAccountId
+                            ?.takeIf { id -> next.selectablePrimaryAccounts.any { it.id == id } }
+                            ?: next.selectablePrimaryAccounts.firstOrNull()?.id,
                     )
                 }
                 return@launch
@@ -438,6 +487,7 @@ class AddEditTransactionViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     accounts = refreshed,
+                    customTypesById = customTypesById,
                     selectedAccountId = cashAccount.id,
                     errorMessage = null,
                 )

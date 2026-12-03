@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.cashflow.core.database.CashFlowDatabase
 import com.cashflow.core.database.repository.RoomAccountRepository
+import com.cashflow.core.database.repository.RoomCustomAccountTypeRepository
 import com.cashflow.core.database.repository.RoomCategoryRepository
 import com.cashflow.core.database.repository.RoomClarificationRepository
 import com.cashflow.core.database.repository.RoomMerchantRepository
@@ -41,6 +42,7 @@ class TransactionManagementTest {
 
     private lateinit var db: CashFlowDatabase
     private lateinit var accountRepo: RoomAccountRepository
+    private lateinit var customTypeRepo: RoomCustomAccountTypeRepository
     private lateinit var categoryRepo: RoomCategoryRepository
     private lateinit var merchantRepo: RoomMerchantRepository
     private lateinit var transactionRepo: RoomTransactionRepository
@@ -60,6 +62,7 @@ class TransactionManagementTest {
         DatabaseSeeder(clock).seedIfNeeded(db, clock.nowEpochMs())
 
         accountRepo = RoomAccountRepository { db }
+        customTypeRepo = RoomCustomAccountTypeRepository { db }
         categoryRepo = RoomCategoryRepository { db }
         merchantRepo = RoomMerchantRepository { db }
         transactionRepo = RoomTransactionRepository { db }
@@ -69,6 +72,7 @@ class TransactionManagementTest {
         txnUseCase = TransactionManagementUseCase(
             transactionRepository = transactionRepo,
             accountRepository = accountRepo,
+            customAccountTypeRepository = customTypeRepo,
             merchantRepository = merchantRepo,
             clarificationRepository = clarificationRepo,
             merchantLearningEngine = learningEngine,
@@ -309,5 +313,90 @@ class TransactionManagementTest {
         assertThat(preferredCategoryKindFor(TransactionType.EXPENSE)).isEqualTo(CategoryKind.EXPENSE)
         assertThat(preferredCategoryKindFor(TransactionType.INCOME)).isEqualTo(CategoryKind.INCOME)
         assertThat(preferredCategoryKindFor(TransactionType.INTERNAL_TRANSFER)).isEqualTo(CategoryKind.TRANSFER)
+    }
+
+    @Test
+    fun expense_rejects_non_payment_accounts_like_nps_and_loans() = runTest {
+        accountRepo.upsert(
+            Account(
+                id = "acc_nps",
+                name = "NPS Tier I",
+                accountType = AccountType.NPS,
+                currency = CurrencyCode.INR,
+                openingBalanceMinor = 10_000_00L,
+                calculatedBalanceMinor = 10_000_00L,
+                createdAtEpochMs = clock.nowEpochMs(),
+                updatedAtEpochMs = clock.nowEpochMs(),
+            ),
+        )
+        accountRepo.upsert(
+            Account(
+                id = "acc_loan",
+                name = "Home Loan",
+                accountType = AccountType.LOAN,
+                currency = CurrencyCode.INR,
+                openingBalanceMinor = 100_000_00L,
+                calculatedBalanceMinor = -100_000_00L,
+                createdAtEpochMs = clock.nowEpochMs(),
+                updatedAtEpochMs = clock.nowEpochMs(),
+            ),
+        )
+
+        val npsExpense = txnUseCase.createManualTransaction(
+            ManualTransactionInput(
+                amountInput = "100",
+                accountId = "acc_nps",
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                localDate = "2026-12-01",
+                categoryId = "cat_food_dining",
+                merchantOrRecipient = "Should Fail",
+                description = null,
+                referenceNumber = null,
+            ),
+        )
+        assertThat(npsExpense).isInstanceOf(AppResult.Failure::class.java)
+
+        val loanExpense = txnUseCase.createManualTransaction(
+            ManualTransactionInput(
+                amountInput = "100",
+                accountId = "acc_loan",
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                localDate = "2026-12-01",
+                categoryId = "cat_food_dining",
+                merchantOrRecipient = "Should Fail",
+                description = null,
+                referenceNumber = null,
+            ),
+        )
+        assertThat(loanExpense).isInstanceOf(AppResult.Failure::class.java)
+
+        accountRepo.upsert(
+            Account(
+                id = "acc_meal",
+                name = "Pluxee",
+                accountType = AccountType.MEAL_BENEFIT,
+                currency = CurrencyCode.INR,
+                openingBalanceMinor = 2_000_00L,
+                calculatedBalanceMinor = 2_000_00L,
+                createdAtEpochMs = clock.nowEpochMs(),
+                updatedAtEpochMs = clock.nowEpochMs(),
+            ),
+        )
+        val mealExpense = txnUseCase.createManualTransaction(
+            ManualTransactionInput(
+                amountInput = "120",
+                accountId = "acc_meal",
+                transactionType = TransactionType.EXPENSE,
+                direction = TransactionDirection.DEBIT,
+                localDate = "2026-12-01",
+                categoryId = "cat_food_dining",
+                merchantOrRecipient = "Cafeteria",
+                description = null,
+                referenceNumber = null,
+            ),
+        )
+        assertThat(mealExpense).isInstanceOf(AppResult.Success::class.java)
     }
 }

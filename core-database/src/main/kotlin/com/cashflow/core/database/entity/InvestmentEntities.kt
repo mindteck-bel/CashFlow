@@ -34,6 +34,8 @@ data class CustomAccountTypeEntity(
     val accountGroup: AccountGroup = AccountGroup.CUSTOM,
     @ColumnInfo(name = "asset_liability_kind")
     val assetLiabilityKind: AssetLiabilityKind = AssetLiabilityKind.ASSET,
+    @ColumnInfo(name = "is_payment_source_eligible", defaultValue = "0")
+    val isPaymentSourceEligible: Boolean = false,
     @ColumnInfo(name = "icon_key")
     val iconKey: String = "custom",
     @ColumnInfo(name = "color_token")

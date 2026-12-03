@@ -77,6 +77,33 @@ class PortfolioOverviewAndInvestmentTest {
         assertThat(AccountType.SAVINGS.accountGroup.name).isEqualTo("BANKING")
         assertThat(AccountType.EPF.accountGroup.name).isEqualTo("RETIREMENT_AND_GOVERNMENT")
         assertThat(AccountType.GOLD.accountGroup.name).isEqualTo("INVESTMENTS")
+        assertThat(AccountType.MEAL_BENEFIT.isBankOrCashBalance).isFalse()
+        assertThat(AccountType.CASH.isBankOrCashBalance).isTrue()
+        assertThat(AccountType.WALLET.isBankOrCashBalance).isTrue()
+        assertThat(AccountType.MEAL_BENEFIT.isPaymentCapableSource).isTrue()
+        assertThat(AccountType.CREDIT_CARD.isPaymentCapableSource).isTrue()
+        assertThat(AccountType.NPS.isPaymentCapableSource).isFalse()
+        assertThat(AccountType.LOAN.isPaymentCapableSource).isFalse()
+        assertThat(AccountType.CUSTOM.isPaymentCapableSource).isFalse()
+        assertThat(AccountType.SAVINGS.accountsListGroup.name).isEqualTo("BANK_AND_CASH")
+        assertThat(AccountType.MEAL_BENEFIT.accountsListGroup.name).isEqualTo("MEAL_AND_BENEFIT")
+        assertThat(AccountType.CREDIT_CARD.accountsListGroup.name).isEqualTo("CREDIT_AND_LOANS")
+        assertThat(AccountType.NPS.accountsListGroup.name).isEqualTo("RETIREMENT_AND_INVESTMENTS")
+        assertThat(AccountType.MUTUAL_FUND.accountsListGroup.name).isEqualTo("RETIREMENT_AND_INVESTMENTS")
+    }
+
+    @Test
+    fun meal_benefit_balances_are_assets_but_excluded_from_bank_and_cash() {
+        val bank = account("acc_bank", "Savings", AccountType.SAVINGS, 100_000_00L)
+        val meal = account("acc_meal", "Pluxee", AccountType.MEAL_BENEFIT, 5_000_00L)
+        val overview = PortfolioOverviewCalculator.summarize(
+            accounts = listOf(bank, meal),
+            transactions = emptyList(),
+        )
+        assertThat(overview.bankAndCashBalances.amount.amountMinor).isEqualTo(100_000_00L)
+        assertThat(overview.mealBenefitBalances.amount.amountMinor).isEqualTo(5_000_00L)
+        assertThat(overview.totalAssets.amount.amountMinor).isEqualTo(105_000_00L)
+        assertThat(overview.netWorth.amount.amountMinor).isEqualTo(105_000_00L)
     }
 
     @Test
