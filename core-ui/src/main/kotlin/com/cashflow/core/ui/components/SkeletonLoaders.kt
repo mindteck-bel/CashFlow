@@ -323,32 +323,159 @@ fun LazyListScope.insightsSkeleton() {
 }
 
 /**
- * Skeleton layout matching the Transactions screen (search bar, filter pills, grouped rows).
+ * Skeleton layout matching the Transactions screen (search + Filters, quick chips, grouped rows).
  */
 fun LazyListScope.transactionsSkeleton() {
     item(key = "skeleton_txn_filters") {
         val brush = rememberSkeletonShimmerBrush()
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkeletonBlock(
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = CircleShape,
-                brush = brush,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkeletonBlock(
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = MaterialTheme.shapes.small,
+                    brush = brush,
+                )
+                SkeletonBlock(
+                    modifier = Modifier.width(96.dp).height(48.dp),
+                    shape = MaterialTheme.shapes.small,
+                    brush = brush,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SkeletonBlock(modifier = Modifier.width(64.dp).height(32.dp), shape = CircleShape, brush = brush)
-                SkeletonBlock(modifier = Modifier.width(84.dp).height(32.dp), shape = CircleShape, brush = brush)
-                SkeletonBlock(modifier = Modifier.width(88.dp).height(32.dp), shape = CircleShape, brush = brush)
+                listOf(40.dp, 78.dp, 68.dp, 82.dp, 48.dp, 96.dp, 108.dp).forEach { chipWidth ->
+                    SkeletonBlock(
+                        modifier = Modifier.width(chipWidth).height(32.dp),
+                        shape = CircleShape,
+                        brush = brush,
+                    )
+                }
             }
         }
     }
     item(key = "skeleton_txn_date_header") {
-        SkeletonBlock(modifier = Modifier.width(108.dp).height(13.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonBlock(modifier = Modifier.width(108.dp).height(13.dp))
+            SkeletonBlock(modifier = Modifier.width(64.dp).height(11.dp))
+        }
     }
     items(count = 5, key = { "skeleton_txn_row_$it" }) {
         SkeletonListItemCard()
+    }
+}
+
+/**
+ * Skeleton matching Accounts overview: net worth, 2×2 asset cards, credit + loan summaries.
+ */
+fun LazyListScope.accountsOverviewSkeleton() {
+    item(key = "skeleton_accounts_net_worth") {
+        val brush = rememberSkeletonShimmerBrush()
+        SkeletonCard(shape = MaterialTheme.shapes.extraLarge) {
+            SkeletonBlock(modifier = Modifier.width(96.dp).height(12.dp), brush = brush)
+            Spacer(modifier = Modifier.height(12.dp))
+            SkeletonBlock(modifier = Modifier.width(180.dp).height(28.dp), brush = brush)
+            Spacer(modifier = Modifier.height(16.dp))
+            SkeletonBlock(
+                modifier = Modifier.fillMaxWidth().height(10.dp),
+                shape = MaterialTheme.shapes.small,
+                brush = brush,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SkeletonBlock(modifier = Modifier.width(40.dp).height(11.dp), brush = brush)
+                SkeletonBlock(modifier = Modifier.width(40.dp).height(11.dp), brush = brush)
+            }
+        }
+    }
+    item(key = "skeleton_accounts_asset_grid") {
+        val brush = rememberSkeletonShimmerBrush()
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(2) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    repeat(2) {
+                        SkeletonCard(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                SkeletonCircle(size = 32.dp, brush = brush)
+                                SkeletonBlock(modifier = Modifier.width(48.dp).height(11.dp), brush = brush)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SkeletonBlock(modifier = Modifier.width(88.dp).height(12.dp), brush = brush)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            SkeletonBlock(modifier = Modifier.width(110.dp).height(18.dp), brush = brush)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    items(count = 2, key = { "skeleton_accounts_liability_$it" }) {
+        val brush = rememberSkeletonShimmerBrush()
+        SkeletonCard(shape = MaterialTheme.shapes.large) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SkeletonBlock(modifier = Modifier.width(108.dp).height(14.dp), brush = brush)
+                    SkeletonBlock(modifier = Modifier.width(72.dp).height(11.dp), brush = brush)
+                }
+                SkeletonBlock(modifier = Modifier.width(96.dp).height(20.dp), brush = brush)
+            }
+        }
+    }
+    item(key = "skeleton_accounts_add_cta") {
+        SkeletonBlock(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = CircleShape,
+        )
+    }
+}
+
+/**
+ * Skeleton matching account category details: balance cards with reconciliation rows.
+ */
+fun LazyListScope.accountCategorySkeleton() {
+    items(count = 4, key = { "skeleton_account_category_card_$it" }) {
+        val brush = rememberSkeletonShimmerBrush()
+        SkeletonCard(shape = MaterialTheme.shapes.large) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SkeletonBlock(modifier = Modifier.width(140.dp).height(15.dp), brush = brush)
+                    SkeletonBlock(modifier = Modifier.width(96.dp).height(12.dp), brush = brush)
+                    SkeletonBlock(modifier = Modifier.width(120.dp).height(11.dp), brush = brush)
+                }
+                SkeletonBlock(modifier = Modifier.width(88.dp).height(22.dp), brush = brush)
+            }
+        }
+    }
+    item(key = "skeleton_account_category_cta") {
+        SkeletonBlock(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = CircleShape,
+        )
     }
 }
 

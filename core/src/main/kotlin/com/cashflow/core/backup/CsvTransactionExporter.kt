@@ -22,16 +22,20 @@ object CsvTransactionExporter {
         "Date",
         "Type",
         "Direction",
+        "Signed Amount",
         "Amount",
         "Currency",
         "Account",
         "Category",
         "Merchant / Recipient",
         "Recipient UPI VPA",
+        "Note",
         "Description",
         "Source",
+        "Source App",
         "Reference Number",
         "Verification Status",
+        "Linked Transaction ID",
         "Excluded From Totals",
     )
 
@@ -51,10 +55,18 @@ object CsvTransactionExporter {
         )
 
         for (txn in ordered) {
-            val amountStr = BigDecimal.valueOf(kotlin.math.abs(txn.amountMinor), txn.currency.fractionDigits).toPlainString()
+            val amountAbs = BigDecimal.valueOf(kotlin.math.abs(txn.amountMinor), txn.currency.fractionDigits).toPlainString()
+            val signedMinor = if (txn.direction == com.cashflow.core.model.TransactionDirection.CREDIT) {
+                txn.amountMinor
+            } else {
+                -txn.amountMinor
+            }
+            val signedAmount = BigDecimal.valueOf(signedMinor, txn.currency.fractionDigits).toPlainString()
             val accountName = accountsById[txn.accountId]?.name ?: txn.accountId
             val categoryName = txn.categoryId?.let { categoriesById[it]?.name ?: it } ?: ""
-            val merchantLabel = txn.merchantId?.let { merchantsById[it]?.canonicalName }
+            val merchantLabel = txn.matchedContactName
+                ?: txn.counterpartyName
+                ?: txn.merchantId?.let { merchantsById[it]?.canonicalName }
                 ?: txn.rawMerchantText
                 ?: txn.recipientName
                 ?: ""
@@ -64,16 +76,20 @@ object CsvTransactionExporter {
                 formatRfc4180Field(txn.localDate, neutralizeFormula = false),
                 formatRfc4180Field(txn.transactionType.name, neutralizeFormula = false),
                 formatRfc4180Field(txn.direction.name, neutralizeFormula = false),
-                formatRfc4180Field(amountStr, neutralizeFormula = false),
+                formatRfc4180Field(signedAmount, neutralizeFormula = false),
+                formatRfc4180Field(amountAbs, neutralizeFormula = false),
                 formatRfc4180Field(txn.currency.name, neutralizeFormula = false),
                 formatRfc4180Field(accountName, neutralizeFormula = true),
                 formatRfc4180Field(categoryName, neutralizeFormula = true),
                 formatRfc4180Field(merchantLabel, neutralizeFormula = true),
                 formatRfc4180Field(txn.recipientUpiVpa.orEmpty(), neutralizeFormula = true),
+                formatRfc4180Field(txn.userNote.orEmpty(), neutralizeFormula = true),
                 formatRfc4180Field(txn.description.orEmpty(), neutralizeFormula = true),
                 formatRfc4180Field(txn.sourceType.name, neutralizeFormula = false),
+                formatRfc4180Field(txn.sourceAppCode.orEmpty(), neutralizeFormula = true),
                 formatRfc4180Field(txn.referenceNumber.orEmpty(), neutralizeFormula = true),
                 formatRfc4180Field(txn.verificationStatus.name, neutralizeFormula = false),
+                formatRfc4180Field(txn.linkedTransactionId.orEmpty(), neutralizeFormula = true),
                 formatRfc4180Field(txn.isExcludedFromTotals.toString(), neutralizeFormula = false),
             )
             sb.append(row.joinToString(","))

@@ -495,6 +495,8 @@ data class TransactionQueryFilter(
     val merchantId: String? = null,
     val transactionTypes: Set<TransactionType> = emptySet(),
     val verificationStatuses: Set<VerificationStatus> = emptySet(),
+    /** When non-empty, only transactions whose account has one of these types. */
+    val accountTypes: Set<AccountType> = emptySet(),
     val fromLocalDate: String? = null,
     val toLocalDate: String? = null,
     val minAmountMinor: Long? = null,
@@ -502,3 +504,17 @@ data class TransactionQueryFilter(
     val includeExcludedFromTotals: Boolean = true,
     val searchQuery: String? = null,
 )
+
+/**
+ * Compact quick filters shown as a single horizontal chip row on the Transactions screen.
+ * Combines with advanced [TransactionQueryFilter] fields (dates, amount, account, category).
+ */
+enum class TransactionQuickFilter(val label: String) {
+    ALL("All"),
+    EXPENSES("Expenses"),
+    INCOME("Income"),
+    TRANSFERS("Transfers"),
+    EMI("EMI"),
+    CREDIT_CARD("Credit Card"),
+    NEEDS_REVIEW("Needs Review"),
+}

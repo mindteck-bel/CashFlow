@@ -45,6 +45,8 @@ sealed interface CashFlowRoute {
 
     // Accounts (Screens 16-17) + custom account types
     @Serializable data object AccountManagement : CashFlowRoute
+    /** Category list under Accounts (Bank & Cash, Credit Cards, …). Parent is always [AccountManagement]. */
+    @Serializable data class AccountCategoryDetail(val group: String) : CashFlowRoute
     @Serializable data class AccountDetail(val accountId: String) : CashFlowRoute
     @Serializable data object CustomAccountTypes : CashFlowRoute
 

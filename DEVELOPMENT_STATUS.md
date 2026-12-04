@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-03 (Accounts overview + mPIN reset + bank/UPI icons → `v1.0.0-rc16`)  
+**Last Updated:** 2026-12-04 (Transactions quick filters, Accounts category nav, skeletons, export)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -89,6 +89,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Complete UI/UX Phases 2–7** | Home period selector + Net Savings; Transactions filter sheet; Insights shared period engine; Subscriptions/Settings polish; cross-screen consistency | Completed & Tested | `naveen/ui-ux-phases-2-7-b4ad` | 243/243 tests across 61 suites; 0 failures → `v1.0.0-rc13` |
 | **Accounts / Login / Expense UX** | Four expandable Accounts groups; login biometric-first (no phone screen lock / no mPIN eye); Expense payment-source filtering + custom-type eligibility (schema v7) | Completed & Tested | `naveen/accounts-login-expense-ux-6bfc` → `dev` | 256/256 tests across 66 suites; 0 failures → `v1.0.0-rc15` |
 | **Accounts layout + icons rc16** | Accounts overview cards (Net Worth / 4 assets / CC + Loans); mPIN attempt reset-on-success; bundled offline bank & UPI brand badges | Completed & Tested | `dev` | 259/259 tests across 67 suites; 0 failures → `v1.0.0-rc16` |
+| **Txn / Accounts nav & export** | Compact search + quick-filter chips; AccountCategoryDetail route (system Back → Accounts); skeletons; Transactions SAF export (CSV/XLSX/PDF) | In Progress | `naveen/txn-accounts-nav-ui-b4ad` | Module compiles; targeted unit tests green |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -99,6 +100,38 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
 
 ---
+
+## Transactions, Accounts navigation & export (in progress)
+
+**Status:** Implemented on `naveen/txn-accounts-nav-ui-b4ad` (pending merge / release)
+
+### Phase 1 — Transactions
+- Search field height aligned with Filters (`48.dp`, shared small shape); placeholder instead of floating label.
+- Horizontal non-wrapping quick chips: All / Expenses / Income / Transfers / EMI / Credit Card / Needs Review via `CashFlowHorizontalFilterRow`.
+- Chips compose with advanced filter sheet (dates, amount, account, category). Clear all resets chips + sheet fields.
+- `TransactionQueryFilter.accountTypes` + SQL subquery for Credit Card chip.
+
+### Phase 2 — Accounts navigation & create-from-category
+- Category details are a real route: `CashFlowRoute.AccountCategoryDetail(group)`.
+- Stack: Settings/Accounts → Category → Account detail. Toolbar Back and system/gesture Back pop to Accounts (not Settings).
+- `FeatureShellScreen` uses `BackHandler` so toolbar and system back stay aligned.
+- Category screens include full-width “Add {category} account” with type preselected / locked to that group.
+
+### Phase 3 — Skeletons
+- `transactionsSkeleton` matches search+Filters row and chip strip.
+- New `accountsOverviewSkeleton` (net worth, 2×2 assets, CC/loan cards).
+- New `accountCategorySkeleton` (account cards + bottom CTA).
+
+### Phase 4 — Export
+- Transactions top-bar export → dialog (all vs filtered, all-time vs date range, CSV / XLSX / PDF).
+- `TransactionExportUseCase` loads full matching set via `TransactionRepository.getTransactions` (not the visible list).
+- Writes through SAF `CreateDocument`; processing stays on-device.
+- CSV columns include signed amount, note, source app, reference/UTR, status, linked transaction id.
+
+### Known limitations
+- Export from Transactions does not re-auth gate (vault already unlocked); Backup hub export still requires step-up re-auth.
+- PDF export is a summary-style report (same builder as Backup), not a dense multi-page ledger dump.
+- Physical-device Back/gesture QA still recommended for every account category.
 
 ## Accounts layout, mPIN reset & bank/UPI icons (`v1.0.0-rc16`)
 

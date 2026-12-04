@@ -26,6 +26,8 @@ dependencies {
     implementation(project(":core-design-system"))
     implementation(project(":core-ui"))
     implementation(project(":core-database"))
+    implementation(project(":feature-backup"))
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)

@@ -85,6 +85,8 @@ import com.cashflow.core.ui.branding.InstitutionBrandIcon
 import com.cashflow.core.ui.components.CashFlowCompactSelectField
 import com.cashflow.core.ui.components.CashFlowEmptyView
 import com.cashflow.core.ui.components.FeatureShellScreen
+import com.cashflow.core.ui.components.accountCategorySkeleton
+import com.cashflow.core.ui.components.accountsOverviewSkeleton
 import com.cashflow.core.ui.navigation.CashFlowRoute
 import com.cashflow.feature.accounts.domain.AccountInput
 import com.cashflow.feature.accounts.domain.AccountPortfolioSummary
@@ -135,6 +137,19 @@ fun NavGraphBuilder.accountsNavGraph(
         AccountManagementScreen(
             onBack = onBack,
             onOpenDetail = { id -> onNavigate(CashFlowRoute.AccountDetail(id)) },
+            onOpenGroup = { group ->
+                onNavigate(CashFlowRoute.AccountCategoryDetail(group = group.name))
+            },
+        )
+    }
+    composable<CashFlowRoute.AccountCategoryDetail> { backStack ->
+        val args = backStack.toRoute<CashFlowRoute.AccountCategoryDetail>()
+        val group = runCatching { AccountsListGroup.valueOf(args.group) }.getOrNull()
+            ?: AccountsListGroup.BANK_AND_CASH
+        AccountCategoryDetailScreen(
+            group = group,
+            onBack = onBack,
+            onOpenDetail = { id -> onNavigate(CashFlowRoute.AccountDetail(id)) },
         )
     }
     composable<CashFlowRoute.AccountDetail> { backStack ->
@@ -153,6 +168,7 @@ fun NavGraphBuilder.accountsNavGraph(
 fun AccountManagementScreen(
     onBack: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    onOpenGroup: (AccountsListGroup) -> Unit,
     viewModel: AccountManagementViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -169,13 +185,6 @@ fun AccountManagementScreen(
     var loanEmiAmountInput by remember { mutableStateOf("") }
     var loanEmiDayInput by remember { mutableStateOf("") }
     var activePendingGroup by remember { mutableStateOf<PendingDetectedAccountGroup?>(null) }
-    var selectedGroup by remember { mutableStateOf<AccountsListGroup?>(null) }
-    val groupedActiveAccounts = remember(state.activeAccounts, state.reconciliationsByAccountId) {
-        groupActiveAccounts(state.activeAccounts, state.reconciliationsByAccountId)
-    }
-    val sectionsByGroup = remember(groupedActiveAccounts) {
-        groupedActiveAccounts.associateBy { it.group }
-    }
 
     activePendingGroup?.let { group ->
         PendingAccountConfirmationDialog(
@@ -197,42 +206,34 @@ fun AccountManagementScreen(
         )
     }
 
-    val detailGroup = selectedGroup
     FeatureShellScreen(
-        title = if (detailGroup == null) "Accounts" else detailGroup.displayTitle(),
-        subtitle = if (detailGroup == null) "Manage your financial accounts" else null,
+        title = "Accounts",
+        subtitle = "Manage your financial accounts",
         isLoading = state.isLoading,
         loadingMessage = "Loading accounts & balances...",
-        onBack = {
-            if (detailGroup != null) {
-                selectedGroup = null
-            } else {
-                onBack()
-            }
-        },
+        loadingContent = { accountsOverviewSkeleton() },
+        onBack = onBack,
     ) {
-        if (detailGroup == null) {
-            item(key = "net_worth_card") {
-                NetWorthOverviewCard(summary = state.portfolioSummary)
-            }
-            item(key = "asset_cards_grid") {
-                AssetCategoryGrid(
-                    summary = state.portfolioSummary,
-                    onOpenGroup = { selectedGroup = it },
-                )
-            }
-            item(key = "credit_cards_card") {
-                CreditCardsOverviewCard(
-                    summary = state.portfolioSummary,
-                    onClick = { selectedGroup = AccountsListGroup.CREDIT_CARDS },
-                )
-            }
-            item(key = "loans_card") {
-                LoansOverviewCard(
-                    summary = state.portfolioSummary,
-                    onClick = { selectedGroup = AccountsListGroup.LOANS },
-                )
-            }
+        item(key = "net_worth_card") {
+            NetWorthOverviewCard(summary = state.portfolioSummary)
+        }
+        item(key = "asset_cards_grid") {
+            AssetCategoryGrid(
+                summary = state.portfolioSummary,
+                onOpenGroup = onOpenGroup,
+            )
+        }
+        item(key = "credit_cards_card") {
+            CreditCardsOverviewCard(
+                summary = state.portfolioSummary,
+                onClick = { onOpenGroup(AccountsListGroup.CREDIT_CARDS) },
+            )
+        }
+        item(key = "loans_card") {
+            LoansOverviewCard(
+                summary = state.portfolioSummary,
+                onClick = { onOpenGroup(AccountsListGroup.LOANS) },
+            )
         }
 
         if (state.pendingDetectedAccounts.isNotEmpty()) {
@@ -295,18 +296,16 @@ fun AccountManagementScreen(
             }
         }
 
-        if (detailGroup == null || showAddForm) {
-            item(key = "add_account_cta") {
-                Button(
-                    onClick = { showAddForm = !showAddForm },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "Add account" },
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (showAddForm) "Close" else "Add account")
-                }
+        item(key = "add_account_cta") {
+            Button(
+                onClick = { showAddForm = !showAddForm },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Add account" },
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (showAddForm) "Close" else "Add account")
             }
         }
 
@@ -320,200 +319,63 @@ fun AccountManagementScreen(
 
         if (showAddForm) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(CashFlowTheme.spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("New Account", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        OutlinedTextField(
-                            value = nameInput,
-                            onValueChange = { nameInput = it },
-                            label = {
-                                Text(
-                                    if (typeInput == AccountType.MEAL_BENEFIT) {
-                                        "Card name (e.g. HDFC FoodPlus, Zeta, Meal Card)"
-                                    } else {
-                                        "Account Name (e.g. HDFC Savings)"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                AddAccountFormCard(
+                    nameInput = nameInput,
+                    onNameChange = { nameInput = it },
+                    typeInput = typeInput,
+                    onTypeChange = { typeInput = it },
+                    typeOptions = CREATABLE_ACCOUNT_TYPES,
+                    lockTypeSelection = false,
+                    institutionInput = institutionInput,
+                    onInstitutionChange = { institutionInput = it },
+                    suffixInput = suffixInput,
+                    onSuffixChange = { suffixInput = it },
+                    openingInput = openingInput,
+                    onOpeningChange = { openingInput = it },
+                    creditLimitInput = creditLimitInput,
+                    onCreditLimitChange = { creditLimitInput = it },
+                    trackIndividually = trackIndividually,
+                    onTrackIndividuallyChange = { trackIndividually = it },
+                    loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                    onLoanOriginalPrincipalChange = { loanOriginalPrincipalInput = it },
+                    loanInterestRateInput = loanInterestRateInput,
+                    onLoanInterestRateChange = { loanInterestRateInput = it },
+                    loanEmiAmountInput = loanEmiAmountInput,
+                    onLoanEmiAmountChange = { loanEmiAmountInput = it },
+                    loanEmiDayInput = loanEmiDayInput,
+                    onLoanEmiDayChange = { loanEmiDayInput = it },
+                    onSave = {
+                        viewModel.createAccount(
+                            AccountInput(
+                                name = nameInput,
+                                accountType = typeInput,
+                                institutionName = institutionInput,
+                                maskedNumberInput = suffixInput,
+                                openingBalanceInput = openingInput,
+                                creditLimitInput = creditLimitInput,
+                                trackCardPurchasesIndividually = trackIndividually,
+                                loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                                loanInterestRateInput = loanInterestRateInput,
+                                loanEmiAmountInput = loanEmiAmountInput,
+                                loanEmiDay = loanEmiDayInput.trim().toIntOrNull(),
+                            ),
                         )
-                        CashFlowCompactSelectField(
-                            label = "Account type",
-                            selected = typeInput,
-                            options = CREATABLE_ACCOUNT_TYPES,
-                            optionLabel = { it.displayLabel() },
-                            onSelected = { typeInput = it },
-                            searchable = true,
-                        )
-                        OutlinedTextField(
-                            value = institutionInput,
-                            onValueChange = { institutionInput = it },
-                            label = {
-                                Text(
-                                    when (typeInput) {
-                                        AccountType.LOAN -> "Lender / bank name (optional)"
-                                        AccountType.MEAL_BENEFIT -> "Issuer / bank (e.g. HDFC, ICICI, Zeta, Pluxee)"
-                                        else -> "Bank name (optional)"
-                                    },
-                                )
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = suffixInput,
-                            onValueChange = { suffixInput = it },
-                            label = { Text("Last 4 digits (optional)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = openingInput,
-                            onValueChange = { openingInput = it },
-                            label = {
-                                Text(
-                                    when (typeInput) {
-                                        AccountType.CREDIT_CARD -> "Starting outstanding due"
-                                        AccountType.LOAN -> "Current principal remaining"
-                                        else -> "Starting balance"
-                                    },
-                                )
-                            },
-                            prefix = { Text("₹") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        if (typeInput == AccountType.CREDIT_CARD) {
-                            OutlinedTextField(
-                                value = creditLimitInput,
-                                onValueChange = { creditLimitInput = it },
-                                label = { Text("Credit limit (optional)") },
-                                prefix = { Text("₹") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Track card purchases individually (exclude bill payments)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                Switch(checked = trackIndividually, onCheckedChange = { trackIndividually = it })
-                            }
-                        }
-                        if (typeInput == AccountType.LOAN) {
-                            OutlinedTextField(
-                                value = loanOriginalPrincipalInput,
-                                onValueChange = { loanOriginalPrincipalInput = it },
-                                label = { Text("Original loan amount (optional)") },
-                                prefix = { Text("₹") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = loanInterestRateInput,
-                                    onValueChange = { loanInterestRateInput = it },
-                                    label = { Text("Interest % p.a.") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = loanEmiDayInput,
-                                    onValueChange = { loanEmiDayInput = it },
-                                    label = { Text("EMI day (1–31)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            OutlinedTextField(
-                                value = loanEmiAmountInput,
-                                onValueChange = { loanEmiAmountInput = it },
-                                label = { Text("Monthly EMI (optional)") },
-                                prefix = { Text("₹") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                viewModel.createAccount(
-                                    AccountInput(
-                                        name = nameInput,
-                                        accountType = typeInput,
-                                        institutionName = institutionInput,
-                                        maskedNumberInput = suffixInput,
-                                        openingBalanceInput = openingInput,
-                                        creditLimitInput = creditLimitInput,
-                                        trackCardPurchasesIndividually = trackIndividually,
-                                        loanOriginalPrincipalInput = loanOriginalPrincipalInput,
-                                        loanInterestRateInput = loanInterestRateInput,
-                                        loanEmiAmountInput = loanEmiAmountInput,
-                                        loanEmiDay = loanEmiDayInput.trim().toIntOrNull(),
-                                    ),
-                                )
-                                nameInput = ""
-                                institutionInput = ""
-                                suffixInput = ""
-                                openingInput = "0.00"
-                                creditLimitInput = ""
-                                loanOriginalPrincipalInput = ""
-                                loanInterestRateInput = ""
-                                loanEmiAmountInput = ""
-                                loanEmiDayInput = ""
-                                showAddForm = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Save Account")
-                        }
-                    }
-                }
+                        nameInput = ""
+                        institutionInput = ""
+                        suffixInput = ""
+                        openingInput = "0.00"
+                        creditLimitInput = ""
+                        loanOriginalPrincipalInput = ""
+                        loanInterestRateInput = ""
+                        loanEmiAmountInput = ""
+                        loanEmiDayInput = ""
+                        showAddForm = false
+                    },
+                )
             }
         }
 
-        if (detailGroup != null) {
-            val section = sectionsByGroup[detailGroup]
-            val detailAccounts = section?.accounts.orEmpty()
-            if (detailAccounts.isEmpty()) {
-                item(key = "empty_group_${detailGroup.name}") {
-                    CashFlowEmptyView(
-                        title = "No ${detailGroup.displayTitle().lowercase()} yet",
-                        subtitle = "Add an account to track balances here.",
-                        actionLabel = "Add account",
-                        onAction = { showAddForm = true },
-                    )
-                }
-            } else {
-                items(
-                    items = detailAccounts,
-                    key = { it.id },
-                    contentType = { "account_card" },
-                ) { account ->
-                    AccountCard(
-                        account = account,
-                        reconciliation = state.reconciliationsByAccountId[account.id],
-                        onClick = { onOpenDetail(account.id) },
-                        onToggleArchive = { viewModel.setArchived(account.id, archived = true) },
-                    )
-                }
-            }
-        } else if (state.activeAccounts.isEmpty()) {
+        if (state.activeAccounts.isEmpty()) {
             item {
                 CashFlowEmptyView(
                     title = "No active accounts yet",
@@ -524,7 +386,7 @@ fun AccountManagementScreen(
             }
         }
 
-        if (detailGroup == null && state.archivedAccounts.isNotEmpty()) {
+        if (state.archivedAccounts.isNotEmpty()) {
             item(key = "archived_accounts_header", contentType = "section_header") {
                 Text(
                     "Archived Accounts (${state.archivedAccounts.size})",
@@ -543,6 +405,336 @@ fun AccountManagementScreen(
                     onClick = { onOpenDetail(account.id) },
                     onToggleArchive = { viewModel.setArchived(account.id, archived = false) },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountCategoryDetailScreen(
+    group: AccountsListGroup,
+    onBack: () -> Unit,
+    onOpenDetail: (String) -> Unit,
+    viewModel: AccountManagementViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val defaultType = remember(group) { group.defaultCreatableAccountType() }
+    val typeOptions = remember(group) {
+        CREATABLE_ACCOUNT_TYPES.filter { it.accountsListGroup == group }.ifEmpty { listOf(defaultType) }
+    }
+    var showAddForm by remember { mutableStateOf(false) }
+    var nameInput by remember { mutableStateOf("") }
+    var typeInput by remember(group) { mutableStateOf(defaultType) }
+    var institutionInput by remember { mutableStateOf("") }
+    var suffixInput by remember { mutableStateOf("") }
+    var openingInput by remember { mutableStateOf("0.00") }
+    var creditLimitInput by remember { mutableStateOf("") }
+    var trackIndividually by remember { mutableStateOf(true) }
+    var loanOriginalPrincipalInput by remember { mutableStateOf("") }
+    var loanInterestRateInput by remember { mutableStateOf("") }
+    var loanEmiAmountInput by remember { mutableStateOf("") }
+    var loanEmiDayInput by remember { mutableStateOf("") }
+
+    val detailAccounts = remember(state.activeAccounts, group) {
+        state.activeAccounts.filter { it.accountType.accountsListGroup == group }
+    }
+
+    FeatureShellScreen(
+        title = group.displayTitle(),
+        isLoading = state.isLoading,
+        loadingMessage = "Loading accounts...",
+        loadingContent = { accountCategorySkeleton() },
+        onBack = onBack,
+    ) {
+        state.statusMessage?.let { msg ->
+            item {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Text(msg, modifier = Modifier.padding(12.dp))
+                }
+            }
+        }
+
+        if (detailAccounts.isEmpty() && !showAddForm) {
+            item(key = "empty_group_${group.name}") {
+                CashFlowEmptyView(
+                    title = "No ${group.displayTitle().lowercase()} yet",
+                    subtitle = "Add an account to track balances here.",
+                    actionLabel = "Add account",
+                    onAction = {
+                        typeInput = defaultType
+                        showAddForm = true
+                    },
+                )
+            }
+        } else {
+            items(
+                items = detailAccounts,
+                key = { it.id },
+                contentType = { "account_card" },
+            ) { account ->
+                AccountCard(
+                    account = account,
+                    reconciliation = state.reconciliationsByAccountId[account.id],
+                    onClick = { onOpenDetail(account.id) },
+                    onToggleArchive = { viewModel.setArchived(account.id, archived = true) },
+                )
+            }
+        }
+
+        if (showAddForm) {
+            item(key = "category_add_form") {
+                AddAccountFormCard(
+                    nameInput = nameInput,
+                    onNameChange = { nameInput = it },
+                    typeInput = typeInput,
+                    onTypeChange = { typeInput = it },
+                    typeOptions = typeOptions,
+                    lockTypeSelection = typeOptions.size <= 1,
+                    institutionInput = institutionInput,
+                    onInstitutionChange = { institutionInput = it },
+                    suffixInput = suffixInput,
+                    onSuffixChange = { suffixInput = it },
+                    openingInput = openingInput,
+                    onOpeningChange = { openingInput = it },
+                    creditLimitInput = creditLimitInput,
+                    onCreditLimitChange = { creditLimitInput = it },
+                    trackIndividually = trackIndividually,
+                    onTrackIndividuallyChange = { trackIndividually = it },
+                    loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                    onLoanOriginalPrincipalChange = { loanOriginalPrincipalInput = it },
+                    loanInterestRateInput = loanInterestRateInput,
+                    onLoanInterestRateChange = { loanInterestRateInput = it },
+                    loanEmiAmountInput = loanEmiAmountInput,
+                    onLoanEmiAmountChange = { loanEmiAmountInput = it },
+                    loanEmiDayInput = loanEmiDayInput,
+                    onLoanEmiDayChange = { loanEmiDayInput = it },
+                    onSave = {
+                        viewModel.createAccount(
+                            AccountInput(
+                                name = nameInput,
+                                accountType = typeInput,
+                                institutionName = institutionInput,
+                                maskedNumberInput = suffixInput,
+                                openingBalanceInput = openingInput,
+                                creditLimitInput = creditLimitInput,
+                                trackCardPurchasesIndividually = trackIndividually,
+                                loanOriginalPrincipalInput = loanOriginalPrincipalInput,
+                                loanInterestRateInput = loanInterestRateInput,
+                                loanEmiAmountInput = loanEmiAmountInput,
+                                loanEmiDay = loanEmiDayInput.trim().toIntOrNull(),
+                            ),
+                        )
+                        nameInput = ""
+                        institutionInput = ""
+                        suffixInput = ""
+                        openingInput = "0.00"
+                        creditLimitInput = ""
+                        loanOriginalPrincipalInput = ""
+                        loanInterestRateInput = ""
+                        loanEmiAmountInput = ""
+                        loanEmiDayInput = ""
+                        typeInput = defaultType
+                        showAddForm = false
+                    },
+                )
+            }
+        }
+
+        item(key = "category_add_cta") {
+            Button(
+                onClick = {
+                    if (!showAddForm) {
+                        typeInput = defaultType
+                    }
+                    showAddForm = !showAddForm
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Add ${group.displayTitle()} account" },
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (showAddForm) "Close" else "Add ${group.displayTitle()} account")
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddAccountFormCard(
+    nameInput: String,
+    onNameChange: (String) -> Unit,
+    typeInput: AccountType,
+    onTypeChange: (AccountType) -> Unit,
+    typeOptions: List<AccountType>,
+    lockTypeSelection: Boolean,
+    institutionInput: String,
+    onInstitutionChange: (String) -> Unit,
+    suffixInput: String,
+    onSuffixChange: (String) -> Unit,
+    openingInput: String,
+    onOpeningChange: (String) -> Unit,
+    creditLimitInput: String,
+    onCreditLimitChange: (String) -> Unit,
+    trackIndividually: Boolean,
+    onTrackIndividuallyChange: (Boolean) -> Unit,
+    loanOriginalPrincipalInput: String,
+    onLoanOriginalPrincipalChange: (String) -> Unit,
+    loanInterestRateInput: String,
+    onLoanInterestRateChange: (String) -> Unit,
+    loanEmiAmountInput: String,
+    onLoanEmiAmountChange: (String) -> Unit,
+    loanEmiDayInput: String,
+    onLoanEmiDayChange: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier.padding(CashFlowTheme.spacing.md),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("New Account", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = onNameChange,
+                label = {
+                    Text(
+                        if (typeInput == AccountType.MEAL_BENEFIT) {
+                            "Card name (e.g. HDFC FoodPlus, Zeta, Meal Card)"
+                        } else {
+                            "Account Name (e.g. HDFC Savings)"
+                        },
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (lockTypeSelection) {
+                OutlinedTextField(
+                    value = typeInput.displayLabel(),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Account type") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                CashFlowCompactSelectField(
+                    label = "Account type",
+                    selected = typeInput,
+                    options = typeOptions,
+                    optionLabel = { it.displayLabel() },
+                    onSelected = onTypeChange,
+                    searchable = true,
+                )
+            }
+            OutlinedTextField(
+                value = institutionInput,
+                onValueChange = onInstitutionChange,
+                label = {
+                    Text(
+                        when (typeInput) {
+                            AccountType.LOAN -> "Lender / bank name (optional)"
+                            AccountType.MEAL_BENEFIT -> "Issuer / bank (e.g. HDFC, ICICI, Zeta, Pluxee)"
+                            else -> "Bank name (optional)"
+                        },
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = suffixInput,
+                onValueChange = onSuffixChange,
+                label = { Text("Last 4 digits (optional)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = openingInput,
+                onValueChange = onOpeningChange,
+                label = {
+                    Text(
+                        when (typeInput) {
+                            AccountType.CREDIT_CARD -> "Starting outstanding due"
+                            AccountType.LOAN -> "Current principal remaining"
+                            else -> "Starting balance"
+                        },
+                    )
+                },
+                prefix = { Text("₹") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (typeInput == AccountType.CREDIT_CARD) {
+                OutlinedTextField(
+                    value = creditLimitInput,
+                    onValueChange = onCreditLimitChange,
+                    label = { Text("Credit limit (optional)") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Track card purchases individually (exclude bill payments)",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = trackIndividually, onCheckedChange = onTrackIndividuallyChange)
+                }
+            }
+            if (typeInput == AccountType.LOAN) {
+                OutlinedTextField(
+                    value = loanOriginalPrincipalInput,
+                    onValueChange = onLoanOriginalPrincipalChange,
+                    label = { Text("Original loan amount (optional)") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = loanInterestRateInput,
+                        onValueChange = onLoanInterestRateChange,
+                        label = { Text("Interest % p.a.") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = loanEmiDayInput,
+                        onValueChange = onLoanEmiDayChange,
+                        label = { Text("EMI day (1–31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                OutlinedTextField(
+                    value = loanEmiAmountInput,
+                    onValueChange = onLoanEmiAmountChange,
+                    label = { Text("Monthly EMI (optional)") },
+                    prefix = { Text("₹") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+                Text("Save Account")
             }
         }
     }
@@ -1812,6 +2004,15 @@ fun AccountsListGroup.displayTitle(): String = when (this) {
     AccountsListGroup.RETIREMENT -> "Retirement"
     AccountsListGroup.CREDIT_CARDS -> "Credit Cards"
     AccountsListGroup.LOANS -> "Loans"
+}
+
+fun AccountsListGroup.defaultCreatableAccountType(): AccountType = when (this) {
+    AccountsListGroup.BANK_AND_CASH -> AccountType.SAVINGS
+    AccountsListGroup.MEAL_AND_BENEFIT -> AccountType.MEAL_BENEFIT
+    AccountsListGroup.INVESTMENTS -> AccountType.MUTUAL_FUND
+    AccountsListGroup.RETIREMENT -> AccountType.EPF
+    AccountsListGroup.CREDIT_CARDS -> AccountType.CREDIT_CARD
+    AccountsListGroup.LOANS -> AccountType.LOAN
 }
 
 internal data class AccountSection(
