@@ -91,8 +91,8 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Accounts layout + icons rc16** | Accounts overview cards (Net Worth / 4 assets / CC + Loans); mPIN attempt reset-on-success; bundled offline bank & UPI brand badges | Completed & Tested | `dev` | 259/259 tests across 67 suites; 0 failures → `v1.0.0-rc16` |
 | **Review fixes (security/bugbot/code-review)** | Custom-type Net Worth grouping; holdings↔ledger fallback; SMS↔UPI confirmed-account preference; expense edit account clear; phone-lock Slot 3 teardown; fail-closed signing cert; budget period dedupe; release cert pin verify; biometric auto-offer; schema 5→7 test | Completed & Tested | `dev` | 267/267 unit tests; 0 failures |
 | **Txn / Accounts nav & export (PR #8)** | Compact search + quick-filter chips; AccountCategoryDetail route; skeletons; Transactions SAF export (CSV/XLSX/PDF) | Completed & Merged | `naveen/txn-accounts-nav-ui-b4ad` → `dev` (#8) | Combined tip tagged `v1.0.0-rc17` (docs); signed release `v1.0.0-rc18` |
-| **Combined signed RC18** | Review fixes + PR #8 nav/export; version bump; signed APK/AAB + SHA256SUMS | Completed & Tested | `dev` | Full suite green; first `v1.0.0-rc18` run failed on APK cert awk parse; fixed + retagged → release.yml |
-| **Release cert parse fix** | `release.yml` APK verify: match `certificate SHA-256 digest` and take `$NF` (was printing `certificate`) | Completed | `dev` | Retag `v1.0.0-rc18` (no prior GitHub Release published) |
+| **Combined signed RC18** | Review fixes + PR #8 nav/export; version bump; signed APK/AAB + SHA256SUMS | Completed & Released | `dev` @ `57c41cc` | [Release v1.0.0-rc18](https://github.com/mindteck-bel/CashFlow/releases/tag/v1.0.0-rc18); run [47258989292](https://github.com/mindteck-bel/CashFlow/actions/runs/47258989292) success |
+| **Release cert parse fix** | `release.yml` APK verify: match `certificate SHA-256 digest` and take `$NF` (was printing `certificate`) | Completed | `dev` | `57c41cc`; retag `v1.0.0-rc18` (no prior GitHub Release) |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -106,12 +106,15 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 
 ## Combined signed `v1.0.0-rc18` — review fixes + txn/accounts nav UI
 
-**Status:** On `dev` (2026-12-04) — review findings + [PR #8](https://github.com/mindteck-bel/CashFlow/pull/8) merged; **signed GitHub Release `v1.0.0-rc18`**.
+**Status:** On `dev` (2026-12-04) — review findings + [PR #8](https://github.com/mindteck-bel/CashFlow/pull/8) merged; **signed GitHub Release published.**
 
+- **Release:** https://github.com/mindteck-bel/CashFlow/releases/tag/v1.0.0-rc18 (pre-release)
+- **Workflow:** https://github.com/mindteck-bel/CashFlow/actions/runs/47258989292 (success)
+- **Artifacts:** `CashFlow-v1.0.0-rc18-release.apk`, `CashFlow-v1.0.0-rc18-release.aab`, `SHA256SUMS.txt`
 - Combine tip (before version bump): `7561f09` (`v1.0.0-rc17` docs/tag; no published release required).
 - Review-fix commit: `ebbd785`
 - PR #8 merge commit: `c2f8832`
-- Signed release: `v1.0.0-rc18` (version bump + notes on tip of combine; retagged after `release.yml` APK cert digest parse fix)
+- Version bump: `c4c3de3`; cert-parse fix + tag tip: `57c41cc`
 
 ### Review-finding fixes
 Addressed every finding from `/review-security`, `/review-bugbot`, and `/code-review` of `dev` vs `main`:
