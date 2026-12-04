@@ -323,7 +323,7 @@ fun LazyListScope.insightsSkeleton() {
 }
 
 /**
- * Skeleton layout matching the Transactions screen (search + Filters, quick chips, grouped rows).
+ * Skeleton layout matching the Transactions screen (compact search + Filters, pill chips, grouped rows).
  */
 fun LazyListScope.transactionsSkeleton() {
     item(key = "skeleton_txn_filters") {
@@ -340,16 +340,16 @@ fun LazyListScope.transactionsSkeleton() {
                     brush = brush,
                 )
                 SkeletonBlock(
-                    modifier = Modifier.width(96.dp).height(48.dp),
+                    modifier = Modifier.width(88.dp).height(48.dp),
                     shape = MaterialTheme.shapes.small,
                     brush = brush,
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                listOf(40.dp, 78.dp, 68.dp, 82.dp, 48.dp, 96.dp, 108.dp).forEach { chipWidth ->
+                listOf(36.dp, 72.dp, 64.dp, 76.dp, 44.dp, 88.dp, 100.dp).forEach { chipWidth ->
                     SkeletonBlock(
                         modifier = Modifier.width(chipWidth).height(32.dp),
                         shape = CircleShape,
@@ -374,7 +374,7 @@ fun LazyListScope.transactionsSkeleton() {
 }
 
 /**
- * Skeleton matching Accounts overview: net worth, 2×2 asset cards, credit + loan summaries.
+ * Skeleton matching Accounts overview: net worth hero, 2×2 asset cards, credit + loan rows, Add CTA.
  */
 fun LazyListScope.accountsOverviewSkeleton() {
     item(key = "skeleton_accounts_net_worth") {
@@ -394,8 +394,8 @@ fun LazyListScope.accountsOverviewSkeleton() {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                SkeletonBlock(modifier = Modifier.width(40.dp).height(11.dp), brush = brush)
-                SkeletonBlock(modifier = Modifier.width(40.dp).height(11.dp), brush = brush)
+                SkeletonBlock(modifier = Modifier.width(88.dp).height(11.dp), brush = brush)
+                SkeletonBlock(modifier = Modifier.width(96.dp).height(11.dp), brush = brush)
             }
         }
     }
@@ -434,6 +434,11 @@ fun LazyListScope.accountsOverviewSkeleton() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SkeletonBlock(modifier = Modifier.width(108.dp).height(14.dp), brush = brush)
                     SkeletonBlock(modifier = Modifier.width(72.dp).height(11.dp), brush = brush)
+                    SkeletonBlock(
+                        modifier = Modifier.width(140.dp).height(8.dp),
+                        shape = MaterialTheme.shapes.small,
+                        brush = brush,
+                    )
                 }
                 SkeletonBlock(modifier = Modifier.width(96.dp).height(20.dp), brush = brush)
             }
@@ -448,10 +453,10 @@ fun LazyListScope.accountsOverviewSkeleton() {
 }
 
 /**
- * Skeleton matching account category details: balance cards with reconciliation rows.
+ * Skeleton matching account category details: account cards + bottom Add CTA (when list has items).
  */
 fun LazyListScope.accountCategorySkeleton() {
-    items(count = 4, key = { "skeleton_account_category_card_$it" }) {
+    items(count = 3, key = { "skeleton_account_category_card_$it" }) {
         val brush = rememberSkeletonShimmerBrush()
         SkeletonCard(shape = MaterialTheme.shapes.large) {
             Row(
@@ -459,13 +464,17 @@ fun LazyListScope.accountCategorySkeleton() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SkeletonBlock(modifier = Modifier.width(140.dp).height(15.dp), brush = brush)
-                    SkeletonBlock(modifier = Modifier.width(96.dp).height(12.dp), brush = brush)
-                    SkeletonBlock(modifier = Modifier.width(120.dp).height(11.dp), brush = brush)
+                    SkeletonCircle(size = 40.dp, brush = brush)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkeletonBlock(modifier = Modifier.width(140.dp).height(15.dp), brush = brush)
+                        SkeletonBlock(modifier = Modifier.width(96.dp).height(12.dp), brush = brush)
+                        SkeletonBlock(modifier = Modifier.width(120.dp).height(11.dp), brush = brush)
+                    }
                 }
                 SkeletonBlock(modifier = Modifier.width(88.dp).height(22.dp), brush = brush)
             }

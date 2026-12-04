@@ -129,6 +129,10 @@ class CustomAccountTypesViewModel @Inject constructor(
             }
         }
     }
+
+    fun clearStatusMessage() {
+        messageFlow.value = null
+    }
 }
 
 fun NavGraphBuilder.customAccountTypesNavGraph(onBack: () -> Unit) {
@@ -152,6 +156,8 @@ fun CustomAccountTypesScreen(
     FeatureShellScreen(
         title = "Custom account types",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
         item {
             Card(
@@ -238,9 +244,6 @@ fun CustomAccountTypesScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Add type")
-                    }
-                    state.statusMessage?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

@@ -19,7 +19,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -184,6 +183,13 @@ fun SubscriptionDashboardScreen(
         isLoading = state.isLoading || obligationsState.isLoading,
         loadingMessage = "Loading subscriptions & dues...",
         onLockVault = onLockVault,
+        ephemeralMessage = state.statusMessage ?: obligationsState.statusMessage,
+        onEphemeralMessageShown = {
+            when {
+                state.statusMessage != null -> viewModel.clearStatusMessage()
+                obligationsState.statusMessage != null -> obligationsViewModel.clearStatusMessage()
+            }
+        },
     ) {
         item {
             Card(
@@ -249,21 +255,6 @@ fun SubscriptionDashboardScreen(
                 }
                 OutlinedButton(onClick = viewModel::scanTransactions, modifier = Modifier.weight(1f)) {
                     Text("Find bills")
-                }
-            }
-        }
-
-        state.statusMessage?.let { msg ->
-            item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-        obligationsState.statusMessage?.let { msg ->
-            item(key = "obligation_status") {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
                 }
             }
         }
@@ -626,6 +617,8 @@ fun SubscriptionDetailScreen(
     FeatureShellScreen(
         title = sub?.name ?: "Subscription",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
         if (!state.isLoading && sub == null) {
             item {
@@ -640,14 +633,6 @@ fun SubscriptionDetailScreen(
         }
 
         if (sub != null) {
-
-            state.statusMessage?.let { msg ->
-                item {
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                        Text(msg, modifier = Modifier.padding(12.dp))
-                    }
-                }
-            }
 
             item {
                 Card(

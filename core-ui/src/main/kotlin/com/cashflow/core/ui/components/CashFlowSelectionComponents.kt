@@ -9,17 +9,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -77,7 +80,8 @@ fun <T> CashFlowSegmentedControl(
 }
 
 /**
- * Single-line filter chip used by chip groups and date presets.
+ * Compact pill filter chip used by chip groups and date presets.
+ * Fixed 32.dp height + [CircleShape] keeps the quick-filter row dense and rounded.
  */
 @Composable
 fun CashFlowFilterChip(
@@ -92,11 +96,22 @@ fun CashFlowFilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 40.dp),
+        modifier = modifier.height(32.dp),
+        shape = CircleShape,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = enabled,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+            selectedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+            disabledBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.38f),
+            disabledSelectedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0f),
+            borderWidth = 1.dp,
+            selectedBorderWidth = 0.dp,
+        ),
         label = {
             CashFlowSingleLineText(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 allowEllipsis = true,
             )
         },

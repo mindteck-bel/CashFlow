@@ -426,29 +426,9 @@ fun BudgetsAndGoalsScreen(
         isLoading = state.isLoading,
         loadingMessage = "Calculating budgets & goals...",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        state.statusMessage?.let { msg ->
-            item(key = "status_msg") {
-                CashFlowCard(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = viewModel::clearStatusMessage) {
-                            Text("Dismiss")
-                        }
-                    }
-                }
-            }
-        }
-
         item(key = "quick_actions") {
             Row(
                 modifier = Modifier.fillMaxWidth(),

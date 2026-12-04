@@ -144,6 +144,10 @@ class AccountManagementViewModel @Inject constructor(
             }
         }
     }
+
+    fun clearStatusMessage() {
+        messageFlow.value = null
+    }
 }
 
 data class AccountDetailUiState(
@@ -278,5 +282,9 @@ class AccountDetailViewModel @Inject constructor(
                 it.copy(statusMessage = if (!acc.isArchived) "Account archived" else "Account restored")
             }
         }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
     }
 }

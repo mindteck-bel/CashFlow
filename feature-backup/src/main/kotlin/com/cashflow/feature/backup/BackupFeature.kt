@@ -450,6 +450,10 @@ class BackupViewModel @Inject constructor(
             }
         }
     }
+
+    fun clearStatusMessage() {
+        localState.value = localState.value.copy(statusMessage = null, isErrorStatus = false)
+    }
 }
 
 fun NavGraphBuilder.backupNavGraph(
@@ -528,6 +532,9 @@ fun BackupAndRestoreScreen(
     FeatureShellScreen(
         title = "Backup & Export",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
+        ephemeralIsError = state.isErrorStatus,
     ) {
         item(key = "permanent_loss_notice") {
             Card(
@@ -568,18 +575,6 @@ fun BackupAndRestoreScreen(
                         text = "Verify Identity Now",
                         onClick = viewModel::requestReauth,
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-
-        state.statusMessage?.let { msg ->
-            item(key = "status_banner") {
-                CashFlowCard {
-                    Text(
-                        text = msg,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (state.isErrorStatus) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                 }
             }

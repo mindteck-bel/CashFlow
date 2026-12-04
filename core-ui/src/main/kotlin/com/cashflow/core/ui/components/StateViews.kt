@@ -33,11 +33,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -266,6 +272,15 @@ fun FeatureShellScreen(
     loadingContent: (LazyListScope.() -> Unit)? = null,
     onBack: (() -> Unit)? = null,
     onLockVault: (() -> Unit)? = null,
+    /**
+     * Transient status / confirmation copy shown as a Material 3 Snackbar.
+     * Prefer this over inline secondaryContainer banners for ephemeral feedback.
+     */
+    ephemeralMessage: String? = null,
+    /** Invoked after the snackbar is presented so callers can clear ViewModel state. */
+    onEphemeralMessageShown: (() -> Unit)? = null,
+    /** When true, snackbar uses error container colors. */
+    ephemeralIsError: Boolean = false,
     topBarActions: @Composable RowScope.() -> Unit = {},
     floatingActionButton: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit = {},
@@ -274,10 +289,38 @@ fun FeatureShellScreen(
     BackHandler(enabled = onBack != null) {
         onBack?.invoke()
     }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(ephemeralMessage, ephemeralIsError) {
+        val message = ephemeralMessage
+        if (!message.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short,
+            )
+            onEphemeralMessageShown?.invoke()
+        }
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.navigationBars,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = if (ephemeralIsError) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.inverseSurface
+                    },
+                    contentColor = if (ephemeralIsError) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.inverseOnSurface
+                    },
+                )
+            }
+        },
         floatingActionButton = if (isLoading || floatingActionButton == null) ({}) else floatingActionButton,
         topBar = {
             TopAppBar(

@@ -739,6 +739,10 @@ class CategoryManagementViewModel @Inject constructor(
             }
         }
     }
+
+    fun clearStatusMessage() {
+        status.value = null
+    }
 }
 
 data class MerchantManagementUiState(
@@ -828,5 +832,9 @@ class MerchantManagementViewModel @Inject constructor(
                 is AppResult.Failure -> status.value = res.error.message
             }
         }
+    }
+
+    fun clearStatusMessage() {
+        status.value = null
     }
 }

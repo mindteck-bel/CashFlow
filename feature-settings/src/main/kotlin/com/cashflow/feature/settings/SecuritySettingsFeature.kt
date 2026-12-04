@@ -403,6 +403,10 @@ class SecuritySettingsViewModel @Inject constructor(
         _uiState.update { it.copy(newlyGeneratedRecoveryKey = null) }
     }
 
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
     private data class SecuritySettingsLoad(
         val status: VaultStatus,
         val integrity: EnvironmentIntegrityReport,
@@ -444,18 +448,9 @@ fun SecuritySettingsScreen(
     FeatureShellScreen(
         title = "Security",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        if (state.statusMessage != null) {
-            item(key = "sec_status_banner") {
-                CashFlowCard {
-                    Text(
-                        text = state.statusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
         if (state.errorMessage != null) {
             item(key = "sec_error_banner") {
                 CashFlowCard {

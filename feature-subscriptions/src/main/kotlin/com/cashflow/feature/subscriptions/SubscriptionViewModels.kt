@@ -132,6 +132,10 @@ class SubscriptionDashboardViewModel @Inject constructor(
             }
         }
     }
+
+    fun clearStatusMessage() {
+        messageFlow.value = null
+    }
 }
 
 data class SubscriptionDetailUiState(
@@ -217,6 +221,10 @@ class SubscriptionDetailViewModel @Inject constructor(
             _uiState.update { it.copy(deleted = true) }
         }
     }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
 }
 
 data class ObligationsUiState(
@@ -277,6 +285,10 @@ class ObligationsViewModel @Inject constructor(
             )
             messageFlow.value = "Marked '${existing.title}' as paid"
         }
+    }
+
+    fun clearStatusMessage() {
+        messageFlow.value = null
     }
 
     private suspend fun createObligation(

@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-04 (Review fixes + txn/accounts nav UI combined → signed `v1.0.0-rc18`)  
+**Last Updated:** 2026-12-04 (Post-rc18 UI polish: search/chips, snackbars, empty Add, skeletons)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -93,6 +93,7 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Txn / Accounts nav & export (PR #8)** | Compact search + quick-filter chips; AccountCategoryDetail route; skeletons; Transactions SAF export (CSV/XLSX/PDF) | Completed & Merged | `naveen/txn-accounts-nav-ui-b4ad` → `dev` (#8) | Combined tip tagged `v1.0.0-rc17` (docs); signed release `v1.0.0-rc18` |
 | **Combined signed RC18** | Review fixes + PR #8 nav/export; version bump; signed APK/AAB + SHA256SUMS | Completed & Released | `dev` @ `57c41cc` | [Release v1.0.0-rc18](https://github.com/mindteck-bel/CashFlow/releases/tag/v1.0.0-rc18); run [47258989292](https://github.com/mindteck-bel/CashFlow/actions/runs/47258989292) success |
 | **Release cert parse fix** | `release.yml` APK verify: match `certificate SHA-256 digest` and take `$NF` (was printing `certificate`) | Completed | `dev` | `57c41cc`; retag `v1.0.0-rc18` (no prior GitHub Release) |
+| **UI polish (post-rc18)** | Compact search alignment; denser pill chips; ephemeral status → M3 Snackbar; hide duplicate empty Add; skeletons match live layouts | Completed & Tested | `dev` | `assembleDebug` + touched-module unit tests green; no GitHub Release cut |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -103,6 +104,17 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
 
 ---
+
+## UI polish (post-rc18 screenshots)
+
+**Status:** Completed & Tested on `dev` (2026-12-04) — no GitHub Release (coordinator decides).
+
+- **Transactions search:** `CashFlowCompactSearchField` (48.dp) with DecorationBox padding so “Search name or note” is vertically centered next to Filters.
+- **Quick chips:** Shared `CashFlowFilterChip` is 32.dp pill (`CircleShape`) with `labelMedium`.
+- **Ephemeral feedback:** `FeatureShellScreen` hosts M3 Snackbar via `ephemeralMessage` / `onEphemeralMessageShown`. Replaced inline secondaryContainer / status cards on Subscriptions, Accounts, Categories/Merchants, Budgets & Goals, Backup, Security, Privacy.
+- **Empty category Add:** Account category detail (and Accounts overview empty) hide the bottom full-width Add when the empty state already shows “Add account”; bottom CTA returns when the list has accounts or the form is open (“Close”).
+- **Skeletons:** Transactions (compact search + pill chips), Accounts overview (net-worth / assets / liabilities), category detail (icon+row cards + CTA) updated to match live layouts.
+- **Verification:** `assembleDebug`; `:core:test`; `:core-ui`, `:feature-accounts`, `:feature-subscriptions`, `:feature-insights`, `:feature-settings` unit tests green.
 
 ## Combined signed `v1.0.0-rc18` — review fixes + txn/accounts nav UI
 

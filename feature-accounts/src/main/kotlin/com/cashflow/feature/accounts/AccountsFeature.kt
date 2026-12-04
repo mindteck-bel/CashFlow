@@ -215,6 +215,8 @@ fun AccountManagementScreen(
         loadingMessage = "Loading accounts & balances...",
         loadingContent = { accountsOverviewSkeleton() },
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
         item(key = "net_worth_card") {
             NetWorthOverviewCard(summary = state.portfolioSummary)
@@ -298,23 +300,17 @@ fun AccountManagementScreen(
             }
         }
 
-        item(key = "add_account_cta") {
-            Button(
-                onClick = { showAddForm = !showAddForm },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Add account" },
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (showAddForm) "Close" else "Add account")
-            }
-        }
-
-        state.statusMessage?.let { msg ->
-            item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
+        if (state.activeAccounts.isNotEmpty() || showAddForm) {
+            item(key = "add_account_cta") {
+                Button(
+                    onClick = { showAddForm = !showAddForm },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Add account" },
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (showAddForm) "Close" else "Add account")
                 }
             }
         }
@@ -449,15 +445,9 @@ fun AccountCategoryDetailScreen(
         loadingMessage = "Loading accounts...",
         loadingContent = { accountCategorySkeleton() },
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        state.statusMessage?.let { msg ->
-            item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-
         if (detailAccounts.isEmpty() && !showAddForm) {
             item(key = "empty_group_${group.name}") {
                 CashFlowEmptyView(
@@ -544,21 +534,25 @@ fun AccountCategoryDetailScreen(
             }
         }
 
-        item(key = "category_add_cta") {
-            Button(
-                onClick = {
-                    if (!showAddForm) {
-                        typeInput = defaultType
-                    }
-                    showAddForm = !showAddForm
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = "Add ${group.displayTitle()} account" },
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(if (showAddForm) "Close" else "Add ${group.displayTitle()} account")
+        // Empty state already exposes "Add account" — hide the bottom CTA until the list has accounts
+        // (or the add form is open, when the button becomes "Close").
+        if (detailAccounts.isNotEmpty() || showAddForm) {
+            item(key = "category_add_cta") {
+                Button(
+                    onClick = {
+                        if (!showAddForm) {
+                            typeInput = defaultType
+                        }
+                        showAddForm = !showAddForm
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "Add ${group.displayTitle()} account" },
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (showAddForm) "Close" else "Add ${group.displayTitle()} account")
+                }
             }
         }
     }
@@ -1625,6 +1619,8 @@ fun AccountDetailScreen(
     FeatureShellScreen(
         title = account?.name ?: "Account",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
         if (!state.isLoading && account == null) {
             item {
@@ -1639,14 +1635,6 @@ fun AccountDetailScreen(
         }
 
         if (account != null) {
-            state.statusMessage?.let { msg ->
-                item {
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                        Text(msg, modifier = Modifier.padding(12.dp))
-                    }
-                }
-            }
-
             state.reconciliation?.let { rec ->
                 item {
                     Card(

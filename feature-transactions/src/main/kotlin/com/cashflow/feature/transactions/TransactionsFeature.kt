@@ -95,6 +95,7 @@ import com.cashflow.core.designsystem.components.CashFlowListSurface
 import com.cashflow.core.designsystem.components.CashFlowSingleLineText
 import com.cashflow.core.designsystem.components.CashFlowStatusBadge
 import com.cashflow.core.designsystem.components.CashFlowSurfaceVariant
+import com.cashflow.core.ui.components.CashFlowCompactSearchField
 import com.cashflow.core.ui.components.CashFlowCompactSelectField
 import com.cashflow.core.ui.components.MoneySentiment
 import com.cashflow.core.ui.components.MoneyText
@@ -281,19 +282,14 @@ fun TransactionListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    CashFlowCompactSearchField(
                         value = searchText,
                         onValueChange = {
                             searchText = it
                             viewModel.setSearchQuery(it)
                         },
-                        placeholder = { Text("Search name or note") },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp),
+                        placeholder = "Search name or note",
+                        modifier = Modifier.weight(1f),
                     )
                     OutlinedButton(
                         onClick = viewModel::toggleFiltersExpanded,
@@ -1510,15 +1506,9 @@ fun CategoryManagementScreen(
     FeatureShellScreen(
         title = "Categories",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        state.statusMessage?.let { msg ->
-            item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
                 Column(
@@ -1601,15 +1591,9 @@ fun MerchantManagementScreen(
     FeatureShellScreen(
         title = "Saved payees",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        state.statusMessage?.let { msg ->
-            item {
-                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text(msg, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
                 Column(

@@ -565,6 +565,10 @@ class PrivacyAndDataViewModel @Inject constructor(
         }
     }
 
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
     companion object {
         const val WIPE_CONFIRMATION_PHRASE = "DELETE ALL"
     }
@@ -700,18 +704,9 @@ fun PrivacyAndDataManagementScreen(
     FeatureShellScreen(
         title = "Privacy & Data",
         onBack = onBack,
+        ephemeralMessage = state.statusMessage,
+        onEphemeralMessageShown = viewModel::clearStatusMessage,
     ) {
-        if (state.statusMessage != null) {
-            item(key = "privacy_status") {
-                CashFlowCard {
-                    Text(
-                        text = state.statusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
         if (state.errorMessage != null) {
             item(key = "privacy_error") {
                 CashFlowCard {
