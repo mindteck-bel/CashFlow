@@ -25,13 +25,16 @@ import com.cashflow.core.security.hardening.SignatureIntegrityChecker
 import com.cashflow.core.security.vault.VaultManager
 import com.cashflow.core.time.DispatcherProvider
 import dagger.hilt.android.HiltAndroidApp
+import android.os.Process
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
+import kotlin.system.exitProcess
 
 @HiltAndroidApp
 class CashFlowApplication : Application(), Configuration.Provider {
@@ -102,7 +105,11 @@ class CashFlowApplication : Application(), Configuration.Provider {
         )
 
         observeVaultSessionForDatabaseAndAudit()
-        runStartupIntegrityChecks()
+        // Fail closed before workers / further startup when a pinned signing cert is configured.
+        if (!enforceSigningCertificateOrAbort()) {
+            return
+        }
+        runStartupEnvironmentIntegrityChecks()
         CashFlowNotificationChannels.ensureAllRegistered(this)
         BackgroundWorkScheduler.ensureAllPeriodicWorkScheduled(this)
     }
@@ -139,7 +146,55 @@ class CashFlowApplication : Application(), Configuration.Provider {
         }
     }
 
-    private fun runStartupIntegrityChecks() {
+    /**
+     * When [BuildConfig.EXPECTED_SIGNING_CERT_SHA256] is non-empty, require a matching installed
+     * signing certificate before the app continues. Mismatch or unavailable cert aborts the process
+     * (fail closed) instead of logging and continuing into a signed-but-untrusted release path.
+     * Empty expected digests (local/debug builds) remain permissive.
+     *
+     * @return true when startup may continue; false after abort has been initiated.
+     */
+    private fun enforceSigningCertificateOrAbort(): Boolean {
+        val expectedFingerprints = BuildConfig.EXPECTED_SIGNING_CERT_SHA256
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        if (expectedFingerprints.isEmpty()) {
+            return true
+        }
+        val sigResult = signatureIntegrityChecker.verifySigningCertificate(expectedFingerprints)
+        when (sigResult) {
+            is SignatureCheckResult.Verified -> return true
+            is SignatureCheckResult.Mismatch -> {
+                runBlocking {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.SIGNATURE_WARNING,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        actorContext = "SYSTEM",
+                        detailCode = "SIGNING_CERT_MISMATCH_FAIL_CLOSED",
+                    )
+                    securityEventLogger.flushToPersistentSink()
+                }
+            }
+            is SignatureCheckResult.Unavailable -> {
+                runBlocking {
+                    securityEventLogger.log(
+                        eventType = SecurityEventType.SIGNATURE_WARNING,
+                        severity = SecurityEventSeverity.CRITICAL,
+                        actorContext = "SYSTEM",
+                        detailCode = "SIGNING_CERT_UNAVAILABLE_FAIL_CLOSED",
+                    )
+                    securityEventLogger.flushToPersistentSink()
+                }
+            }
+        }
+        // Refuse to continue into vault unlock / background workers with an untrusted signature.
+        Process.killProcess(Process.myPid())
+        exitProcess(1)
+    }
+
+    private fun runStartupEnvironmentIntegrityChecks() {
         appScope.launch {
             val envReport = environmentIntegrityChecker.evaluate()
             if (envReport.isCompromised) {
@@ -149,20 +204,6 @@ class CashFlowApplication : Application(), Configuration.Provider {
                     severity = SecurityEventSeverity.CRITICAL,
                     actorContext = "SYSTEM",
                     detailCode = codes,
-                )
-            }
-            val expectedFingerprints = BuildConfig.EXPECTED_SIGNING_CERT_SHA256
-                .split(',')
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .toSet()
-            val sigResult = signatureIntegrityChecker.verifySigningCertificate(expectedFingerprints)
-            if (sigResult is SignatureCheckResult.Mismatch) {
-                securityEventLogger.log(
-                    eventType = SecurityEventType.SIGNATURE_WARNING,
-                    severity = SecurityEventSeverity.CRITICAL,
-                    actorContext = "SYSTEM",
-                    detailCode = "SIGNING_CERT_MISMATCH",
                 )
             }
         }

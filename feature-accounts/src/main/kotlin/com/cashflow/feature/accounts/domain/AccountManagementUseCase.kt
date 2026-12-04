@@ -15,6 +15,7 @@ import com.cashflow.core.model.BalanceSnapshot
 import com.cashflow.core.model.BalanceSnapshotSource
 import com.cashflow.core.model.ClarificationPromptReason
 import com.cashflow.core.model.ClarificationStatus
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.IgnoredAccountReference
@@ -741,6 +742,7 @@ class AccountManagementUseCase @Inject constructor(
             currency: CurrencyCode = CurrencyCode.INR,
             holdings: List<InvestmentHolding> = emptyList(),
             latestValuationsByHoldingId: Map<String, HoldingValuation> = emptyMap(),
+            customTypesById: Map<String, CustomAccountType> = emptyMap(),
         ): AccountPortfolioSummary {
             val active = accounts.filter {
                 !it.isArchived &&
@@ -750,7 +752,7 @@ class AccountManagementUseCase @Inject constructor(
             var totalReportedMinor = 0L
             var reportedCount = 0
             for (acc in active) {
-                if (AccountBalanceReconciler.isLiabilityAccount(acc.accountType)) continue
+                if (AccountBalanceReconciler.isLiabilityAccount(acc, customTypesById)) continue
                 val rec = reconciliationsByAccountId[acc.id]
                 val reportedMinor = rec?.reportedBalance?.amountMinor ?: acc.lastReportedBalanceMinor
                 if (reportedMinor != null) {
@@ -765,6 +767,7 @@ class AccountManagementUseCase @Inject constructor(
                 holdings = holdings,
                 latestValuationsByHoldingId = latestValuationsByHoldingId,
                 currency = currency,
+                customTypesById = customTypesById,
             )
             val financialSummary = FinancialSummaryCalculator.summarize(
                 transactions = transactions,

@@ -116,20 +116,40 @@ class SecuritySettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val loaded = withContext(dispatchers.io) {
-                val status = vaultManager.getVaultStatus()
+                // Phone screen-lock unlock was removed from UI; auto-disable any leftover Slot 3
+                // so upgraded vaults cannot keep a dead device-credential enrollment.
+                var status = vaultManager.getVaultStatus()
+                var legacyDisabledNotice: String? = null
+                if (status.deviceCredentialEnabled) {
+                    when (vaultManager.disableDeviceCredential()) {
+                        is AppResult.Success -> {
+                            status = vaultManager.getVaultStatus()
+                            legacyDisabledNotice =
+                                "Phone screen-lock unlock is no longer used. That leftover option was turned off."
+                        }
+                        is AppResult.Failure -> Unit
+                    }
+                }
                 val integrity = integrityChecker.evaluate()
                 val verification = securityAuditReader.verifyAuditChain()
                 val events = securityAuditReader.getRecentEvents(limit = 40)
-                Quadruple(status, integrity, verification, events)
+                SecuritySettingsLoad(
+                    status = status,
+                    integrity = integrity,
+                    verification = verification,
+                    events = events,
+                    legacyDisabledNotice = legacyDisabledNotice,
+                )
             }
             _uiState.update {
                 it.copy(
                     isLoading = false,
                     isReauthFresh = vaultSessionManager.isReauthFresh(),
-                    vaultStatus = loaded.first,
-                    integrityReport = loaded.second,
-                    auditVerification = loaded.third,
-                    recentAuditEvents = loaded.fourth,
+                    vaultStatus = loaded.status,
+                    integrityReport = loaded.integrity,
+                    auditVerification = loaded.verification,
+                    recentAuditEvents = loaded.events,
+                    statusMessage = loaded.legacyDisabledNotice ?: it.statusMessage,
                 )
             }
         }
@@ -272,76 +292,39 @@ class SecuritySettingsViewModel @Inject constructor(
         }
     }
 
-    fun setDeviceCredentialEnabled(enabled: Boolean, activity: FragmentActivity?) {
+    /**
+     * Disables a leftover phone screen-lock (Slot 3) enrollment. Enrollment is no longer offered —
+     * unlock is mPIN + strong biometric only. [enabled] must be false; true is rejected.
+     */
+    fun setDeviceCredentialEnabled(enabled: Boolean, activity: FragmentActivity? = null) {
+        if (enabled) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Phone screen-lock unlock is no longer available. Use mPIN or fingerprint/face.",
+                )
+            }
+            return
+        }
         if (!vaultSessionManager.isReauthFresh()) {
             _uiState.update {
-                it.copy(errorMessage = "Verify your identity first before changing device credential settings.")
+                it.copy(errorMessage = "Verify your identity first before changing unlock settings.")
             }
             return
         }
-        if (!enabled) {
-            viewModelScope.launch {
-                val res = withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }
-                when (res) {
-                    is AppResult.Success -> {
-                        _uiState.update {
-                            it.copy(statusMessage = "Device credential fallback disabled.", errorMessage = null)
-                        }
-                        refresh()
+        viewModelScope.launch {
+            val res = withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }
+            when (res) {
+                is AppResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            statusMessage = "Phone screen-lock unlock turned off.",
+                            errorMessage = null,
+                        )
                     }
-                    is AppResult.Failure -> _uiState.update { it.copy(errorMessage = res.error.message) }
+                    refresh()
                 }
+                is AppResult.Failure -> _uiState.update { it.copy(errorMessage = res.error.message) }
             }
-            return
-        }
-        if (activity == null) {
-            _uiState.update { it.copy(errorMessage = "Device credential prompt unavailable in current context.") }
-            return
-        }
-        when (val prep = vaultManager.prepareDeviceCredentialEnrollmentCipher()) {
-            is BiometricCipherPrepResult.Ready -> {
-                biometricAuthHelper.authenticateDeviceCredential(
-                    activity = activity,
-                    cipher = prep.cipher,
-                    title = "Enable Device Credential Fallback",
-                    subtitle = "Opt-in fallback using your Android screen lock",
-                ) { outcome ->
-                    when (outcome) {
-                        is BiometricPromptResult.Authenticated -> {
-                            viewModelScope.launch {
-                                val res = withContext(dispatchers.io) {
-                                    vaultManager.completeDeviceCredentialEnrollment(outcome.cipher)
-                                }
-                                when (res) {
-                                    is AppResult.Success -> {
-                                        _uiState.update {
-                                            it.copy(
-                                                statusMessage = "Opt-in device credential fallback enabled.",
-                                                errorMessage = null,
-                                            )
-                                        }
-                                        refresh()
-                                    }
-                                    is AppResult.Failure -> _uiState.update {
-                                        it.copy(errorMessage = res.error.message)
-                                    }
-                                }
-                            }
-                        }
-                        BiometricPromptResult.Cancelled -> Unit
-                        BiometricPromptResult.Lockout -> _uiState.update {
-                            it.copy(errorMessage = "Device credential verification locked out.")
-                        }
-                        is BiometricPromptResult.Error -> _uiState.update {
-                            it.copy(errorMessage = outcome.message)
-                        }
-                    }
-                }
-            }
-            is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
-            BiometricCipherPrepResult.KeyInvalidated,
-            BiometricCipherPrepResult.NotEnrolled,
-            -> _uiState.update { it.copy(errorMessage = "Set an Android screen lock before enabling fallback.") }
         }
     }
 
@@ -419,6 +402,14 @@ class SecuritySettingsViewModel @Inject constructor(
     fun dismissGeneratedRecoveryKey() {
         _uiState.update { it.copy(newlyGeneratedRecoveryKey = null) }
     }
+
+    private data class SecuritySettingsLoad(
+        val status: VaultStatus,
+        val integrity: EnvironmentIntegrityReport,
+        val verification: SecurityAuditHashChain.VerificationResult,
+        val events: List<ChainedSecurityEvent>,
+        val legacyDisabledNotice: String?,
+    )
 
     private data class Quadruple<A, B, C, D>(
         val first: A,

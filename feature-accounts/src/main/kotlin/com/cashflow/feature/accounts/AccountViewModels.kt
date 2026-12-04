@@ -9,12 +9,14 @@ import com.cashflow.core.model.Account
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionQueryFilter
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
 import com.cashflow.core.repository.AccountRepository
 import com.cashflow.core.repository.BalanceSnapshotRepository
+import com.cashflow.core.repository.CustomAccountTypeRepository
 import com.cashflow.core.repository.TransactionRepository
 import com.cashflow.feature.accounts.domain.AccountInput
 import com.cashflow.feature.accounts.domain.AccountManagementUseCase
@@ -41,6 +43,7 @@ data class AccountManagementUiState(
     val archivedAccounts: List<Account> = emptyList(),
     val pendingDetectedAccounts: List<PendingDetectedAccountGroup> = emptyList(),
     val reconciliationsByAccountId: Map<String, AccountReconciliationResult> = emptyMap(),
+    val customTypesById: Map<String, CustomAccountType> = emptyMap(),
     val portfolioSummary: AccountPortfolioSummary = AccountPortfolioSummary(
         currency = CurrencyCode.INR,
         netCalculatedBalance = Money(0L, CurrencyCode.INR),
@@ -57,6 +60,7 @@ data class AccountManagementUiState(
 class AccountManagementViewModel @Inject constructor(
     accountRepository: AccountRepository,
     transactionRepository: TransactionRepository,
+    customAccountTypeRepository: CustomAccountTypeRepository,
     private val useCase: AccountManagementUseCase,
 ) : ViewModel() {
 
@@ -65,15 +69,21 @@ class AccountManagementViewModel @Inject constructor(
     val uiState: StateFlow<AccountManagementUiState> = combine(
         accountRepository.observeAllAccounts(),
         transactionRepository.observeTransactions(TransactionQueryFilter()),
+        customAccountTypeRepository.observeAll(),
         messageFlow,
-    ) { allAccounts, allTxns, msg ->
+    ) { allAccounts, allTxns, customTypes, msg ->
+        val customTypesById = customTypes.associateBy { it.id }
         val ownedAccounts = allAccounts.filter { it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM }
-        val reconciliations = AccountBalanceReconciler.reconcileAll(ownedAccounts, allTxns)
-            .associateBy { it.accountId }
+        val reconciliations = AccountBalanceReconciler.reconcileAll(
+            accounts = ownedAccounts,
+            transactions = allTxns,
+            customTypesById = customTypesById,
+        ).associateBy { it.accountId }
         val summary = AccountManagementUseCase.summarizePortfolio(
             accounts = ownedAccounts,
             transactions = allTxns,
             reconciliationsByAccountId = reconciliations,
+            customTypesById = customTypesById,
         )
         val pendingGroups = AccountManagementUseCase.buildPendingDetectedAccountGroups(allTxns)
         AccountManagementUiState(
@@ -82,6 +92,7 @@ class AccountManagementViewModel @Inject constructor(
             archivedAccounts = ownedAccounts.filter { it.isArchived },
             pendingDetectedAccounts = pendingGroups,
             reconciliationsByAccountId = reconciliations,
+            customTypesById = customTypesById,
             portfolioSummary = summary,
             statusMessage = msg,
         )

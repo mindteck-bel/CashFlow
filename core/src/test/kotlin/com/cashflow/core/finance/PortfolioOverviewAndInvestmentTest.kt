@@ -1,9 +1,14 @@
 package com.cashflow.core.finance
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountClassification
+import com.cashflow.core.model.AccountGroup
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.AccountsListGroup
+import com.cashflow.core.model.AssetLiabilityKind
 import com.cashflow.core.model.ConfidenceLevel
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.InstrumentKind
@@ -233,5 +238,109 @@ class PortfolioOverviewAndInvestmentTest {
         assertThat(rec.isLiabilityAccount).isTrue()
         assertThat(rec.outstandingLiability?.amountMinor).isEqualTo(35_000_00L)
         assertThat(rec.calculatedBalance.amountMinor).isEqualTo(-35_000_00L)
+    }
+
+    @Test
+    fun custom_liability_and_investment_types_place_correctly_in_portfolio_and_list_groups() {
+        val liabilityType = CustomAccountType(
+            id = "cat_liab",
+            name = "Family Loan Payable",
+            accountGroup = AccountGroup.CREDIT_AND_LIABILITIES,
+            assetLiabilityKind = AssetLiabilityKind.LIABILITY,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val investmentType = CustomAccountType(
+            id = "cat_inv",
+            name = "Chit Fund",
+            accountGroup = AccountGroup.INVESTMENTS,
+            assetLiabilityKind = AssetLiabilityKind.ASSET,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val customTypes = mapOf(liabilityType.id to liabilityType, investmentType.id to investmentType)
+        val bank = account("acc_bank", "Savings", AccountType.SAVINGS, 100_000_00L)
+        val customLiab = account("acc_liab", "Owe parents", AccountType.CUSTOM, 25_000_00L)
+            .copy(customAccountTypeId = liabilityType.id)
+        val customInv = account("acc_inv", "Chit", AccountType.CUSTOM, 40_000_00L)
+            .copy(customAccountTypeId = investmentType.id)
+
+        assertThat(AccountClassification.accountsListGroup(customLiab, customTypes))
+            .isEqualTo(AccountsListGroup.CREDIT_CARDS)
+        assertThat(AccountClassification.accountsListGroup(customInv, customTypes))
+            .isEqualTo(AccountsListGroup.INVESTMENTS)
+
+        val overview = PortfolioOverviewCalculator.summarize(
+            accounts = listOf(bank, customLiab, customInv),
+            transactions = emptyList(),
+            customTypesById = customTypes,
+        )
+        assertThat(overview.bankAndCashBalances.amount.amountMinor).isEqualTo(100_000_00L)
+        assertThat(overview.investmentValue.amount.amountMinor).isEqualTo(40_000_00L)
+        assertThat(overview.loanPrincipalOutstanding.amount.amountMinor).isEqualTo(25_000_00L)
+        assertThat(overview.totalLiabilities.amount.amountMinor).isEqualTo(25_000_00L)
+        // assets = bank 100k + investment 40k; liabilities 25k → net 115k
+        assertThat(overview.totalAssets.amount.amountMinor).isEqualTo(140_000_00L)
+        assertThat(overview.netWorth.amount.amountMinor).isEqualTo(115_000_00L)
+        assertThat(overview.investmentAccountCount).isEqualTo(1)
+        assertThat(overview.loanAccountCount).isEqualTo(1)
+        assertThat(overview.bankAndCashAccountCount).isEqualTo(1)
+    }
+
+    @Test
+    fun empty_holding_does_not_wipe_investment_account_ledger() {
+        val mf = account("acc_mf", "MF Folio", AccountType.MUTUAL_FUND, 50_000_00L)
+        val emptyHolding = InvestmentHolding(
+            id = "hold_empty",
+            accountId = mf.id,
+            instrumentKind = InstrumentKind.MUTUAL_FUND_SCHEME,
+            displayName = "Placeholder",
+            quantityMicro = 0L,
+            costBasisMinor = 0L,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val overview = PortfolioOverviewCalculator.summarize(
+            accounts = listOf(mf),
+            transactions = emptyList(),
+            holdings = listOf(emptyHolding),
+        )
+        assertThat(overview.investmentValue.amount.amountMinor).isEqualTo(50_000_00L)
+        assertThat(overview.investmentValue.provenance).isEqualTo(ValueProvenance.LEDGER_CALCULATED)
+        assertThat(overview.totalAssets.amount.amountMinor).isEqualTo(50_000_00L)
+        assertThat(overview.netWorth.amount.amountMinor).isEqualTo(50_000_00L)
+    }
+
+    @Test
+    fun usable_holdings_prefer_valuation_and_keep_ledger_for_accounts_without_holdings() {
+        val mfWithHolding = account("acc_mf1", "MF A", AccountType.MUTUAL_FUND, 10_000_00L)
+        val mfLedgerOnly = account("acc_mf2", "MF B", AccountType.MUTUAL_FUND, 20_000_00L)
+        val holding = InvestmentHolding(
+            id = "hold_1",
+            accountId = mfWithHolding.id,
+            instrumentKind = InstrumentKind.MUTUAL_FUND_SCHEME,
+            displayName = "Index",
+            quantityMicro = 100_000_000L,
+            costBasisMinor = 8_000_00L,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val valuation = HoldingValuation(
+            id = "hval_1",
+            holdingId = holding.id,
+            asOfEpochMs = epoch,
+            valueMinor = 12_000_00L,
+            source = ValuationSource.MANUAL,
+            recordedAtEpochMs = epoch,
+        )
+        val overview = PortfolioOverviewCalculator.summarize(
+            accounts = listOf(mfWithHolding, mfLedgerOnly),
+            transactions = emptyList(),
+            holdings = listOf(holding),
+            latestValuationsByHoldingId = mapOf(holding.id to valuation),
+        )
+        // Holding valuation for mf1 (not its ledger) + ledger for mf2
+        assertThat(overview.investmentValue.amount.amountMinor).isEqualTo(32_000_00L)
+        assertThat(overview.investmentValue.provenance).isEqualTo(ValueProvenance.MIXED)
     }
 }

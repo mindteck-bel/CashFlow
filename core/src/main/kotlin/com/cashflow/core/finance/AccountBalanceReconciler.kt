@@ -1,9 +1,11 @@
 package com.cashflow.core.finance
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountClassification
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.BalanceSnapshot
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionType
@@ -61,10 +63,15 @@ object AccountBalanceReconciler {
 
     fun isLiabilityAccount(accountType: AccountType): Boolean = accountType.isLiability
 
+    fun isLiabilityAccount(
+        account: Account,
+        customTypesById: Map<String, CustomAccountType> = emptyMap(),
+    ): Boolean = AccountClassification.isLiability(account, customTypesById)
+
     /**
      * Computes an account's calculated balance from its opening balance and all non-ignored
      * ledger transactions belonging to `account.id`:
-     * - Asset accounts (`BANK`, `SAVINGS`, `SALARY`, `UPI_LINKED`, `CASH`, `WALLET`, `CUSTOM`):
+     * - Asset accounts (`BANK`, `SAVINGS`, `SALARY`, `UPI_LINKED`, `CASH`, `WALLET`, `CUSTOM` asset):
      *   `calculatedBalance = opening + credits - debits`
      * - `CREDIT_CARD` (revolving liability):
      *   `rawLiability = abs(opening) + debits - credits`
@@ -72,7 +79,7 @@ object AccountBalanceReconciler {
      *   `calculatedBalance = -rawLiability` (negative net-worth contribution when owed > 0)
      *   `availableCreditLimit` is computed separately (`creditLimit - outstanding` or bank-reported `Avl Lmt`)
      *   and is NEVER added to bank cash balance.
-     * - `LOAN` (installment liability):
+     * - `LOAN` / `OTHER_BORROWING` / custom liabilities (installment liability):
      *   `rawPrincipal = abs(opening) + disbursements/debits - principalRepayments`
      *   (when EMI/repayment specifies `principalMinor` / `interestMinor`, ONLY principal reduces loan balance)
      *   `outstandingLiability = max(0, rawPrincipal)`
@@ -82,6 +89,7 @@ object AccountBalanceReconciler {
         account: Account,
         transactions: Iterable<FinancialTransaction>,
         latestSnapshot: BalanceSnapshot? = null,
+        customTypesById: Map<String, CustomAccountType> = emptyMap(),
     ): AccountReconciliationResult {
         var creditsMinor = 0L
         var debitsMinor = 0L
@@ -89,6 +97,11 @@ object AccountBalanceReconciler {
         var principalReductionsMinor = 0L
         var interestPaidMinor = 0L
         var count = 0
+        val isCustomLiability = account.accountType == AccountType.CUSTOM &&
+            AccountClassification.isLiability(account, customTypesById)
+        val isLoanLike = account.accountType == AccountType.LOAN ||
+            account.accountType == AccountType.OTHER_BORROWING ||
+            isCustomLiability
 
         for (txn in transactions) {
             if (txn.accountId != account.id) continue
@@ -101,9 +114,7 @@ object AccountBalanceReconciler {
                 TransactionDirection.DEBIT -> debitsMinor = Math.addExact(debitsMinor, txn.amountMinor)
             }
 
-            if (account.accountType == AccountType.LOAN ||
-                account.accountType == AccountType.OTHER_BORROWING
-            ) {
+            if (isLoanLike) {
                 when {
                     txn.transactionType == TransactionType.LOAN_DISBURSEMENT -> {
                         principalAdditionsMinor = Math.addExact(principalAdditionsMinor, txn.amountMinor)
@@ -127,13 +138,13 @@ object AccountBalanceReconciler {
             }
         }
 
-        val isLiability = isLiabilityAccount(account.accountType)
+        val isLiability = isLiabilityAccount(account, customTypesById)
         val calculatedMinor: Long
         val outstandingLiabilityMinor: Long?
         val availableCreditLimitMinor: Long?
 
-        when (account.accountType) {
-            AccountType.CREDIT_CARD -> {
+        when {
+            account.accountType == AccountType.CREDIT_CARD -> {
                 val openingLiability = abs(account.openingBalanceMinor)
                 val rawLiability = Math.subtractExact(
                     Math.addExact(openingLiability, debitsMinor),
@@ -147,9 +158,7 @@ object AccountBalanceReconciler {
                 } ?: account.availableCreditLimitMinor
             }
 
-            AccountType.LOAN,
-            AccountType.OTHER_BORROWING,
-            -> {
+            isLoanLike -> {
                 val openingPrincipal = abs(account.openingBalanceMinor)
                 val rawPrincipal = Math.subtractExact(
                     Math.addExact(openingPrincipal, principalAdditionsMinor),
@@ -220,6 +229,7 @@ object AccountBalanceReconciler {
         accounts: Iterable<Account>,
         transactions: Iterable<FinancialTransaction>,
         latestSnapshotsByAccount: Map<String, BalanceSnapshot> = emptyMap(),
+        customTypesById: Map<String, CustomAccountType> = emptyMap(),
     ): List<AccountReconciliationResult> {
         val txnsByAccount = transactions.groupBy { it.accountId }
         return accounts.map { account ->
@@ -227,6 +237,7 @@ object AccountBalanceReconciler {
                 account = account,
                 transactions = txnsByAccount[account.id].orEmpty(),
                 latestSnapshot = latestSnapshotsByAccount[account.id],
+                customTypesById = customTypesById,
             )
         }
     }
@@ -240,13 +251,18 @@ object AccountBalanceReconciler {
         accounts: Iterable<Account>,
         transactions: Iterable<FinancialTransaction>,
         currency: CurrencyCode = CurrencyCode.INR,
+        customTypesById: Map<String, CustomAccountType> = emptyMap(),
     ): PortfolioNetWorthSummary {
         val ownedActive = accounts.filter {
             !it.isArchived &&
                 it.currency == currency &&
                 it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
         }
-        val reconciliationsById = reconcileAll(ownedActive, transactions).associateBy { it.accountId }
+        val reconciliationsById = reconcileAll(
+            accounts = ownedActive,
+            transactions = transactions,
+            customTypesById = customTypesById,
+        ).associateBy { it.accountId }
 
         var totalAssetsMinor = 0L
         var totalLiabilitiesMinor = 0L
@@ -254,12 +270,12 @@ object AccountBalanceReconciler {
 
         for (account in ownedActive) {
             val rec = reconciliationsById[account.id]
-            if (isLiabilityAccount(account.accountType)) {
+            if (isLiabilityAccount(account, customTypesById)) {
                 val liabilityMinor = rec?.outstandingLiability?.amountMinor
                     ?: if (account.accountType == AccountType.CREDIT_CARD && account.creditCardOutstandingMinor != null) {
                         account.creditCardOutstandingMinor
                     } else {
-                        abs(minOf(0L, rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor))
+                        abs(rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor)
                     }
                 totalLiabilitiesMinor = Math.addExact(totalLiabilitiesMinor, liabilityMinor)
 

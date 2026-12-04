@@ -388,7 +388,12 @@ class SettingsFeatureTest {
                 vm.setBiometricEnabled(enabled = false, activity = null)
                 assertThat(vm.uiState.value.errorMessage).contains("Verify your identity")
 
+                // Enrollment of phone screen-lock unlock is removed; enabling is rejected outright.
                 vm.setDeviceCredentialEnabled(enabled = true, activity = null)
+                assertThat(vm.uiState.value.errorMessage).contains("no longer available")
+
+                // Disabling still requires a fresh re-auth window.
+                vm.setDeviceCredentialEnabled(enabled = false, activity = null)
                 assertThat(vm.uiState.value.errorMessage).contains("Verify your identity")
             } finally {
                 vm.viewModelScope.cancel()

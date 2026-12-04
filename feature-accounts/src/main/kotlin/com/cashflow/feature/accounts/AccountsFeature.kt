@@ -75,8 +75,10 @@ import com.cashflow.core.finance.AccountReconciliationResult
 import com.cashflow.core.finance.ReconciliationStatus
 import com.cashflow.core.finance.ValueProvenance
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountClassification
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.AccountsListGroup
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.money.CurrencyCode
 import com.cashflow.core.money.Money
@@ -170,8 +172,16 @@ fun AccountManagementScreen(
     var loanEmiDayInput by remember { mutableStateOf("") }
     var activePendingGroup by remember { mutableStateOf<PendingDetectedAccountGroup?>(null) }
     var selectedGroup by remember { mutableStateOf<AccountsListGroup?>(null) }
-    val groupedActiveAccounts = remember(state.activeAccounts, state.reconciliationsByAccountId) {
-        groupActiveAccounts(state.activeAccounts, state.reconciliationsByAccountId)
+    val groupedActiveAccounts = remember(
+        state.activeAccounts,
+        state.reconciliationsByAccountId,
+        state.customTypesById,
+    ) {
+        groupActiveAccounts(
+            accounts = state.activeAccounts,
+            reconciliationsByAccountId = state.reconciliationsByAccountId,
+            customTypesById = state.customTypesById,
+        )
     }
     val sectionsByGroup = remember(groupedActiveAccounts) {
         groupedActiveAccounts.associateBy { it.group }
@@ -1826,11 +1836,12 @@ internal data class AccountSection(
 internal fun groupActiveAccounts(
     accounts: List<Account>,
     reconciliationsByAccountId: Map<String, AccountReconciliationResult> = emptyMap(),
+    customTypesById: Map<String, CustomAccountType> = emptyMap(),
 ): List<AccountSection> {
     val ordered = AccountsListGroup.entries
     val buckets = ordered.associateWith { mutableListOf<Account>() }
     accounts.forEach { account ->
-        buckets.getValue(account.accountType.accountsListGroup).add(account)
+        buckets.getValue(AccountClassification.accountsListGroup(account, customTypesById)).add(account)
     }
     return ordered.mapNotNull { group ->
         val sectionAccounts = buckets.getValue(group)
@@ -1865,7 +1876,9 @@ private fun aggregateForGroup(
                 val rec = reconciliationsByAccountId[account.id]
                 val outstanding = rec?.outstandingLiability?.amountMinor
                     ?: account.creditCardOutstandingMinor
-                    ?: kotlin.math.abs(minOf(0L, account.calculatedBalanceMinor))
+                    ?: kotlin.math.abs(
+                        rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor,
+                    )
                 total = Math.addExact(total, outstanding)
             }
             return Money(total, currency) to if (group == AccountsListGroup.LOANS) "principal" else "outstanding"

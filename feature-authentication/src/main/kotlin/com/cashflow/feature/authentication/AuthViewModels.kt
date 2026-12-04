@@ -219,50 +219,27 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Phone screen-lock unlock is no longer offered during onboarding.
+     * [enabled]=false still disables any leftover Slot 3 enrollment; [enabled]=true is rejected.
+     */
     fun setDeviceCredentialOptIn(enabled: Boolean, activity: FragmentActivity?) {
-        if (!enabled) {
-            viewModelScope.launch {
-                withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }
-                _uiState.update {
-                    it.copy(
-                        deviceCredentialOptIn = false,
-                        deviceCredentialEnrolled = false,
-                    )
-                }
+        if (enabled) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = "Phone screen-lock unlock is no longer available. Use mPIN or fingerprint/face.",
+                )
             }
             return
         }
-        if (activity == null) return
-        when (val prep = vaultManager.prepareDeviceCredentialEnrollmentCipher()) {
-            is BiometricCipherPrepResult.Ready -> {
-                biometricAuthHelper.authenticateDeviceCredential(
-                    activity = activity,
-                    cipher = prep.cipher,
-                    title = "Enable Device Credential Fallback",
-                    subtitle = "Opt-in fallback using your Android screen lock",
-                ) { outcome ->
-                    if (outcome is BiometricPromptResult.Authenticated) {
-                        viewModelScope.launch {
-                            val res = withContext(dispatchers.io) {
-                                vaultManager.completeDeviceCredentialEnrollment(outcome.cipher)
-                            }
-                            if (res is AppResult.Success) {
-                                _uiState.update {
-                                    it.copy(
-                                        deviceCredentialOptIn = true,
-                                        deviceCredentialEnrolled = true,
-                                        errorMessage = null,
-                                    )
-                                }
-                            } else if (res is AppResult.Failure) {
-                                _uiState.update { it.copy(errorMessage = res.error.message) }
-                            }
-                        }
-                    }
-                }
+        viewModelScope.launch {
+            withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }
+            _uiState.update {
+                it.copy(
+                    deviceCredentialOptIn = false,
+                    deviceCredentialEnrolled = false,
+                )
             }
-            is BiometricCipherPrepResult.Error -> _uiState.update { it.copy(errorMessage = prep.message) }
-            else -> Unit
         }
     }
 
@@ -392,6 +369,18 @@ class VaultLockViewModel @Inject constructor(
         }
     }
 
+    /** After unlock, strip leftover phone screen-lock Slot 3 (enrollment UI is gone). */
+    private fun disableLegacyDeviceCredentialIfPresent() {
+        viewModelScope.launch {
+            val status = withContext(dispatchers.io) { vaultManager.getVaultStatus() }
+            if (!status.deviceCredentialEnabled) return@launch
+            when (withContext(dispatchers.io) { vaultManager.disableDeviceCredential() }) {
+                is AppResult.Success -> _uiState.update { it.copy(deviceCredentialEnabled = false) }
+                is AppResult.Failure -> Unit
+            }
+        }
+    }
+
     fun unlockWithPin(pinChars: CharArray) {
         if (_uiState.value.isBusy || _uiState.value.lockoutRemainingSeconds > 0L) {
             Arrays.fill(pinChars, '\u0000')
@@ -421,6 +410,7 @@ class VaultLockViewModel @Inject constructor(
                             keystoreCorruptedBanner = null,
                         )
                     }
+                    disableLegacyDeviceCredentialIfPresent()
                 }
                 is VaultAuthResult.InvalidCredentials -> {
                     _uiState.update {
@@ -474,11 +464,13 @@ class VaultLockViewModel @Inject constructor(
     fun launchStrongBiometricUnlock(activity: FragmentActivity, fromAutoOffer: Boolean = false) {
         if (_uiState.value.isBusy || _uiState.value.lockoutRemainingSeconds > 0L) return
         if (fromAutoOffer && _uiState.value.biometricAutoOfferConsumed) return
-        _uiState.update { it.copy(biometricAutoOfferConsumed = true) }
         viewModelScope.launch {
             val prep = withContext(dispatchers.io) { vaultManager.prepareBiometricUnlockCipher() }
             when (prep) {
                 is BiometricCipherPrepResult.Ready -> {
+                    // Mark one-shot auto-offer consumed only after cipher prep succeeds and the
+                    // system prompt is launched — prep failure must not burn the retry.
+                    _uiState.update { it.copy(biometricAutoOfferConsumed = true) }
                     biometricAuthHelper.authenticateStrongBiometric(
                         activity = activity,
                         cipher = prep.cipher,
@@ -504,6 +496,7 @@ class VaultLockViewModel @Inject constructor(
                                                     keystoreCorruptedBanner = null,
                                                 )
                                             }
+                                            disableLegacyDeviceCredentialIfPresent()
                                         }
                                         VaultAuthResult.BiometricKeyInvalidated -> {
                                             _uiState.update {

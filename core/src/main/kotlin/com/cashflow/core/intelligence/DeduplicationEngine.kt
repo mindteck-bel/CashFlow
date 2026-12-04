@@ -1,5 +1,7 @@
 package com.cashflow.core.intelligence
 
+import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.sms.ParsedTransactionCandidate
 import kotlin.math.abs
@@ -73,6 +75,7 @@ object DeduplicationEngine {
         recentWindowTransactions: List<FinancialTransaction>,
         nowEpochMs: Long,
         candidateSourceAppCode: String? = null,
+        accountsById: Map<String, Account> = emptyMap(),
     ): DeduplicationVerdict {
         // Layer 2: Exact reference number (UTR / RRN) match within ±24h
         val ref = candidate.referenceNumber?.trim()?.takeIf { it.length >= 6 }
@@ -91,6 +94,7 @@ object DeduplicationEngine {
                     resolvedAccountId = resolvedAccountId,
                     candidateSourceAppCode = candidateSourceAppCode,
                     nowEpochMs = nowEpochMs,
+                    accountsById = accountsById,
                 )
                 return DeduplicationVerdict.MergeByReference(existing = refMatch, merged = merged)
             }
@@ -125,6 +129,7 @@ object DeduplicationEngine {
                     resolvedAccountId = resolvedAccountId,
                     candidateSourceAppCode = candidateSourceAppCode,
                     nowEpochMs = nowEpochMs,
+                    accountsById = accountsById,
                 )
                 if (hasEnrichment(fuzzyMatch, merged)) {
                     DeduplicationVerdict.MergeSameAccount(existing = fuzzyMatch, merged = merged)
@@ -164,6 +169,7 @@ object DeduplicationEngine {
                 resolvedAccountId = resolvedAccountId,
                 candidateSourceAppCode = candidateSourceAppCode,
                 nowEpochMs = nowEpochMs,
+                accountsById = accountsById,
             )
             return DeduplicationVerdict.MergeCrossChannel(
                 existing = crossChannelMatch,
@@ -249,6 +255,7 @@ object DeduplicationEngine {
         resolvedAccountId: String,
         candidateSourceAppCode: String?,
         nowEpochMs: Long,
+        accountsById: Map<String, Account> = emptyMap(),
     ): FinancialTransaction {
         val betterRawMerchant = when {
             existing.rawMerchantText.isNullOrBlank() -> candidate.rawMerchantText
@@ -269,6 +276,7 @@ object DeduplicationEngine {
         val betterAccountId = preferConfirmedAccountId(
             existingAccountId = existing.accountId,
             candidateResolvedAccountId = resolvedAccountId,
+            accountsById = accountsById,
         )
 
         return existing.copy(
@@ -288,19 +296,43 @@ object DeduplicationEngine {
     }
 
     /**
-     * Prefer a confirmed bank/wallet account over the shared unconfirmed staging inbox when
-     * bank SMS and UPI push arrive in either order for the same payment.
+     * Account preference for SMS↔UPI merge attribution.
+     *
+     * Rules (stable, documented):
+     * 1. Prefer any confirmed account over the shared unconfirmed staging inbox.
+     * 2. When both sides are confirmed, prefer bank/cash operating accounts over wallets
+     *    (and wallets over other types) so the ledger reflects where money actually moved.
+     * 3. On equal preference, keep the existing account id (first-seen stability).
      */
     fun preferConfirmedAccountId(
         existingAccountId: String,
         candidateResolvedAccountId: String,
+        accountsById: Map<String, Account> = emptyMap(),
     ): String {
         val staging = AccountIdentityResolver.UNASSIGNED_STAGING_ACCOUNT_ID
         return when {
             existingAccountId == staging && candidateResolvedAccountId != staging ->
                 candidateResolvedAccountId
-            else -> existingAccountId
+            existingAccountId != staging && candidateResolvedAccountId == staging ->
+                existingAccountId
+            existingAccountId == candidateResolvedAccountId ->
+                existingAccountId
+            else -> {
+                val existingRank = confirmedAccountPreferenceRank(accountsById[existingAccountId]?.accountType)
+                val candidateRank = confirmedAccountPreferenceRank(accountsById[candidateResolvedAccountId]?.accountType)
+                if (candidateRank < existingRank) candidateResolvedAccountId else existingAccountId
+            }
         }
+    }
+
+    /** Lower rank = more preferred for cross-channel merge attribution. */
+    fun confirmedAccountPreferenceRank(accountType: AccountType?): Int = when {
+        accountType == null -> 100
+        accountType.isBankAccount -> 0 // BANK / SAVINGS / SALARY / CURRENT / UPI_LINKED
+        accountType == AccountType.CASH -> 1
+        accountType == AccountType.WALLET -> 2
+        accountType == AccountType.MEAL_BENEFIT -> 3
+        else -> 50
     }
 
     private fun hasEnrichment(

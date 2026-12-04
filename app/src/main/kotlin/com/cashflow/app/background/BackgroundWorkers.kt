@@ -226,15 +226,16 @@ class BudgetThresholdAlertEvaluator @Inject constructor(
         ).allBudgets
 
         val nowMs = wallClock.nowEpochMs()
-        val periodKey = YearMonth.from(today).toString()
         var postedCount = 0
 
         for (progress in evaluations) {
             if (progress.status == BudgetHealthStatus.ON_TRACK) continue
 
+            // Use the evaluated budget period (month / quarter / year), not calendar YearMonth(today),
+            // so quarterly/yearly budgets are not re-notified on every month boundary inside the same period.
             val dedupKey = ReminderDeduplicationStore.budgetThresholdKey(
                 budgetId = progress.budget.id,
-                periodKey = periodKey,
+                periodKey = progress.periodLabel,
                 status = progress.status,
             )
             if (deduplicationStore.hasNotified(dedupKey)) continue

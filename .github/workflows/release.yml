@@ -168,7 +168,14 @@ jobs:
           fi
 
           if [ -n "$PINNED_SHA256" ]; then
-            EXPECTED="$PINNED_SHA256"
+            NORMALIZED_PINNED=$(printf '%s' "$PINNED_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
+            if [ "$NORMALIZED_PINNED" != "$CERT_SHA256" ]; then
+              echo "::error::CASHFLOW_EXPECTED_CERT_SHA256 does not match the release keystore alias cert."
+              echo "Pinned:   $NORMALIZED_PINNED"
+              echo "Keystore: $CERT_SHA256"
+              exit 1
+            fi
+            EXPECTED="$NORMALIZED_PINNED"
           else
             EXPECTED="$CERT_SHA256"
           fi
@@ -198,6 +205,7 @@ jobs:
         env:
           EXPECTED_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           EXPECTED_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           set -euo pipefail
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/35.* 2>/dev/null | sort -V | tail -n 1)
@@ -215,6 +223,27 @@ jobs:
           echo "$VERIFY_OUT"
           echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
           echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+
+          echo "=== Verifying APK signing cert matches keystore / CASHFLOW_EXPECTED_CERT_SHA256 ==="
+          APK_CERT_SHA256=$(printf '%s\n' "$VERIFY_OUT" | awk '
+            /SHA-256 digest:/ {
+              gsub(/:/,"",$3);
+              print tolower($3);
+              exit
+            }
+          ')
+          if [ -z "$APK_CERT_SHA256" ]; then
+            echo "::error::Failed to parse SHA-256 digest from apksigner --print-certs output."
+            exit 1
+          fi
+          EXPECTED_NORM=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
+          if [ "$APK_CERT_SHA256" != "$EXPECTED_NORM" ]; then
+            echo "::error::Signed APK certificate does not match expected release cert."
+            echo "APK:      $APK_CERT_SHA256"
+            echo "Expected: $EXPECTED_NORM"
+            exit 1
+          fi
+          echo "APK signing cert SHA-256 matches expected ($EXPECTED_NORM)."
 
           echo "=== Verifying release APK badging (icon, version, & ARM64 native code) ==="
           BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_PATH")

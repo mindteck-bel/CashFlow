@@ -366,6 +366,8 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         normalizedSenderCode = senderKey,
                         sourceChannel = input.sourceChannel,
                     )
+                    val accountsByIdForDedup = batchCache?.accountsById
+                        ?: accountRepository.getAll().associateBy { it.id }
                     val dedupVerdict = DeduplicationEngine.evaluate(
                         candidate = candidate,
                         resolvedAccountId = account.id,
@@ -373,6 +375,7 @@ class DefaultSmsPipelineProcessor @Inject constructor(
                         recentWindowTransactions = fuzzyWindowTxns,
                         nowEpochMs = now,
                         candidateSourceAppCode = candidateSourceAppCode,
+                        accountsById = accountsByIdForDedup,
                     )
 
                     when (dedupVerdict) {

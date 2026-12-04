@@ -1,7 +1,7 @@
 # CashFlow Development Status
 
 **Active Development Branch:** `dev` (branched from `feat/phase-1-foundation` @ `6e4cbf7`)  
-**Last Updated:** 2026-12-03 (Accounts overview + mPIN reset + bank/UPI icons → `v1.0.0-rc16`)  
+**Last Updated:** 2026-12-04 (Review-finding fixes on `dev`; combining with txn/accounts UI → `v1.0.0-rc17`)  
 **Build Verification Command:** `./gradlew assembleDebug testDebugUnitTest :core:test --rerun-tasks`
 
 ### UI stack honesty (current)
@@ -89,6 +89,8 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 | **Complete UI/UX Phases 2–7** | Home period selector + Net Savings; Transactions filter sheet; Insights shared period engine; Subscriptions/Settings polish; cross-screen consistency | Completed & Tested | `naveen/ui-ux-phases-2-7-b4ad` | 243/243 tests across 61 suites; 0 failures → `v1.0.0-rc13` |
 | **Accounts / Login / Expense UX** | Four expandable Accounts groups; login biometric-first (no phone screen lock / no mPIN eye); Expense payment-source filtering + custom-type eligibility (schema v7) | Completed & Tested | `naveen/accounts-login-expense-ux-6bfc` → `dev` | 256/256 tests across 66 suites; 0 failures → `v1.0.0-rc15` |
 | **Accounts layout + icons rc16** | Accounts overview cards (Net Worth / 4 assets / CC + Loans); mPIN attempt reset-on-success; bundled offline bank & UPI brand badges | Completed & Tested | `dev` | 259/259 tests across 67 suites; 0 failures → `v1.0.0-rc16` |
+| **Review fixes (security/bugbot/code-review)** | Custom-type Net Worth grouping; holdings↔ledger fallback; SMS↔UPI confirmed-account preference; expense edit account clear; phone-lock Slot 3 teardown; fail-closed signing cert; budget period dedupe; release cert pin verify; biometric auto-offer; schema 5→7 test | Completed & Tested | `dev` | 267/267 unit tests; 0 failures (pre-rc17 combine) |
+| **Txn/Accounts nav UI (PR #8)** | Transaction quick filters; Accounts category route; skeletons; filtered export → combine with review fixes for `v1.0.0-rc17` | In progress | `naveen/txn-accounts-nav-ui-b4ad` → `dev` | CI-green on PR branch; merge after review fixes |
 
 ### Stabilization known limitations (honest)
 - Compact searchable picker is available but not yet migrated on every selection surface (Transactions + Insights period done).
@@ -99,6 +101,25 @@ CashFlow Compose UI is on **Material 3 `1.5.0`** (BOM `2026.08.00`) with a **rea
 - Home dashboard financial period defaults to **Salary cycle** (configurable in **Settings → Preferences → Financial Period**). Dashboard only displays the configured window with prev/next. Insights keeps its own Monthly/Quarterly/Yearly filters.
 
 ---
+
+## Review-finding fixes (pre-`v1.0.0-rc17`)
+
+**Status:** Completed & Tested on `dev` (2026-12-04)
+
+Addressed every finding from `/review-security`, `/review-bugbot`, and `/code-review` of `dev` vs `main`:
+
+- **High — Custom accounts:** `AccountClassification` + portfolio/list grouping honor custom-type `accountGroup` / `assetLiabilityKind` (liability/investment no longer inflate Bank & Cash).
+- **Medium — Holdings ledger:** Empty/zero holdings no longer wipe investment account ledger balances; usable valuation preferred per account with ledger fallback.
+- **Medium — Dedup accounts:** `preferConfirmedAccountId` prefers staging→confirmed, then bank/cash over wallet on confirmed↔confirmed SMS/UPI merges.
+- **Medium — Expense edit:** `initForEdit` clears ineligible payment-source account ids.
+- **Medium — Phone lock Slot 3:** Enrollment removed from Settings/onboarding; leftover slots auto-disable on Settings load / after unlock; disable-only API retained.
+- **Medium — Signing fail-closed:** Non-empty `EXPECTED_SIGNING_CERT_SHA256` mismatch/unavailable aborts process before workers.
+- **Medium — Budget dedupe:** Uses evaluated `periodLabel` (not calendar `YearMonth(today)`).
+- **Medium — Release workflow:** Pinned cert must match keystore; APK cert verified against expected SHA-256.
+- **Low — Biometric auto-offer:** Consumed only after successful cipher prep + prompt launch.
+- **Low — Schema 5→7:** Chained Room migration test asserts `source_app_code` + `is_payment_source_eligible`.
+
+**Verification:** `./gradlew :core:test testDebugUnitTest` → 267 tests, 0 failures.
 
 ## Accounts layout, mPIN reset & bank/UPI icons (`v1.0.0-rc16`)
 

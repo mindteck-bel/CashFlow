@@ -316,6 +316,79 @@ class TransactionIntelligenceTest {
     }
 
     @Test
+    fun `cross-channel merge prefers confirmed bank over confirmed wallet`() {
+        val bank = Account(
+            id = "acc_bank",
+            name = "HDFC Savings",
+            accountType = AccountType.SAVINGS,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val wallet = Account(
+            id = "acc_phonepe",
+            name = "PhonePe Wallet",
+            accountType = AccountType.WALLET,
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val accountsById = mapOf(bank.id to bank, wallet.id to wallet)
+
+        // Existing wallet push, candidate bank SMS → prefer bank
+        assertThat(
+            DeduplicationEngine.preferConfirmedAccountId(
+                existingAccountId = wallet.id,
+                candidateResolvedAccountId = bank.id,
+                accountsById = accountsById,
+            ),
+        ).isEqualTo(bank.id)
+
+        // Existing bank SMS, candidate wallet push → keep bank
+        assertThat(
+            DeduplicationEngine.preferConfirmedAccountId(
+                existingAccountId = bank.id,
+                candidateResolvedAccountId = wallet.id,
+                accountsById = accountsById,
+            ),
+        ).isEqualTo(bank.id)
+
+        val walletFirst = FinancialTransaction(
+            id = "txn_wallet_first",
+            amountMinor = 10_000L,
+            currency = CurrencyCode.INR,
+            transactionType = TransactionType.EXPENSE,
+            direction = TransactionDirection.DEBIT,
+            occurredAtEpochMs = now,
+            localDate = "2026-12-01",
+            accountId = wallet.id,
+            rawMerchantText = "SWIGGY",
+            sourceAppCode = "PHONPE",
+            sourceType = TransactionSourceType.SMS_AUTO,
+            confidenceLevel = ConfidenceLevel.MEDIUM,
+            confidenceScore = 70,
+            verificationStatus = VerificationStatus.AUTO_CATEGORIZED,
+            dedupFingerprint = "fp_wallet",
+            createdAtEpochMs = now,
+            updatedAtEpochMs = now,
+        )
+        val bankSms = sampleCandidate(
+            amountMinor = 10_000L,
+            rawMerchant = "SWIGGY",
+            referenceNumber = "112233445566",
+            occurredAtEpochMs = now + 15_000L,
+        )
+        val verdict = DeduplicationEngine.evaluate(
+            candidate = bankSms,
+            resolvedAccountId = bank.id,
+            existingByReference = emptyList(),
+            recentWindowTransactions = listOf(walletFirst),
+            nowEpochMs = now + 15_000L,
+            accountsById = accountsById,
+        )
+        assertThat(verdict).isInstanceOf(DeduplicationVerdict.MergeCrossChannel::class.java)
+        assertThat((verdict as DeduplicationVerdict.MergeCrossChannel).merged.accountId).isEqualTo(bank.id)
+    }
+
+    @Test
     fun `transfer and settlement matcher pairs internal transfers, prevents CC double counting, and links refunds`() {
         val hdfcSavings = Account(
             id = "acc_hdfc",

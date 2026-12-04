@@ -1,8 +1,10 @@
 package com.cashflow.core.finance
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountClassification
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
+import com.cashflow.core.model.CustomAccountType
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.HoldingValuation
 import com.cashflow.core.model.InvestmentHolding
@@ -68,20 +70,23 @@ object PortfolioOverviewCalculator {
         holdings: Iterable<InvestmentHolding> = emptyList(),
         latestValuationsByHoldingId: Map<String, HoldingValuation> = emptyMap(),
         currency: CurrencyCode = CurrencyCode.INR,
+        customTypesById: Map<String, CustomAccountType> = emptyMap(),
     ): ConsolidatedPortfolioOverview {
         val ownedActive = accounts.filter {
             !it.isArchived &&
                 it.currency == currency &&
                 it.ownershipStatus != AccountOwnershipStatus.UNASSIGNED_SYSTEM
         }
-        val reconciliations = AccountBalanceReconciler.reconcileAll(ownedActive, transactions)
-            .associateBy { it.accountId }
+        val reconciliations = AccountBalanceReconciler.reconcileAll(
+            accounts = ownedActive,
+            transactions = transactions,
+            customTypesById = customTypesById,
+        ).associateBy { it.accountId }
 
         var bankCashMinor = 0L
         var depositMinor = 0L
         var mealBenefitMinor = 0L
         var retirementMinor = 0L
-        var investmentAccountLedgerMinor = 0L
         var creditCardMinor = 0L
         var loanMinor = 0L
         var availableCreditMinor = 0L
@@ -92,19 +97,21 @@ object PortfolioOverviewCalculator {
         var retirementCount = 0
         var creditCardCount = 0
         var loanCount = 0
+        val investmentLedgerByAccountId = linkedMapOf<String, Long>()
 
         for (account in ownedActive) {
             val rec = reconciliations[account.id]
             when {
-                account.accountType.isLiability -> {
+                AccountClassification.isLiability(account, customTypesById) -> {
                     val outstanding = rec?.outstandingLiability?.amountMinor
                         ?: if (account.accountType == AccountType.CREDIT_CARD &&
                             account.creditCardOutstandingMinor != null
                         ) {
                             account.creditCardOutstandingMinor
                         } else {
+                            // Custom liabilities may store principal as a positive opening balance.
                             kotlin.math.abs(
-                                minOf(0L, rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor),
+                                rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor,
                             )
                         }
                     if (account.accountType == AccountType.CREDIT_CARD) {
@@ -139,18 +146,18 @@ object PortfolioOverviewCalculator {
                     depositMinor = Math.addExact(depositMinor, bal)
                     bankCashCount++
                 }
-                account.accountType.isRetirement -> {
+                AccountClassification.isRetirement(account, customTypesById) -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     retirementMinor = Math.addExact(retirementMinor, bal)
                     retirementCount++
                 }
-                account.accountType.isInvestment -> {
+                AccountClassification.isInvestment(account, customTypesById) -> {
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
-                    investmentAccountLedgerMinor = Math.addExact(investmentAccountLedgerMinor, bal)
+                    investmentLedgerByAccountId[account.id] = bal
                     investmentCount++
                 }
                 else -> {
-                    // CUSTOM and any unclassified asset: treat as bank/cash-like ledger asset
+                    // Unclassified CUSTOM (no type / CUSTOM group asset) → bank/cash-like ledger asset
                     val bal = rec?.calculatedBalance?.amountMinor ?: account.calculatedBalanceMinor
                     bankCashMinor = Math.addExact(bankCashMinor, bal)
                     bankCashCount++
@@ -159,24 +166,36 @@ object PortfolioOverviewCalculator {
         }
         val liabilityMinor = Math.addExact(creditCardMinor, loanMinor)
 
+        val activeHoldings = holdings.filter { !it.isArchived && it.currency == currency }
         val holdingValue = summarizeHoldings(
-            holdings = holdings.filter { !it.isArchived && it.currency == currency },
+            holdings = activeHoldings,
             latestValuationsByHoldingId = latestValuationsByHoldingId,
             currency = currency,
         )
 
-        // Prefer holding valuations (or cost) when present; otherwise fall back to investment account ledgers.
-        val investmentMinor = if (holdingValue.amount.amountMinor > 0L || holdings.any { !it.isArchived }) {
-            holdingValue.amount.amountMinor
-        } else {
-            investmentAccountLedgerMinor
+        // Prefer usable holding valuations/cost; fall back to ledger for investment accounts
+        // that have no usable holdings (empty/zero holdings must not wipe ledger balances).
+        val accountsWithUsableHoldings = linkedSetOf<String>()
+        var usableHoldingsMinor = 0L
+        var usedValuationOrCost = false
+        for (holding in activeHoldings) {
+            val usable = usableHoldingValueMinor(holding, latestValuationsByHoldingId) ?: continue
+            usableHoldingsMinor = Math.addExact(usableHoldingsMinor, usable)
+            accountsWithUsableHoldings.add(holding.accountId)
+            usedValuationOrCost = true
         }
-        val investmentProvenance = if (holdingValue.amount.amountMinor > 0L || holdings.any { !it.isArchived }) {
-            holdingValue.provenance
-        } else if (investmentAccountLedgerMinor != 0L) {
-            ValueProvenance.LEDGER_CALCULATED
-        } else {
-            ValueProvenance.NONE
+        var investmentLedgerFallbackMinor = 0L
+        for ((accountId, ledgerMinor) in investmentLedgerByAccountId) {
+            if (accountId !in accountsWithUsableHoldings) {
+                investmentLedgerFallbackMinor = Math.addExact(investmentLedgerFallbackMinor, ledgerMinor)
+            }
+        }
+        val investmentMinor = Math.addExact(usableHoldingsMinor, investmentLedgerFallbackMinor)
+        val investmentProvenance = when {
+            usedValuationOrCost && investmentLedgerFallbackMinor != 0L -> ValueProvenance.MIXED
+            usedValuationOrCost -> holdingValue.provenance
+            investmentLedgerFallbackMinor != 0L -> ValueProvenance.LEDGER_CALCULATED
+            else -> ValueProvenance.NONE
         }
 
         val bankCashWithDeposits = Math.addExact(bankCashMinor, depositMinor)
@@ -232,6 +251,20 @@ object PortfolioOverviewCalculator {
             creditCardAccountCount = creditCardCount,
             loanAccountCount = loanCount,
         )
+    }
+
+    /**
+     * Usable holding contribution: latest valuation when present, else positive cost basis.
+     * Returns null when neither is available so callers can fall back to ledger.
+     */
+    fun usableHoldingValueMinor(
+        holding: InvestmentHolding,
+        latestValuationsByHoldingId: Map<String, HoldingValuation>,
+    ): Long? {
+        val valuation = latestValuationsByHoldingId[holding.id]
+        if (valuation != null) return valuation.valueMinor
+        if (holding.costBasisMinor > 0L) return holding.costBasisMinor
+        return null
     }
 
     /**

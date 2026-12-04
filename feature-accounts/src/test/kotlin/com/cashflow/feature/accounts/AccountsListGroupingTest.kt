@@ -1,9 +1,12 @@
 package com.cashflow.feature.accounts
 
 import com.cashflow.core.model.Account
+import com.cashflow.core.model.AccountGroup
 import com.cashflow.core.model.AccountOwnershipStatus
 import com.cashflow.core.model.AccountType
 import com.cashflow.core.model.AccountsListGroup
+import com.cashflow.core.model.AssetLiabilityKind
+import com.cashflow.core.model.CustomAccountType
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -63,5 +66,44 @@ class AccountsListGroupingTest {
             .containsExactly("cc")
         assertThat(sections.first { it.group == AccountsListGroup.LOANS }.accounts.map { it.id })
             .containsExactly("loan")
+    }
+
+    @Test
+    fun groupActiveAccounts_honors_custom_type_group_and_liability_kind() {
+        val liabilityType = CustomAccountType(
+            id = "cat_liab",
+            name = "Payable",
+            accountGroup = AccountGroup.CREDIT_AND_LIABILITIES,
+            assetLiabilityKind = AssetLiabilityKind.LIABILITY,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val investmentType = CustomAccountType(
+            id = "cat_inv",
+            name = "Chit",
+            accountGroup = AccountGroup.INVESTMENTS,
+            assetLiabilityKind = AssetLiabilityKind.ASSET,
+            createdAtEpochMs = epoch,
+            updatedAtEpochMs = epoch,
+        )
+        val sections = groupActiveAccounts(
+            accounts = listOf(
+                account("bank", AccountType.SAVINGS, 10_000_00L),
+                account("custom_liab", AccountType.CUSTOM, 5_000_00L)
+                    .copy(customAccountTypeId = liabilityType.id),
+                account("custom_inv", AccountType.CUSTOM, 8_000_00L)
+                    .copy(customAccountTypeId = investmentType.id),
+            ),
+            customTypesById = mapOf(
+                liabilityType.id to liabilityType,
+                investmentType.id to investmentType,
+            ),
+        )
+        assertThat(sections.first { it.group == AccountsListGroup.BANK_AND_CASH }.accounts.map { it.id })
+            .containsExactly("bank")
+        assertThat(sections.first { it.group == AccountsListGroup.CREDIT_CARDS }.accounts.map { it.id })
+            .containsExactly("custom_liab")
+        assertThat(sections.first { it.group == AccountsListGroup.INVESTMENTS }.accounts.map { it.id })
+            .containsExactly("custom_inv")
     }
 }

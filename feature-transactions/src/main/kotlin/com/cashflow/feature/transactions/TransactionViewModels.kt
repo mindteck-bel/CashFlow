@@ -375,7 +375,7 @@ class AddEditTransactionViewModel @Inject constructor(
                 return@launch
             }
             val eligibility = managementUseCase.evaluateLearningEligibility(txn)
-            _uiState.value = AddEditTransactionUiState(
+            val draft = AddEditTransactionUiState(
                 isEditMode = true,
                 editingTransactionId = txn.id,
                 amountInput = Money(txn.amountMinor, txn.currency).toBigDecimal().toPlainString(),
@@ -398,6 +398,11 @@ class AddEditTransactionViewModel @Inject constructor(
                 customTypesById = customTypesById,
                 categories = categories,
             )
+            // Expense edit: drop a stale primary account id that is no longer payment-eligible
+            // so chips stay honest and save cannot post an id that fails validateExpensePaymentSource.
+            val selectable = draft.selectablePrimaryAccounts
+            val selectedAccountId = draft.selectedAccountId?.takeIf { id -> selectable.any { it.id == id } }
+            _uiState.value = draft.copy(selectedAccountId = selectedAccountId)
         }
     }
 
