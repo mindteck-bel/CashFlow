@@ -1,8 +1,10 @@
-# CashFlow v1.0.0-rc17
+# CashFlow v1.0.0-rc18
 
 CashFlow is an offline-first, privacy-focused personal finance manager for Android. Every transaction, account, budget, goal, subscription, and audit event stays exclusively on your device inside an AES-256 encrypted SQLCipher vault.
 
-## What's new in rc17
+## What's new in rc18
+
+Signed release of the combined tip: review-finding fixes + txn/accounts nav UI (PR #8). The `v1.0.0-rc17` tag marked the same combine for docs; **rc18** is the published signed APK/AAB for that tip (plus this version bump).
 
 - **Review fixes:** Custom account types now place correctly in Net Worth / Bank & Cash / Liabilities / Investments; empty holdings no longer wipe investment ledgers; SMS↔UPI merges prefer bank over wallet when both accounts are confirmed; expense edit clears ineligible payment sources; leftover phone screen-lock unlock is auto-disabled; pinned signing cert mismatches fail closed; budget alerts key by budget period; release workflow verifies keystore vs pinned cert and APK digest.
 - **Transactions:** Search height matches Filters; horizontal quick chips (All / Expenses / Income / Transfers / EMI / Credit Card / Needs Review) compose with the advanced filter sheet; SAF export for all or filtered history (CSV / XLSX / PDF).
@@ -18,8 +20,8 @@ CashFlow is an offline-first, privacy-focused personal finance manager for Andro
 
 ## Artifacts Included
 
-- `CashFlow-v1.0.0-rc17-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
-- `CashFlow-v1.0.0-rc17-release.aab` — Signed Android App Bundle.
+- `CashFlow-v1.0.0-rc18-release.apk` — Signed (APK Signature Scheme v2 & v3), R8-minified APK (Android 8.0 / API 26+).
+- `CashFlow-v1.0.0-rc18-release.aab` — Signed Android App Bundle.
 - `SHA256SUMS.txt` — SHA-256 verification checksums.
 
 ## Installation & Sideloading Notes
