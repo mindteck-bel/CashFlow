@@ -21,6 +21,7 @@ import com.cashflow.core.model.SmsMessageRecord
 import com.cashflow.core.model.TransactionCategory
 import com.cashflow.core.model.TransactionDirection
 import com.cashflow.core.model.TransactionQueryFilter
+import com.cashflow.core.model.TransactionQuickFilter
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
 import com.cashflow.core.money.CurrencyCode
@@ -37,6 +38,11 @@ import com.cashflow.core.time.WallClock
 import com.cashflow.feature.transactions.domain.CategoryAndMerchantManagementUseCase
 import com.cashflow.feature.transactions.domain.DateGroupedTransactions
 import com.cashflow.feature.transactions.domain.ManualTransactionInput
+import com.cashflow.feature.transactions.domain.TransactionExportFormat
+import com.cashflow.feature.transactions.domain.TransactionExportRequest
+import com.cashflow.feature.transactions.domain.TransactionExportResult
+import com.cashflow.feature.transactions.domain.TransactionExportScope
+import com.cashflow.feature.transactions.domain.TransactionExportUseCase
 import com.cashflow.feature.transactions.domain.TransactionManagementUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -51,12 +57,14 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import javax.inject.Inject
 
 data class TransactionListUiState(
     val isLoading: Boolean = true,
     val filter: TransactionQueryFilter = TransactionQueryFilter(),
+    val quickFilter: TransactionQuickFilter = TransactionQuickFilter.ALL,
     val groupedTransactions: List<DateGroupedTransactions> = emptyList(),
     val possibleDuplicateIds: Set<String> = emptySet(),
     val pendingClarificationCount: Int = 0,
@@ -66,18 +74,26 @@ data class TransactionListUiState(
     val categoriesById: Map<String, TransactionCategory> = emptyMap(),
     val summary: FinancialSummary = FinancialSummaryCalculator.summarize(emptyList()),
     val filtersExpanded: Boolean = false,
+    val exportSheetVisible: Boolean = false,
+    val isExporting: Boolean = false,
+    val exportMessage: String? = null,
 ) {
     val activeFilterCount: Int
-        get() = listOfNotNull(
-            filter.accountId,
-            filter.categoryId,
-            filter.fromLocalDate,
-            filter.toLocalDate,
-            filter.minAmountMinor,
-            filter.maxAmountMinor,
-        ).size +
-            (if (filter.transactionTypes.isNotEmpty()) 1 else 0) +
-            (if (filter.verificationStatuses.isNotEmpty()) 1 else 0)
+        get() {
+            val quickDriven = quickFilter != TransactionQuickFilter.ALL
+            return listOfNotNull(
+                filter.accountId,
+                filter.categoryId,
+                filter.fromLocalDate,
+                filter.toLocalDate,
+                filter.minAmountMinor,
+                filter.maxAmountMinor,
+            ).size +
+                (if (quickDriven) 1 else 0) +
+                (if (!quickDriven && filter.transactionTypes.isNotEmpty()) 1 else 0) +
+                (if (!quickDriven && filter.verificationStatuses.isNotEmpty()) 1 else 0) +
+                (if (!quickDriven && filter.accountTypes.isNotEmpty()) 1 else 0)
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -87,10 +103,15 @@ class TransactionListViewModel @Inject constructor(
     accountRepository: AccountRepository,
     categoryRepository: CategoryRepository,
     clarificationRepository: ClarificationRepository,
+    private val transactionExportUseCase: TransactionExportUseCase,
 ) : ViewModel() {
 
     private val filterFlow = MutableStateFlow(TransactionQueryFilter())
+    private val quickFilterFlow = MutableStateFlow(TransactionQuickFilter.ALL)
     private val filtersExpandedFlow = MutableStateFlow(false)
+    private val exportSheetVisibleFlow = MutableStateFlow(false)
+    private val isExportingFlow = MutableStateFlow(false)
+    private val exportMessageFlow = MutableStateFlow<String?>(null)
 
     private val filteredTxnsFlow = filterFlow.flatMapLatest { filter ->
         transactionRepository.observeTransactions(filter)
@@ -103,6 +124,10 @@ class TransactionListViewModel @Inject constructor(
         categoryRepository.observeActiveCategories(),
         clarificationRepository.observeOpenCount(),
         filtersExpandedFlow,
+        quickFilterFlow,
+        exportSheetVisibleFlow,
+        isExportingFlow,
+        exportMessageFlow,
     ) { values ->
         val filter = values[0] as TransactionQueryFilter
         @Suppress("UNCHECKED_CAST")
@@ -113,6 +138,10 @@ class TransactionListViewModel @Inject constructor(
         val categories = values[3] as List<TransactionCategory>
         val pendingCount = values[4] as Int
         val expanded = values[5] as Boolean
+        val quickFilter = values[6] as TransactionQuickFilter
+        val exportSheetVisible = values[7] as Boolean
+        val isExporting = values[8] as Boolean
+        val exportMessage = values[9] as String?
 
         val accountsById = accounts.associateBy { it.id }
         val categoriesById = categories.associateBy { it.id }
@@ -120,6 +149,7 @@ class TransactionListViewModel @Inject constructor(
         TransactionListUiState(
             isLoading = false,
             filter = filter,
+            quickFilter = quickFilter,
             groupedTransactions = TransactionManagementUseCase.groupByDate(txns),
             possibleDuplicateIds = TransactionManagementUseCase.detectPossibleDuplicateIds(txns),
             pendingClarificationCount = pendingCount,
@@ -132,6 +162,9 @@ class TransactionListViewModel @Inject constructor(
                 accountsById = accountsById,
             ),
             filtersExpanded = expanded,
+            exportSheetVisible = exportSheetVisible,
+            isExporting = isExporting,
+            exportMessage = exportMessage,
         )
     }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
@@ -218,8 +251,121 @@ class TransactionListViewModel @Inject constructor(
         filterFlow.update { it.copy(minAmountMinor = minMinor, maxAmountMinor = maxMinor) }
     }
 
+    fun selectQuickFilter(quickFilter: TransactionQuickFilter) {
+        quickFilterFlow.value = quickFilter
+        filterFlow.update { current ->
+            when (quickFilter) {
+                TransactionQuickFilter.ALL -> current.copy(
+                    transactionTypes = emptySet(),
+                    verificationStatuses = emptySet(),
+                    accountTypes = emptySet(),
+                )
+                TransactionQuickFilter.EXPENSES -> current.copy(
+                    transactionTypes = setOf(TransactionType.EXPENSE),
+                    verificationStatuses = emptySet(),
+                    accountTypes = emptySet(),
+                )
+                TransactionQuickFilter.INCOME -> current.copy(
+                    transactionTypes = setOf(TransactionType.INCOME),
+                    verificationStatuses = emptySet(),
+                    accountTypes = emptySet(),
+                )
+                TransactionQuickFilter.TRANSFERS -> current.copy(
+                    transactionTypes = setOf(
+                        TransactionType.INTERNAL_TRANSFER,
+                        TransactionType.CREDIT_CARD_PAYMENT,
+                    ),
+                    verificationStatuses = emptySet(),
+                    accountTypes = emptySet(),
+                )
+                TransactionQuickFilter.EMI -> current.copy(
+                    transactionTypes = setOf(
+                        TransactionType.EMI,
+                        TransactionType.LOAN_REPAYMENT,
+                    ),
+                    verificationStatuses = emptySet(),
+                    accountTypes = emptySet(),
+                )
+                TransactionQuickFilter.CREDIT_CARD -> current.copy(
+                    transactionTypes = emptySet(),
+                    verificationStatuses = emptySet(),
+                    accountTypes = setOf(AccountType.CREDIT_CARD),
+                )
+                TransactionQuickFilter.NEEDS_REVIEW -> current.copy(
+                    transactionTypes = emptySet(),
+                    accountTypes = emptySet(),
+                    verificationStatuses = setOf(VerificationStatus.PENDING_CLARIFICATION),
+                )
+            }
+        }
+    }
+
     fun clearAllFilters() {
+        quickFilterFlow.value = TransactionQuickFilter.ALL
         filterFlow.value = TransactionQueryFilter()
+    }
+
+    fun openExportSheet() {
+        exportMessageFlow.value = null
+        exportSheetVisibleFlow.value = true
+    }
+
+    fun dismissExportSheet() {
+        if (!isExportingFlow.value) {
+            exportSheetVisibleFlow.value = false
+        }
+    }
+
+    fun clearExportMessage() {
+        exportMessageFlow.value = null
+    }
+
+    /**
+     * Builds export bytes on a background dispatcher. Caller writes bytes via SAF.
+     */
+    fun prepareExport(
+        scope: TransactionExportScope,
+        format: TransactionExportFormat,
+        fromLocalDate: String?,
+        toLocalDate: String?,
+        onReady: (TransactionExportResult) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (isExportingFlow.value) return
+        viewModelScope.launch {
+            isExportingFlow.value = true
+            exportMessageFlow.value = "Preparing export…"
+            try {
+                val result = withContext(Dispatchers.Default) {
+                    transactionExportUseCase.export(
+                        TransactionExportRequest(
+                            scope = scope,
+                            format = format,
+                            fromLocalDate = fromLocalDate,
+                            toLocalDate = toLocalDate,
+                            activeFilter = filterFlow.value,
+                        ),
+                    )
+                }
+                exportMessageFlow.value = "Ready to save ${result.recordCount} transactions"
+                onReady(result)
+            } catch (t: Throwable) {
+                val message = t.message?.takeIf { it.isNotBlank() } ?: "Export failed"
+                exportMessageFlow.value = message
+                onError(message)
+            } finally {
+                isExportingFlow.value = false
+            }
+        }
+    }
+
+    fun markExportSaved(recordCount: Int) {
+        exportSheetVisibleFlow.value = false
+        exportMessageFlow.value = "Exported $recordCount transactions"
+    }
+
+    fun markExportFailed(message: String) {
+        exportMessageFlow.value = message
     }
 }
 

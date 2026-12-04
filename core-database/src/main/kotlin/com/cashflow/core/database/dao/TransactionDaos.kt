@@ -29,6 +29,9 @@ interface TransactionDao {
     @RawQuery(observedEntities = [TransactionEntity::class])
     fun observeFiltered(query: SupportSQLiteQuery): Flow<List<TransactionEntity>>
 
+    @RawQuery
+    suspend fun getFiltered(query: SupportSQLiteQuery): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE id = :transactionId LIMIT 1")
     suspend fun getById(transactionId: String): TransactionEntity?
 

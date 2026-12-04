@@ -114,6 +114,8 @@ interface SmsAuditRepository {
 interface TransactionRepository {
     fun observeTransactions(filter: TransactionQueryFilter = TransactionQueryFilter()): Flow<List<FinancialTransaction>>
     fun observeByDateRange(fromLocalDate: String, toLocalDate: String): Flow<List<FinancialTransaction>>
+    /** One-shot query of all transactions matching [filter] (not limited to a loaded page). */
+    suspend fun getTransactions(filter: TransactionQueryFilter = TransactionQueryFilter()): List<FinancialTransaction>
     suspend fun getById(transactionId: String): FinancialTransaction?
     suspend fun findByReferenceNumber(referenceNumber: String): List<FinancialTransaction>
     suspend fun findByDedupFingerprint(dedupFingerprint: String): List<FinancialTransaction>

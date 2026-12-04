@@ -36,6 +36,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -269,6 +270,10 @@ fun FeatureShellScreen(
     floatingActionButton: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit = {},
 ) {
+    // Keep toolbar Back and system/gesture back aligned for feature screens.
+    BackHandler(enabled = onBack != null) {
+        onBack?.invoke()
+    }
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,

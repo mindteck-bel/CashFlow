@@ -301,6 +301,13 @@ class RoomTransactionRepository constructor(
             .map { list -> list.map { it.toDomain() } }
     }
 
+    override suspend fun getTransactions(filter: TransactionQueryFilter): List<FinancialTransaction> {
+        val (sql, args) = buildFilterQuery(filter)
+        return dbProvider().transactionDao()
+            .getFiltered(SimpleSQLiteQuery(sql, args.toTypedArray()))
+            .map { it.toDomain() }
+    }
+
     override fun observeByDateRange(fromLocalDate: String, toLocalDate: String): Flow<List<FinancialTransaction>> =
         dbProvider().transactionDao()
             .observeByDateRange(fromLocalDate, toLocalDate)
@@ -372,6 +379,11 @@ class RoomTransactionRepository constructor(
                 val placeholders = filter.verificationStatuses.joinToString(",") { "?" }
                 clauses += "verification_status IN ($placeholders)"
                 filter.verificationStatuses.forEach { args += it.name }
+            }
+            if (filter.accountTypes.isNotEmpty()) {
+                val placeholders = filter.accountTypes.joinToString(",") { "?" }
+                clauses += "account_id IN (SELECT id FROM accounts WHERE account_type IN ($placeholders))"
+                filter.accountTypes.forEach { args += it.name }
             }
             filter.fromLocalDate?.let {
                 clauses += "local_date >= ?"

@@ -15,10 +15,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FileDownload
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,10 +37,12 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -71,9 +78,13 @@ import com.cashflow.core.model.CategoryKind
 import com.cashflow.core.model.FinancialTransaction
 import com.cashflow.core.model.MerchantRuleMatchField
 import com.cashflow.core.model.TransactionDirection
+import com.cashflow.core.model.TransactionQuickFilter
 import com.cashflow.core.model.TransactionSourceType
 import com.cashflow.core.model.TransactionType
 import com.cashflow.core.model.VerificationStatus
+import com.cashflow.feature.transactions.domain.TransactionExportFormat
+import com.cashflow.feature.transactions.domain.TransactionExportResult
+import com.cashflow.feature.transactions.domain.TransactionExportScope
 import com.cashflow.core.money.Money
 import com.cashflow.core.time.CashFlowDateFormatter
 import androidx.compose.material3.ModalBottomSheet
@@ -157,11 +168,35 @@ fun TransactionListScreen(
     viewModel: TransactionListViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var searchText by remember { mutableStateOf(initialSearchQuery.orEmpty()) }
     var fromDateText by remember { mutableStateOf(initialFromLocalDate.orEmpty()) }
     var toDateText by remember { mutableStateOf(initialToLocalDate.orEmpty()) }
     var minAmountText by remember { mutableStateOf("") }
     var maxAmountText by remember { mutableStateOf("") }
+    var pendingExport by remember { mutableStateOf<TransactionExportResult?>(null) }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*"),
+    ) { uri: Uri? ->
+        val export = pendingExport
+        pendingExport = null
+        if (uri == null || export == null) {
+            if (export != null) {
+                viewModel.markExportFailed("Save cancelled")
+            }
+            return@rememberLauncherForActivityResult
+        }
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(export.bytes)
+                stream.flush()
+            } ?: error("Could not open save location")
+            viewModel.markExportSaved(export.recordCount)
+        }.onFailure { error ->
+            viewModel.markExportFailed(error.message ?: "Failed to write export file")
+        }
+    }
 
     LaunchedEffect(
         initialSearchQuery,
@@ -185,6 +220,11 @@ fun TransactionListScreen(
         loadingMessage = "Loading transactions...",
         loadingContent = { transactionsSkeleton() },
         onLockVault = onLockVault,
+        topBarActions = {
+            IconButton(onClick = viewModel::openExportSheet) {
+                Icon(Icons.Rounded.FileDownload, contentDescription = "Export transactions")
+            }
+        },
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { onNavigate(CashFlowRoute.AddTransaction()) },
@@ -235,55 +275,65 @@ fun TransactionListScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = {
-                        searchText = it
-                        viewModel.setSearchQuery(it)
-                    },
-                    label = { Text("Search name or note") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(
-                    onClick = viewModel::toggleFiltersExpanded,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(
-                        text = if (state.activeFilterCount > 0) {
-                            "Filters (${state.activeFilterCount})"
-                        } else {
-                            "Filters"
-                        },
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
-        if (state.activeFilterCount > 0 || searchText.isNotBlank()) {
-            item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
-                        onClick = {
-                            searchText = ""
-                            fromDateText = ""
-                            toDateText = ""
-                            minAmountText = ""
-                            maxAmountText = ""
-                            viewModel.clearAllFilters()
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = {
+                            searchText = it
+                            viewModel.setSearchQuery(it)
                         },
+                        placeholder = { Text("Search name or note") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    )
+                    OutlinedButton(
+                        onClick = viewModel::toggleFiltersExpanded,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.height(48.dp),
                     ) {
-                        Text("Clear all")
+                        Text(
+                            text = if (state.activeFilterCount > 0) {
+                                "Filters (${state.activeFilterCount})"
+                            } else {
+                                "Filters"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+                CashFlowHorizontalFilterRow(
+                    options = TransactionQuickFilter.entries,
+                    selectedPredicate = { it == state.quickFilter },
+                    onToggle = { viewModel.selectQuickFilter(it) },
+                    label = { it.label },
+                )
+                if (state.activeFilterCount > 0 || searchText.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                searchText = ""
+                                fromDateText = ""
+                                toDateText = ""
+                                minAmountText = ""
+                                maxAmountText = ""
+                                viewModel.clearAllFilters()
+                            },
+                        ) {
+                            Text("Clear all")
+                        }
                     }
                 }
             }
@@ -364,6 +414,177 @@ fun TransactionListScreen(
             onDismiss = viewModel::toggleFiltersExpanded,
             viewModel = viewModel,
         )
+    }
+
+    if (state.exportSheetVisible) {
+        TransactionExportDialog(
+            isExporting = state.isExporting,
+            statusMessage = state.exportMessage,
+            hasActiveFilters = state.activeFilterCount > 0 || searchText.isNotBlank(),
+            onDismiss = viewModel::dismissExportSheet,
+            onExport = { scope, format, fromDate, toDate ->
+                viewModel.prepareExport(
+                    scope = scope,
+                    format = format,
+                    fromLocalDate = fromDate,
+                    toLocalDate = toDate,
+                    onReady = { result ->
+                        pendingExport = result
+                        createDocumentLauncher.launch(result.suggestedFileName)
+                    },
+                    onError = { /* message already on state */ },
+                )
+            },
+        )
+    } else if (!state.exportMessage.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = viewModel::clearExportMessage,
+            title = { Text("Export") },
+            text = { Text(state.exportMessage.orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = viewModel::clearExportMessage) { Text("OK") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TransactionExportDialog(
+    isExporting: Boolean,
+    statusMessage: String?,
+    hasActiveFilters: Boolean,
+    onDismiss: () -> Unit,
+    onExport: (
+        scope: TransactionExportScope,
+        format: TransactionExportFormat,
+        fromDate: String?,
+        toDate: String?,
+    ) -> Unit,
+) {
+    var scope by remember {
+        mutableStateOf(
+            if (hasActiveFilters) TransactionExportScope.CURRENT_FILTERS else TransactionExportScope.ALL,
+        )
+    }
+    var format by remember { mutableStateOf(TransactionExportFormat.CSV) }
+    var allTime by remember { mutableStateOf(true) }
+    var fromDate by remember { mutableStateOf("") }
+    var toDate by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isExporting) onDismiss() },
+        title = { Text("Export transactions") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Scope", style = MaterialTheme.typography.labelLarge)
+                ExportRadioRow(
+                    selected = scope == TransactionExportScope.ALL,
+                    label = "All transactions",
+                    enabled = !isExporting,
+                    onClick = { scope = TransactionExportScope.ALL },
+                )
+                ExportRadioRow(
+                    selected = scope == TransactionExportScope.CURRENT_FILTERS,
+                    label = "Currently filtered transactions",
+                    enabled = !isExporting,
+                    onClick = { scope = TransactionExportScope.CURRENT_FILTERS },
+                )
+
+                Text("Date range", style = MaterialTheme.typography.labelLarge)
+                ExportRadioRow(
+                    selected = allTime,
+                    label = "All time",
+                    enabled = !isExporting,
+                    onClick = { allTime = true },
+                )
+                ExportRadioRow(
+                    selected = !allTime,
+                    label = "Custom range",
+                    enabled = !isExporting,
+                    onClick = { allTime = false },
+                )
+                if (!allTime) {
+                    CashFlowDatePickerField(
+                        label = "From",
+                        isoDate = fromDate,
+                        onIsoDateSelected = { fromDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    CashFlowDatePickerField(
+                        label = "To",
+                        isoDate = toDate,
+                        onIsoDateSelected = { toDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Text("Format", style = MaterialTheme.typography.labelLarge)
+                ExportRadioRow(
+                    selected = format == TransactionExportFormat.CSV,
+                    label = "CSV",
+                    enabled = !isExporting,
+                    onClick = { format = TransactionExportFormat.CSV },
+                )
+                ExportRadioRow(
+                    selected = format == TransactionExportFormat.XLSX,
+                    label = "Excel (.xlsx)",
+                    enabled = !isExporting,
+                    onClick = { format = TransactionExportFormat.XLSX },
+                )
+                ExportRadioRow(
+                    selected = format == TransactionExportFormat.PDF,
+                    label = "PDF report",
+                    enabled = !isExporting,
+                    onClick = { format = TransactionExportFormat.PDF },
+                )
+
+                if (!statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isExporting,
+                onClick = {
+                    onExport(
+                        scope,
+                        format,
+                        fromDate.takeUnless { allTime || it.isBlank() },
+                        toDate.takeUnless { allTime || it.isBlank() },
+                    )
+                },
+            ) {
+                Text(if (isExporting) "Working…" else "Export")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isExporting, onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ExportRadioRow(
+    selected: Boolean,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick, enabled = enabled)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
